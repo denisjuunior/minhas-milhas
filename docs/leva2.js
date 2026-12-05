@@ -232,6 +232,9 @@
   function desenhoCartao(c, grande) {
     var cor = c.cor || '#5F3DC4', txt = H.textoSobre(cor), tit = H.membro(c.membro_id), cb = c.cobranded && c.cobrand_programa_id ? H.programa(c.cobrand_programa_id) : null;
     var w = grande ? '100%' : '100%';
+    if (c.foto && /^data:image\//.test(c.foto)) return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:380px;border-radius:18px;background:#E9E6F0 url(' + c.foto + ') center/cover no-repeat;box-shadow:0 6px 18px rgba(23,21,31,.12)">' +
+      '<div style="position:absolute;left:0;right:0;bottom:0;padding:22px 14px 10px;background:linear-gradient(transparent,rgba(0,0,0,.62));color:#fff;display:flex;justify-content:space-between;align-items:flex-end;gap:8px"><span style="font-size:13px;font-weight:800">' + esc(c.nome) + '</span><span class="num" style="font-size:12px;opacity:.9;white-space:nowrap">' + (c.final ? '•••• ' + esc(c.final) + ' · ' : '') + esc(tit ? tit.nome : '') + '</span></div>' +
+      (cb ? '<span class="badge" style="position:absolute;top:10px;right:10px;background:rgba(255,255,255,.92);color:' + H.escuro(cb.cor) + '">co-branded ' + esc(cb.nome) + '</span>' : '') + '</div>';
     return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:380px;border-radius:18px;background:' + cor + ';color:' + txt + ';padding:16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between">' +
       '<i style="position:absolute;right:-40px;top:-50px;width:180px;height:180px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + ';display:block"></i>' +
       '<i style="position:absolute;right:30px;bottom:-60px;width:120px;height:120px;border-radius:50%;background:' + H.misturar(cor, '#000000', .18) + ';display:block"></i>' +
@@ -267,7 +270,7 @@
     h += '<div class="trava"><span>Cartão co-branded<small>Ligado a um programa (ex.: Azul + cartão Azul, Smiles + cartão Smiles)</small></span>' + sw('cartaoCobrand', E.bool(f.cobranded), 'Co-branded') + '</div>';
     if (E.bool(f.cobranded)) h += campo('cc', 'Programa parceiro', sel('cc', 'cobrand_programa_id', opcoesProgramas(), f.cobrand_programa_id, 'data-r="1"'));
     h += campo('cA', 'Anuidade por ano (R$)', inp('cA', 'anuidade', f.anuidade, 'type="number" step="0.01" min="0" inputmode="decimal" placeholder="0 = isenta"'));
-    h += '<div class="campo"><span class="lbl">Cor do desenho</span><div class="cores">' + ['#17151F', '#5F3DC4', '#1C7ED6', '#0CA678', '#D6336C', '#F76707', '#B08D57', '#868E96'].map(function (c) { return '<button class="cor ' + (f.cor === c ? 'on' : '') + '" style="background:' + c + '" data-a="cartaoCor" data-c="' + c + '" aria-label="Cor ' + c + '"></button>'; }).join('') + '</div><span class="dica" style="font-size:12px;color:var(--cinza)">A foto real do cartão chega com a IA (leva 4).</span></div>';
+    h += '<div class="campo"><span class="lbl">Cor do desenho</span><div class="cores">' + ['#17151F', '#5F3DC4', '#1C7ED6', '#0CA678', '#D6336C', '#F76707', '#B08D57', '#868E96'].map(function (c) { return '<button class="cor ' + (f.cor === c ? 'on' : '') + '" style="background:' + c + '" data-a="cartaoCor" data-c="' + c + '" aria-label="Cor ' + c + '"></button>'; }).join('') + '</div></div>';
     h += '<button class="btn lin" data-a="cartaoSalvar">Salvar cartão</button>';
     if (!novo) h += '<button class="btn perigo lin" data-a="cartaoExcluir">' + (st.confirmar === f.id ? 'Toque de novo para excluir' : 'Excluir cartão') + '</button>';
     return h;
@@ -283,7 +286,7 @@
     var f = st.f, nome = String(f.nome || '').trim(); if (!nome) { H.toast('Dê um nome ao cartão'); return; }
     S.salvar('cartoes', { id: f.id || S.novoId('k'), nome: nome, banco: String(f.banco || '').trim(), final: H.soDigitos(f.final).slice(0, 4), membro_id: f.membro_id,
       adicionais: String(f.adicionais || '').split(',').filter(function (x) { return x && x !== f.membro_id; }).join(','), programa_id: f.programa_id || '', pts_por_dolar: E.num(f.pts_por_dolar) || '',
-      cobranded: E.bool(f.cobranded), cobrand_programa_id: E.bool(f.cobranded) ? (f.cobrand_programa_id || '') : '', anuidade: E.num(f.anuidade) || '', cor: f.cor || '#17151F', obs: f.obs || '' });
+      cobranded: E.bool(f.cobranded), cobrand_programa_id: E.bool(f.cobranded) ? (f.cobrand_programa_id || '') : '', anuidade: E.num(f.anuidade) || '', cor: f.cor || '#17151F', obs: f.obs || '', foto: f.foto || '' });
     H.fecharFolha(); H.toast(nome + ' salvo');
   };
   A.cartaoExcluir = function () { if (st.confirmar !== st.f.id) { st.confirmar = st.f.id; APP.render(); return; } S.excluir('cartoes', st.f.id); st.confirmar = null; H.fecharFolha(); H.toast('Cartão excluído'); };

@@ -48,13 +48,19 @@ function criarAmbiente(opts = {}) {
       base64Decode: (b) => Buffer.from(b, 'base64'),
       newBlob: (bytes, mime, nome) => ({ bytes, mime, nome })
     },
-    UrlFetchApp: { fetch: (url) => { fetches.push(url); const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
+    UrlFetchApp: { fetch: (url, o) => { fetches.push(url);
+      if (/generativelanguage/.test(url)) { const corpo = JSON.parse(o.payload); ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] });
+        const r = typeof opts.gemini === 'function' ? opts.gemini(corpo) : (opts.gemini || {});
+        return { getResponseCode: () => r.codigo || 200, getContentText: () => r.codigo ? 'erro' : JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(r) + '\n```' }] } }] }) }; }
+      const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
     SpreadsheetApp: { create: () => ss, openById: () => ss },
     DriveApp: { getFolderById: (id) => { ctxDrive.pai = id; return pastaFake('PAI'); } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
-    Logger: { log() {} }
+    Logger: { log() {} },
+    GmailApp: { getInboxUnreadCount: () => 3, search: (q) => { ctx.__gmailQ = q; return (opts.emails || []).map(m => ({ getMessages: () => [{ getId: () => m.id, getSubject: () => m.assunto, getFrom: () => m.de, getDate: () => new Date(m.data + 'T12:00:00Z'), getPlainBody: () => m.texto }] })); } }
   };
+  ctx.__gemini = [];
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
   const futuro = Math.floor(Date.now() / 1000) + 3600;
@@ -66,7 +72,7 @@ const tokOk = (fut) => ({ 'T-OK': { aud: 'cid.apps.googleusercontent.com', email
   'T-OUTRO-APP': { aud: 'outro', email: 'denilson@exemplo.com', email_verified: 'true', exp: String(fut) },
   'T-ESTRANHO': { aud: 'cid.apps.googleusercontent.com', email: 'x@y.com', email_verified: 'true', exp: String(fut) } });
 
-function amb() { const fut = Math.floor(Date.now() / 1000) + 3600; return criarAmbiente({ tokens: tokOk(fut) }); }
+function amb(extra) { const fut = Math.floor(Date.now() / 1000) + 3600; return criarAmbiente(Object.assign({ tokens: tokOk(fut) }, extra || {})); }
 
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
@@ -294,4 +300,64 @@ test('leva 4: compra bonificada e reserva paga com pontos', () => {
   assert.equal(d.compras[0].pts_por_real, 30);
   assert.equal(d.compras[0].prazo, '2027-01-27');
   assert.equal(d.reservas[0].valor_pontos, 242);
+});
+
+test('leva 5: IA lê extrato e cartão (sem nunca devolver número completo)', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k123' }, gemini: (corpo) => /cartão de crédito/.test(corpo.contents[0].parts[1].text)
+    ? { nome: 'Azul Itaú Infinite', banco: 'Itaú', final: '4111 1111 1111 1234', cor: '#0A3D91', cobranded: true, programa: 'TudoAzul' }
+    : { programa: 'Livelo', saldo: 245300, data_saldo: '2026-12-05', lancamentos: [{ data: '2026-12-01', descricao: 'Clube', pontos: 2000, tipo: 'credito' }] } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'extrato', mime: 'image/png', base64: 'aGVsbG8=', programas: ['Livelo', 'Esfera'] });
+  assert.equal(r.ok, true); assert.equal(r.dados.saldo, 245300); assert.equal(r.dados.lancamentos.length, 1);
+  const chamada = g.__gemini[0];
+  assert.equal(chamada.chave, 'k123');
+  assert.match(chamada.url, /gemini-2\.5-flash:generateContent$/);
+  assert.equal(chamada.corpo.contents[0].parts[0].inline_data.mime_type, 'image/png');
+  assert.match(chamada.corpo.contents[0].parts[1].text, /Livelo, Esfera/);
+  assert.equal(chamada.corpo.generationConfig.responseMimeType, 'application/json');
+  const c = g.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'cartao', mime: 'image/jpeg', base64: 'aGVsbG8=', programas: [] });
+  assert.equal(c.dados.final, '1234');
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'cartao', mime: 'text/html', base64: 'aGVsbG8=' }).erro, 'anexo_invalido');
+  assert.equal(g.post({ acao: 'ia_ler', tipo: 'cartao', mime: 'image/png', base64: 'aGVsbG8=' }).erro, 'sem_login');
+});
+
+test('leva 5: IA sem chave, com limite e modelo configurável', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'voucher', mime: 'image/png', base64: 'aGVsbG8=' }).erro, 'sem_ia');
+  const g2 = amb({ props: { GEMINI_KEY: 'k', GEMINI_MODELO: 'gemini-3-flash' }, gemini: { codigo: 429 } }); g2.setup();
+  assert.equal(g2.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'voucher', mime: 'image/png', base64: 'aGVsbG8=' }).erro, 'ia_limite');
+  assert.match(g2.__gemini[0].url, /gemini-3-flash/);
+});
+
+test('leva 5: Gmail — lê só e-mails novos e devolve reservas e vouchers', () => {
+  const emails = [
+    { id: 'e1', assunto: 'Sua reserva no Novotel está confirmada', de: 'all@accor.com', data: '2026-11-20', texto: 'Reserva 123 Novotel Paris check-in 10/03/2027 ...' },
+    { id: 'e2', assunto: 'Voucher Air Canada', de: 'noreply@aircanada.ca', data: '2026-11-21', texto: 'Your travel voucher CAD 300 ...' },
+    { id: 'e3', assunto: 'Ofertas imperdíveis', de: 'promo@booking.com', data: '2026-11-22', texto: 'promo' },
+    { id: 'e4', assunto: 'Já visto', de: 'x@airbnb.com', data: '2026-11-01', texto: 'antigo' }
+  ];
+  const g = amb({ props: { GEMINI_KEY: 'k' }, emails, gemini: (corpo) => ({ itens: [
+    { id: 'e1', tipo: 'hotel', hotel: 'Novotel Paris', cidade: 'Paris', checkin: '2027-03-10', checkout: '2027-03-12', valor: 300, moeda: 'EUR', programa: 'Accor ALL' },
+    { id: 'e2', tipo: 'voucher', emissor: 'Air Canada', valor: 300, moeda: 'CAD', validade: '2027-11-21' },
+    { id: 'e3', tipo: 'nada' }, { id: 'zz', tipo: 'hotel' }] }) });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_gmail', dias: 90, vistos: ['e4'] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.itens.map(x => x.id), ['e1', 'e2']);
+  assert.equal(r.itens[0].assunto, 'Sua reserva no Novotel está confirmada');
+  assert.deepEqual(r.lidos, ['e1', 'e2', 'e3']);
+  assert.match(g.__gmailQ, /newer_than:90d$/);
+  assert.doesNotMatch(g.__gemini[0].corpo.contents[0].parts[0].text, /antigo/);
+});
+
+test('leva 5: IA descobre site e companhia para logos', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k' }, gemini: { itens: [{ nome: 'Aeroplan', empresa: 'Air Canada', site: 'https://www.aircanada.com/aeroplan' }] } }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_logos', nomes: ['Aeroplan'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(r.itens)), [{ nome: 'Aeroplan', empresa: 'Air Canada', site: 'www.aircanada.com' }]);
+});
+
+test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
+  const g = amb(); g.setup();
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[cab.length - 1], 'foto');
+  const cc = g.__sheets.Clubes.data[0]; assert.equal(cc[cc.length - 1], 'planos');
 });

@@ -388,14 +388,37 @@
       var data = y + '-' + pad(m) + '-' + pad(dia);
       if (data > limite) break;
       if (data >= ini) {
-        var base = num(clube.pts_mes), k = y * 12 + (m - 1) - refMes + 1, bonus = 0;
+        var plano = planoDoMes(clube, y + '-' + pad(m)), base = num(plano.pts_mes), k = y * 12 + (m - 1) - refMes + 1, bonus = 0;
         if (pct > 0 && k >= 1 && k % cada === 0 && (!valida(clube.bonus_ate) || data <= clube.bonus_ate)) bonus = Math.floor(base * pct / 100);
-        out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: base + bonus, base: base, bonus: bonus, mes: k, valor: num(clube.valor_mes) });
+        out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: base + bonus, base: base, bonus: bonus, mes: k, valor: num(plano.valor_mes), plano: plano.nome || '' });
       }
       m++; if (m > 12) { m = 1; y++; }
     }
     return out;
   }
+  /* Planos de um clube (upgrade/downgrade). planos = JSON [{desde:'AAAA-MM', pts_mes, valor_mes, nome}].
+     Cada mês usa o último plano que começou até ele; sem histórico vale o plano atual do clube. */
+  function planosDoClube(clube) {
+    var l = clube && clube.planos; if (typeof l === 'string') { try { l = JSON.parse(l || '[]'); } catch (e) { l = []; } }
+    return (Array.isArray(l) ? l : []).filter(function (p) { return p && /^\d{4}-\d{2}$/.test(p.desde); }).sort(function (a, b) { return a.desde < b.desde ? -1 : 1; });
+  }
+  function planoDoMes(clube, ym) {
+    var atual = { desde: '', pts_mes: clube.pts_mes, valor_mes: clube.valor_mes, nome: clube.nome };
+    var l = planosDoClube(clube), escolhido = null;
+    l.forEach(function (p) { if (p.desde <= ym) escolhido = p; });
+    if (!escolhido) return l.length ? l[0] : atual;
+    return escolhido;
+  }
+  /* Muda o plano a partir de um mês, guardando o histórico. Devolve os campos novos do clube. */
+  function mudarPlano(clube, desde, novo) {
+    var l = planosDoClube(clube);
+    if (!l.length) l.push({ desde: String(clube.inicio || clube.assinado_em || desde).slice(0, 7), pts_mes: num(clube.pts_mes), valor_mes: num(clube.valor_mes), nome: clube.nome || '' });
+    l = l.filter(function (p) { return p.desde < desde; });
+    l.push({ desde: desde, pts_mes: num(novo.pts_mes), valor_mes: num(novo.valor_mes), nome: novo.nome || clube.nome || '' });
+    var atual = l[l.length - 1];
+    return { planos: JSON.stringify(l), pts_mes: atual.pts_mes, valor_mes: atual.valor_mes || '', nome: atual.nome };
+  }
+
   /* Tempo de clube: desde a assinatura até hoje (ou o cancelamento) e quando pode voltar com promoção de retorno. */
   function tempoClube(clube, hoje) {
     hoje = hoje || hojeISO();
@@ -486,6 +509,33 @@
     return { de: de, ate: ate, contas: contas, total: contas.reduce(function (s, x) { return s + x.final; }, 0), entradas: contas.reduce(function (s, x) { return s + x.entradas; }, 0), saidas: contas.reduce(function (s, x) { return s + x.saidas; }, 0) };
   }
 
+  // =====================================================================
+  // LEVA 5 — apoio à leitura pela IA
+  // =====================================================================
+  function semAcento(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  /* Acha o programa cadastrado que corresponde ao nome lido pela IA (ex.: "Accor Live Limitless" → Accor ALL). */
+  function casarPrograma(nome, programas) {
+    var n = semAcento(nome); if (!n) return null;
+    var lista = (programas || []).filter(vivo), melhor = null, nota = 0;
+    lista.forEach(function (p) {
+      var cands = [p.nome, p.empresa, p.codigo, String(p.site || '').split('.')[0]].map(semAcento).filter(Boolean), s = 0;
+      cands.forEach(function (c) {
+        if (c === n) s = Math.max(s, 100);
+        else if (n.indexOf(c) >= 0 || c.indexOf(n) >= 0) s = Math.max(s, 60 + Math.min(c.length, n.length));
+        else { var pal = c.split(' ').filter(function (w) { return w.length > 2 && n.split(' ').indexOf(w) >= 0; }); if (pal.length) s = Math.max(s, 30 + pal.length * 10); }
+      });
+      if (s > nota) { nota = s; melhor = p; }
+    });
+    return nota >= 40 ? melhor : null;
+  }
+  /* Um lançamento lido no extrato já existe no app? (mesma conta, mesma data ±1 dia e mesmos pontos) */
+  function jaLancado(movs, contaId, l) {
+    var p = Math.abs(num(l.pontos)), sinalL = num(l.pontos) < 0 || l.tipo === 'debito' || l.tipo === 'expirou' ? -1 : 1;
+    return (movs || []).some(function (m) {
+      return vivo(m) && m.conta_id === contaId && Math.abs(num(m.pontos)) === p && sinal(m) === sinalL && valida(m.data) && valida(l.data) && Math.abs(diasEntre(m.data, l.data)) <= 1;
+    });
+  }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -501,7 +551,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

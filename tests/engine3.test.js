@@ -162,3 +162,33 @@ test('extrato: saldo anterior, saldo corrente e totais do período', () => {
   assert.equal(eu.entradas, 500); assert.equal(eu.saidas, 200); assert.equal(x.total, 1370);
   assert.equal(E.extrato(db, { membro: 'n', de: '2026-01-01', ate: '2026-12-31' }, '2026-12-05').total, 70);
 });
+
+test('leva 5: upgrade/downgrade de clube mantém a assinatura e usa o plano de cada mês', () => {
+  const c = { id: 'k', ativo: true, pts_mes: 10000, valor_mes: 200, dia: 15, inicio: '2026-09-01', assinado_em: '2025-09-10', nome: 'Clube 10k', bonus_pct: 100, bonus_cada: 4 };
+  const up = Object.assign({}, c, E.mudarPlano(c, '2026-11', { pts_mes: 18000, valor_mes: 309.6, nome: 'Clube 18k' }));
+  assert.equal(up.pts_mes, 18000); assert.equal(up.assinado_em, '2025-09-10');
+  const cr = E.creditosDeClube(up, '2026-12-20');
+  assert.deepEqual(cr.map(x => x.base), [10000, 10000, 18000, 18000]);
+  assert.deepEqual(cr.map(x => x.valor), [200, 200, 309.6, 309.6]);
+  // bônus continua contado da assinatura: mês 13 (set/26) é múltiplo de 4? não; dez/26 = mês 16 → dobra
+  assert.equal(cr.find(x => x.data === '2026-12-15').pontos, 36000);
+  const down = Object.assign({}, up, E.mudarPlano(up, '2027-01', { pts_mes: 5000, valor_mes: 99 }));
+  assert.deepEqual(E.planosDoClube(down).map(p => p.desde + ':' + p.pts_mes), ['2026-09:10000', '2026-11:18000', '2027-01:5000']);
+  assert.equal(E.tempoClube(down, '2026-12-05').texto, '1 ano e 2 meses');
+  // refazer a mudança no mesmo mês substitui
+  const re = Object.assign({}, down, E.mudarPlano(down, '2026-11', { pts_mes: 20000, valor_mes: 350 }));
+  assert.deepEqual(E.planosDoClube(re).map(p => p.desde + ':' + p.pts_mes), ['2026-09:10000', '2026-11:20000']);
+});
+test('leva 5: casar programa lido pela IA e detectar lançamento repetido', () => {
+  const progs = [{ id: 'a', nome: 'Accor ALL', empresa: 'Accor', site: 'all.accor.com' }, { id: 'z', nome: 'TudoAzul', empresa: 'Azul', site: 'voeazul.com.br' }, { id: 'l', nome: 'Livelo' }, { id: 'u', nome: 'Uau', empresa: 'Caixa' }];
+  assert.equal(E.casarPrograma('ALL - Accor Live Limitless', progs).id, 'a');
+  assert.equal(E.casarPrograma('Azul Fidelidade', progs).id, 'z');
+  assert.equal(E.casarPrograma('LIVELO', progs).id, 'l');
+  assert.equal(E.casarPrograma('Caixa', progs).id, 'u');
+  assert.equal(E.casarPrograma('Smiles', progs), null);
+  const movs = [mov('1', 'c', 2000, { data: '2026-12-01' }), mov('2', 'c', 500, { data: '2026-12-02', tipo: 'debito' })];
+  assert.equal(E.jaLancado(movs, 'c', { data: '2026-12-02', pontos: 2000 }), true);
+  assert.equal(E.jaLancado(movs, 'c', { data: '2026-12-02', pontos: -500 }), true);
+  assert.equal(E.jaLancado(movs, 'c', { data: '2026-12-02', pontos: 500 }), false);
+  assert.equal(E.jaLancado(movs, 'x', { data: '2026-12-01', pontos: 2000 }), false);
+});

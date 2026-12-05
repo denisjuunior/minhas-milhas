@@ -237,6 +237,14 @@
     return api('upload', { pasta: pasta, nome: nome, mime: mime, base64: base64 }).then(function (j) { return j.anexo; });
   };
 
+  /* Leva 5: IA (Gemini) pelo Apps Script. */
+  Store.ia = function (acao, dados) {
+    if (Store.meta.modo === 'local' || !configurado()) return Promise.reject(new Error('A IA precisa da nuvem ligada (entre com o Google).'));
+    if (!navigator.onLine) return Promise.reject(new Error('Sem internet agora — a IA precisa de conexão.'));
+    if (!Auth.token()) { Auth.pedir(); return Promise.reject(new Error('Entre com o Google para usar a IA.')); }
+    return api(acao, dados);
+  };
+
   window.addEventListener('online', function () { Store.sync(); });
   window.addEventListener('offline', function () { if (Store.meta.modo !== 'local') { Store.status = 'offline'; avisar(); } });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') Store.sync(); });

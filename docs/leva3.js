@@ -84,7 +84,7 @@
     var h = telaProgsAnterior();
     var aviso = '';
     if (faltam.length) aviso += '<button class="aviso azul" data-a="progCompletar"><span class="tag" style="background:#1C7ED6">' + ic('estrela', 14, '#fff', 2) + '</span><span>Completar logo e companhia de ' + faltam.length + ' programa(s) conhecidos (' + esc(faltam.map(function (p) { return p.nome; }).slice(0, 4).join(', ')) + (faltam.length > 4 ? '…' : '') + ').</span></button>';
-    if (semSug.length) aviso += '<p style="margin:0;font-size:12px;color:var(--cinza);line-height:1.5">Sem logo ainda: ' + esc(semSug.map(function (p) { return p.nome; }).join(', ')) + '. Toque no programa › editar › site; na leva 4 a IA busca sozinha.</p>';
+    if (semSug.length) aviso += '<p style="margin:0;font-size:12px;color:var(--cinza);line-height:1.5">Sem logo ainda: ' + esc(semSug.map(function (p) { return p.nome; }).join(', ')) + '. Toque no programa › editar › site, ou use “Buscar logos com IA”.</p>';
     return h.replace('<div class="lista">', aviso + '<div class="lista">');
   };
   A.progCompletar = function () {

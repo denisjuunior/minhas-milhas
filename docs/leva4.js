@@ -37,7 +37,7 @@
     var a = anexoObj(v); if (!a || !a.url) return '';
     return '<a class="badge" style="background:var(--roxo-claro);color:var(--roxo);text-decoration:none;display:inline-flex;align-items:center;gap:4px" href="' + esc(a.url) + '" target="_blank" rel="noopener">' + ic('anexo', 12) + esc(rot || 'anexo') + '</a>';
   }
-  H.linkAnexo = linkAnexo;
+  H.linkAnexo = linkAnexo; H.lerArquivo = function (f) { return lerArquivo(f); }; H.comprimir = function (u) { return comprimir(u); };
   function campoAnexo(rotulo, pasta) {
     st.f._pastaAnexo = pasta;
     var a = anexoObj(st.f.anexo);

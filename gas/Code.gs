@@ -6,9 +6,11 @@
  *   CLIENT_ID          ID do cliente OAuth (Google Cloud) usado pelo app
  *   EMAILS_PERMITIDOS  e-mails que podem entrar, separados por vírgula
  *   PLANILHA_ID        preenchido sozinho pelo setup()
+ *   GEMINI_KEY         chave da API do Gemini (aistudio.google.com › Get API key) — leva 5
+ *   GEMINI_MODELO      opcional; padrão gemini-2.5-flash
  */
 
-var VERSAO_API = '1.3.0';
+var VERSAO_API = '1.4.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -19,14 +21,14 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
   reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual'],
   rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   cofre:      ['id', 'dados', 'atualizado_em', 'excluido'],
   // leva 3
-  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses'],
+  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses', 'planos'],
   vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   vinculos:   ['id', 'membro_id', 'programa_id', 'parceiro_id', 'pts_por_10', 'moeda', 'ativo', 'desde', 'obs', 'atualizado_em', 'excluido'],
   transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido', 'anexo'],
@@ -59,6 +61,9 @@ function doPost(e) {
     else if (req.acao === 'pull') r = pull_(req.desde || '');
     else if (req.acao === 'push') r = push_(req.ops || []);
     else if (req.acao === 'upload') r = upload_(req);
+    else if (req.acao === 'ia_ler') r = iaLer_(req);
+    else if (req.acao === 'ia_gmail') r = iaGmail_(req);
+    else if (req.acao === 'ia_logos') r = iaLogos_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
@@ -258,6 +263,104 @@ function upload_(req) {
   return { anexo: { id: arq.getId(), url: arq.getUrl(), nome: arq.getName() } };
 }
 
+
+// ---------------------------------------------------------------- leva 5: IA (Gemini)
+
+var GEMINI_PADRAO = 'gemini-2.5-flash';
+
+/** Chama o Gemini e devolve o JSON que ele respondeu. partes: [{text}] ou [{inline_data:{mime_type,data}}]. */
+function gemini_(partes, opcoes) {
+  var props = PropertiesService.getScriptProperties();
+  var chave = props.getProperty('GEMINI_KEY');
+  if (!chave) throw erro_('sem_ia', 'Falta a chave do Gemini: no Apps Script, Configurações do projeto › Propriedades do script › GEMINI_KEY.');
+  var modelo = props.getProperty('GEMINI_MODELO') || GEMINI_PADRAO;
+  var corpo = { contents: [{ role: 'user', parts: partes }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } };
+  if (opcoes && opcoes.sistema) corpo.systemInstruction = { parts: [{ text: opcoes.sistema }] };
+  var resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
+    { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
+  var cod = resp.getResponseCode(), txt = resp.getContentText();
+  if (cod === 429) throw erro_('ia_limite', 'A IA atingiu o limite de uso agora. Tente de novo em alguns minutos.');
+  if (cod !== 200) throw erro_('ia_erro', 'A IA não respondeu (' + cod + '). ' + String(txt).slice(0, 160));
+  var j = JSON.parse(txt);
+  var t = (((j.candidates || [])[0] || {}).content || {}).parts;
+  t = t && t.map(function (p) { return p.text || ''; }).join('');
+  if (!t) throw erro_('ia_erro', 'A IA não conseguiu ler isso.');
+  try { return JSON.parse(String(t).replace(/^```(json)?\s*/i, '').replace(/```\s*$/, '')); }
+  catch (e) { throw erro_('ia_erro', 'A IA respondeu num formato inesperado.'); }
+}
+
+var IA_SISTEMA = 'Você ajuda a controlar pontos e milhas de programas de fidelidade no Brasil. Responda SOMENTE com JSON válido, sem comentários. ' +
+  'Datas sempre no formato AAAA-MM-DD. Números sem separador de milhar (ex.: 12500, 309.6). Se não souber um campo, use null. Nunca invente valores.';
+
+var IA_PEDIDOS = {
+  extrato: 'Esta imagem/PDF é um extrato ou tela de saldo de um programa de fidelidade. Programas cadastrados: {PROGS}. ' +
+    'Devolva {"programa": nome exatamente como na lista (ou o nome que aparece), "membro": nome do titular se aparecer, "saldo": número, "data_saldo": data, ' +
+    '"a_vencer": [{"data": data, "pontos": número}], "lancamentos": [{"data": data, "descricao": texto curto, "pontos": número positivo para crédito e negativo para débito/resgate/expiração, "tipo": "credito"|"debito"|"expirou", "validade": data ou null}]}.',
+  cartao: 'Esta imagem é de um cartão de crédito (foto ou imagem do site do banco). Programas cadastrados: {PROGS}. ' +
+    'Devolva {"nome": nome comercial do cartão (ex.: "Azul Itaú Infinite"), "banco": emissor, "bandeira": Visa/Mastercard/Elo/Amex, "variante": Platinum/Black/Infinite etc., ' +
+    '"final": SOMENTE os 4 últimos dígitos se visíveis, "cor": cor predominante em hexadecimal, "cobranded": true se for de um programa (Azul, Smiles, LATAM...), "programa": nome do programa da lista se for co-branded}. ' +
+    'NUNCA devolva o número completo, o CVV, a validade ou o nome impresso no cartão.',
+  reserva: 'Esta imagem/PDF é uma confirmação de reserva de hotel ou de voo. Devolva {"tipo": "hotel"|"voo", "hotel": nome do hotel ou companhia+voo, "cidade": cidade ou trecho, ' +
+    '"checkin": data, "checkout": data, "valor": total pago, "moeda": "BRL"|"USD"|"EUR"|outra, "codigo": código da reserva, "programa": programa de fidelidade citado}.',
+  voucher: 'Esta imagem/PDF é um voucher, crédito ou cupom de viagem. Devolva {"emissor": empresa, "descricao": texto curto, "tipo": "dinheiro"|"pontos", "valor": número, "moeda": "BRL"|"USD"|"EUR"|"CAD"|outra, "codigo": código, "validade": data}.',
+  compra: 'Esta imagem/PDF é um comprovante ou promoção de compra com pontos (ex.: shopping Livelo/Esfera). Programas cadastrados: {PROGS}. ' +
+    'Devolva {"loja": nome, "data": data da compra, "valor": valor pago, "pts_por_real": pontos por real prometidos, "programa": nome da lista, "prazo": data limite de crédito se houver}.'
+};
+
+/** Lê uma imagem/PDF com a IA. req: { tipo, mime, base64, programas: [nomes] } */
+function iaLer_(req) {
+  var pedido = IA_PEDIDOS[req.tipo];
+  if (!pedido) throw erro_('ia_tipo', 'Tipo de leitura desconhecido.');
+  if (!TIPOS_ANEXO[req.mime]) throw erro_('anexo_invalido', 'Envie imagem (JPG, PNG, WEBP) ou PDF.');
+  var b64 = String(req.base64 || '');
+  if (!b64 || b64.length > 14000000) throw erro_('anexo_invalido', 'Arquivo vazio ou maior que 10 MB.');
+  var progs = (req.programas || []).slice(0, 80).map(function (n) { return String(n).slice(0, 40); }).join(', ') || '(nenhum)';
+  var dados = gemini_([{ inline_data: { mime_type: req.mime, data: b64 } }, { text: pedido.replace('{PROGS}', progs) }], { sistema: IA_SISTEMA });
+  if (req.tipo === 'cartao' && dados) dados.final = String(dados.final || '').replace(/\D/g, '').slice(-4);
+  return { dados: dados };
+}
+
+/** Procura reservas e vouchers no Gmail e devolve sugestões lidas pela IA. req: { dias, vistos: [ids], consulta } */
+var GMAIL_CONSULTA = '(from:airbnb OR from:accor OR from:all.com OR from:booking.com OR from:hoteis.com OR from:hotels.com OR from:expedia OR from:aircanada ' +
+  'OR from:latam OR from:voeazul OR from:smiles OR from:qatarairways OR subject:(reserva OR booking OR reservation OR voucher OR itinerário OR itinerary OR "e-ticket")) ' +
+  '-category:promotions';
+function iaGmail_(req) {
+  var dias = Math.max(1, Math.min(365, Number(req.dias) || 60));
+  var vistos = {}; (req.vistos || []).forEach(function (id) { vistos[String(id)] = 1; });
+  var consulta = (String(req.consulta || '').trim() || GMAIL_CONSULTA) + ' newer_than:' + dias + 'd';
+  var threads = GmailApp.search(consulta, 0, 40), msgs = [];
+  threads.forEach(function (t) {
+    t.getMessages().forEach(function (m) {
+      if (msgs.length >= 12 || vistos[m.getId()]) return;
+      msgs.push({ id: m.getId(), assunto: m.getSubject(), de: m.getFrom(), data: Utilities.formatDate(m.getDate(), 'America/Sao_Paulo', 'yyyy-MM-dd'),
+        texto: String(m.getPlainBody() || '').replace(/\s+/g, ' ').slice(0, 5000) });
+    });
+  });
+  if (!msgs.length) return { itens: [], lidos: [], consulta: consulta };
+  var pedido = 'Abaixo estão e-mails. Para CADA um, diga se é uma reserva CONFIRMADA de hotel/hospedagem, um voo comprado ou um voucher/crédito de viagem. ' +
+    'Ignore propaganda, newsletters, ofertas e lembretes de reservas já listadas. Devolva {"itens": [{"id": id do e-mail, "tipo": "hotel"|"voo"|"voucher"|"nada", ' +
+    '"hotel": nome do hotel/hospedagem ou companhia+voo, "cidade": cidade ou trecho, "checkin": data, "checkout": data, "valor": total, "moeda": "BRL"|"USD"|"EUR"|outra, ' +
+    '"codigo": código da reserva/voucher, "emissor": quem emitiu o voucher, "validade": validade do voucher, "programa": programa de fidelidade citado (ex.: Accor ALL), "cancelada": true se for cancelamento}]}.\n\n' +
+    msgs.map(function (m) { return '=== id: ' + m.id + '\nDe: ' + m.de + '\nData: ' + m.data + '\nAssunto: ' + m.assunto + '\n' + m.texto; }).join('\n\n');
+  var r = gemini_([{ text: pedido }], { sistema: IA_SISTEMA }) || {};
+  var porId = {}; msgs.forEach(function (m) { porId[m.id] = m; });
+  var itens = (r.itens || []).filter(function (x) { return x && porId[x.id] && x.tipo && x.tipo !== 'nada'; }).map(function (x) {
+    var m = porId[x.id]; x.assunto = m.assunto; x.de = m.de; x.data_email = m.data; return x;
+  });
+  return { itens: itens, lidos: msgs.map(function (m) { return m.id; }), consulta: consulta };
+}
+
+/** Descobre companhia e site oficial de programas sem logo. req: { nomes: [..] } */
+function iaLogos_(req) {
+  var nomes = (req.nomes || []).slice(0, 30).map(function (n) { return String(n).slice(0, 50); });
+  if (!nomes.length) return { itens: [] };
+  var r = gemini_([{ text: 'Para cada programa de fidelidade abaixo, informe a empresa dona e o domínio do site oficial (só o domínio, ex.: voeazul.com.br). ' +
+    'Devolva {"itens": [{"nome": nome como veio, "empresa": empresa, "site": domínio}]}. Se não tiver certeza, use null.\n' + nomes.join('\n') }], { sistema: IA_SISTEMA }) || {};
+  return { itens: (r.itens || []).filter(function (x) { return x && x.nome; }).map(function (x) {
+    return { nome: x.nome, empresa: x.empresa || '', site: String(x.site || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/[^a-z0-9.-]/g, '') };
+  }) };
+}
+
 // ---------------------------------------------------------------- instalação
 
 /** Rode uma vez no editor: cria a planilha, as abas e os dados iniciais. */
@@ -287,6 +390,8 @@ function setup() {
   Logger.log('Planilha pronta: ' + ss.getUrl());
   if (!props.getProperty('CLIENT_ID')) Logger.log('Falta a propriedade CLIENT_ID (veja o LEIA-ME).');
   if (!permitidos_().length) Logger.log('Falta a propriedade EMAILS_PERMITIDOS (seu e-mail).');
+  if (!props.getProperty('GEMINI_KEY')) Logger.log('Para a IA (leva 5): crie a propriedade GEMINI_KEY com a chave do Gemini.');
+  try { Logger.log('Gmail ok: ' + GmailApp.getInboxUnreadCount() + ' e-mail(s) não lidos na caixa de entrada.'); } catch (e) { Logger.log('Gmail ainda sem autorização: ' + e); }
   return ss.getUrl();
 }
 

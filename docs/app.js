@@ -39,6 +39,8 @@
     anexo: '<path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9"/>',
     aviao: '<path d="M10.5 13.5L3 11l1.5-1.5 7 1 4-4.5c1-1 2.5-1.5 3.5-.5s.5 2.5-.5 3.5l-4.5 4 1 7L13.5 21l-2.5-7.5-3.5 3.5V20l-1.5 1-1-3-3-1 1-1.5h3z"/>',
     sacola: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 016 0v2"/>',
+    ia: '<path d="M12 3l1.8 4.6L18.5 9.5l-4.7 1.9L12 16l-1.8-4.6L5.5 9.5l4.7-1.9z"/><path d="M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>',
+    email: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/>',
     extrato: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 15.5h7M9 19h4"/>',
     conferir: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9"/>'
   };
@@ -150,7 +152,7 @@
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
       b('potencial', 'potencial', 'Potencial') +
       b('vencimentos', 'relogio', 'Vencimentos', 1) + b('reservas', 'hotel', 'Reservas de hotel', 1) + b('cartoes', 'cartao', 'Cartões', 1) +
-      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('compras', 'sacola', 'Compras bonificadas', 1) + b('voos', 'aviao', 'Voos', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('extrato', 'extrato', 'Extrato em PDF', 1) + b('programas', 'programas', 'Programas', 1) +
+      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('compras', 'sacola', 'Compras bonificadas', 1) + b('voos', 'aviao', 'Voos', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('extrato', 'extrato', 'Extrato em PDF', 1) + b('gmail', 'email', 'Reservas do Gmail', 1) + b('programas', 'programas', 'Programas', 1) +
       b('mais', 'config', 'Mais') + '</nav>';
   }
 
@@ -366,7 +368,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 4</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 5</p>';
     return h + '</main>';
   }
 
