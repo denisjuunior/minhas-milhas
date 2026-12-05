@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CFG = window.MM_CONFIG || {};
-  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre'];
+  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos'];
   var MARGEM_PULL_MS = 10 * 60 * 1000; // tolera relógios diferentes entre aparelhos
 
   function configurado() { return /^https:\/\//.test(CFG.API_URL || '') && /\.apps\.googleusercontent\.com$/.test(CFG.CLIENT_ID || ''); }
@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------- estado
   var Store = {
-    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [] },
+    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [] },
     fila: [],
     meta: { ultimoPull: '', modo: '', email: '', ultimaSync: '' },
     status: 'ok',          // ok | sincronizando | offline | erro | login | local
@@ -54,7 +54,7 @@
   Store.iniciar = function () {
     return abrirIDB().then(function () { return Promise.all([ler('db'), ler('fila'), ler('meta')]); }).then(function (r) {
       if (r[0]) TABELAS.forEach(function (t) { Store.db[t] = r[0][t] || []; });
-      if (r[2] && !r[2].leva2) { r[2].ultimoPull = ''; r[2].leva2 = true; } // puxa tudo de novo para trazer as abas novas
+      if (r[2] && !r[2].leva3) { r[2].ultimoPull = ''; r[2].leva2 = true; r[2].leva3 = true; } // puxa tudo de novo para trazer as abas novas
       Store.fila = r[1] || [];
       if (r[2]) Store.meta = Object.assign(Store.meta, r[2]);
       if (Store.meta.modo === 'local') Store.status = 'local';
@@ -101,7 +101,7 @@
     var a = Store.agora();
     Store.db.membros = [{ id: 'm_eu', nome: 'Eu', cor: '#5F3DC4', ordem: 1, atualizado_em: a }, { id: 'm_mae', nome: 'Mãe', cor: '#D6336C', ordem: 2, atualizado_em: a }];
     Store.db.programas = [
-      { id: 'p_livelo', codigo: 'LV', nome: 'Livelo', tipo: 'banco', cor: '#D6336C', regra_clube: true, ordem: 1 },
+      { id: 'p_livelo', codigo: 'LV', nome: 'Livelo', tipo: 'banco', cor: '#D6336C', regra_clube: true, ordem: 1, site: 'livelo.com.br' },
       { id: 'p_esfera', codigo: 'ES', nome: 'Esfera', tipo: 'banco', cor: '#0CA678', ordem: 2 },
       { id: 'p_smiles', codigo: 'SM', nome: 'Smiles', tipo: 'aereo', cor: '#F76707', ordem: 3 },
       { id: 'p_latam', codigo: 'LP', nome: 'LATAM Pass', tipo: 'aereo', cor: '#7048E8', regra_status: true, ordem: 4 },

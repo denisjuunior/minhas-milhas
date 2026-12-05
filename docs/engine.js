@@ -28,7 +28,12 @@
   function addDias(iso, n) { return isoDeUTC(utc(iso) + n * 86400000); }
   function diasEntre(a, b) { return Math.round((utc(b) - utc(a)) / 86400000); }
   function dataBR(iso) { if (!iso) return ''; var p = partes(iso); return pad(p[2]) + '/' + pad(p[1]) + '/' + p[0]; }
-  function valida(iso) { return /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')); }
+  function valida(iso) {
+    var t = String(iso || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
+    var y = +t.slice(0, 4), m = +t.slice(5, 7), d = +t.slice(8, 10);
+    return y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+  }
 
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function bool(v) { return v === true || v === 'true' || v === 'TRUE' || v === 1 || v === '1'; }
@@ -47,7 +52,8 @@
       renova: bool(prog.regra_renova),
       mesesRenova: num(prog.regra_meses_renova) > 0 ? num(prog.regra_meses_renova) : 12,
       status: bool(prog.regra_status),
-      clube: bool(prog.regra_clube)
+      clube: bool(prog.regra_clube),
+      nunca: bool(prog.regra_nunca)
     };
   }
 
@@ -59,6 +65,7 @@
     var r = regra(prog, cfg);
     hoje = hoje || hojeISO();
     data = data || hoje;
+    if (r.nunca) return { venc: null, motivo: 'nunca', texto: 'Os pontos deste programa não vencem.' };
     if (r.clube && clubeAtivo(conta)) return { venc: null, motivo: 'clube', texto: 'Não vence enquanto o clube estiver ativo.' };
     if (r.status && statusAtivo(conta, hoje)) return { venc: null, motivo: 'status', texto: 'Não vence: status ativo até ' + dataBR(conta.status_ate) + '.' };
     if (r.renova) {
@@ -106,7 +113,8 @@
     });
 
     var protegido = null;
-    if (r.clube && clubeAtivo(contaReg)) protegido = 'clube';
+    if (r.nunca) protegido = 'nunca';
+    else if (r.clube && clubeAtivo(contaReg)) protegido = 'clube';
     else if (r.status && statusAtivo(contaReg, hoje)) protegido = 'status';
 
     var vencRenova = (r.renova && ultima) ? addMeses(ultima, r.mesesRenova) : null;
@@ -283,6 +291,130 @@
     return out.sort(function (a, b) { return b.total - a.total; });
   }
 
+
+
+  /* Divisão de pontos (ex.: clube ALL Signature dividido com outra pessoa).
+     Os pontos ficam na conta do titular; aqui se calcula quanto é de cada um. */
+  function partesDivididas(movs) {
+    var partes = {};
+    (movs || []).filter(vivo).forEach(function (m) {
+      if (m.tipo !== 'credito' && m.tipo !== 'saldo_inicial') return;
+      if (!m.divide_com || !(num(m.divide_pct) > 0)) return;
+      partes[m.divide_com] = (partes[m.divide_com] || 0) + Math.floor(num(m.pontos) * num(m.divide_pct) / 100);
+    });
+    return partes;
+  }
+  /* Visão de uma pessoa: a parte dela nas próprias contas + o que é dela em contas de outros. */
+  function visaoMembro(res, db, membroId) {
+    var movsPorConta = {};
+    (db.movimentos || []).filter(vivo).forEach(function (m) { (movsPorConta[m.conta_id] = movsPorConta[m.conta_id] || []).push(m); });
+    var out = [];
+    res.contas.forEach(function (x) {
+      var partes = partesDivididas(movsPorConta[x.conta.id]);
+      var dosOutros = Object.keys(partes).reduce(function (s, k) { return s + (k === x.membro.id ? 0 : partes[k]); }, 0);
+      if (x.membro.id === membroId) out.push(Object.assign({}, x, { calc: Object.assign({}, x.calc, { saldo: x.calc.saldo - dosOutros }), partesOutros: dosOutros, partes: partes }));
+      else if (partes[membroId]) out.push(Object.assign({}, x, { calc: Object.assign({}, x.calc, { saldo: partes[membroId] }), naContaDe: x.membro, partes: partes }));
+    });
+    return out;
+  }
+
+
+  /* Programas vinculados (ex.: Accor + Qatar): a mesma estadia pontua também no parceiro. */
+  function vinculosAtivos(vinculos, membroId, programaId, data) {
+    return (vinculos || []).filter(function (v) {
+      return vivo(v) && bool(v.ativo) && v.membro_id === membroId && v.programa_id === programaId && (!valida(v.desde) || !data || v.desde <= data);
+    });
+  }
+  function previsaoParceiro(reserva, prog, vinculo) {
+    var v = valorNaMoedaDoPrograma(reserva, Object.assign({}, prog, { ganho_moeda: vinculo.moeda || (prog && prog.ganho_moeda) || 'EUR' }));
+    return Math.floor(v / 10 * num(vinculo.pts_por_10));
+  }
+
+  // =====================================================================
+  // LEVA 3 — potencial total, última atualização, clubes, custo, transferências
+  // =====================================================================
+
+  /* Total "potencial": saldo real + o ganho de mandar cada saldo de origem pelo melhor caminho disponível. */
+  function potencialTotal(res, rotas, cenario, filtroMembro) {
+    var hoje = res.hoje, real = 0, ganho = 0, saldo = {};
+    res.contas.forEach(function (x) {
+      if (filtroMembro && x.membro.id !== filtroMembro) return;
+      real += x.calc.saldo;
+      saldo[x.membro.id + '|' + x.programa.id] = (saldo[x.membro.id + '|' + x.programa.id] || 0) + Math.max(0, x.calc.saldo);
+    });
+    var rs = (rotas || []).filter(vivo), porOrigem = {};
+    rs.forEach(function (r) { (porOrigem[r.origem_id] = porOrigem[r.origem_id] || []).push(r); });
+    Object.keys(saldo).forEach(function (k) {
+      var p = k.split('|'), de = saldo[k], melhor = 0;
+      (porOrigem[p[1]] || []).forEach(function (r) {
+        var prop = num(r.proporcao) > 0 ? num(r.proporcao) : 1;
+        var chega = Math.floor(de * prop) + Math.floor(de * prop * bonusRota(r, cenario, hoje) / 100);
+        if (chega - de > melhor) melhor = chega - de;
+      });
+      ganho += melhor;
+    });
+    return { real: real, potencial: real + ganho, ganho: ganho };
+  }
+
+  /* Quando o saldo de uma conta foi atualizado pela última vez (conferido ou lançamento). */
+  function ultimaAtualizacao(contaReg, movs) {
+    var u = valida(contaReg && contaReg.conferido_em) ? contaReg.conferido_em : '';
+    (movs || []).forEach(function (m) {
+      if (!vivo(m)) return;
+      var d = String(m.criado_em || '').slice(0, 10);
+      if (!valida(d)) d = m.data;
+      if (valida(d) && d > u) u = d;
+    });
+    return u || null;
+  }
+
+  /* Clubes: lista os créditos mensais que já deveriam existir (id fixo por clube e mês, sem duplicar). */
+  function creditosDeClube(clube, hoje) {
+    if (!vivo(clube) || !bool(clube.ativo)) return [];
+    var dia = Math.min(28, Math.max(1, num(clube.dia) || 1));
+    var ini = valida(clube.inicio) ? clube.inicio : hoje;
+    var y = +ini.slice(0, 4), m = +ini.slice(5, 7), out = [], guard = 0;
+    while (guard++ < 120) {
+      var data = y + '-' + pad(m) + '-' + pad(dia);
+      if (data > hoje) break;
+      if (data >= ini) out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: num(clube.pts_mes), valor: num(clube.valor_mes) });
+      m++; if (m > 12) { m = 1; y++; }
+    }
+    return out;
+  }
+
+  /* Custo do milheiro nos últimos 12 meses. Saldo inicial e transferências (parte sem bônus) não contam como pontos ganhos. */
+  function custoMilheiro(db, hoje, filtroMembro) {
+    hoje = hoje || hojeISO();
+    var ini = addMeses(hoje, -12);
+    var contas = indexar(db.contas);
+    var anuidades = 0, clubes = 0, compras = 0, pontos = 0;
+    (db.cartoes || []).filter(vivo).forEach(function (c) { if (!filtroMembro || c.membro_id === filtroMembro) anuidades += num(c.anuidade); });
+    (db.movimentos || []).filter(vivo).forEach(function (m) {
+      var c = contas[m.conta_id]; if (!c) return;
+      if (m.data < ini || m.data > hoje || m.tipo !== 'credito') return;
+      var fator = 1, pct = (m.divide_com && num(m.divide_pct) > 0) ? num(m.divide_pct) / 100 : 0;
+      if (filtroMembro) {
+        if (c.membro_id === filtroMembro) fator = 1 - pct;
+        else if (m.divide_com === filtroMembro) fator = pct;
+        else return;
+      }
+      var parteOutro = Math.floor(num(m.pontos) * pct);
+      var ptsAqui = !filtroMembro ? num(m.pontos) : (c.membro_id === filtroMembro ? num(m.pontos) - parteOutro : parteOutro);
+      if (m.origem !== 'transferencia') pontos += ptsAqui;
+      if (m.origem === 'clube') clubes += num(m.valor_pago) * fator; else compras += num(m.valor_pago) * fator;
+    });
+    var total = anuidades + clubes + compras;
+    return { inicio: ini, anuidades: anuidades, clubes: clubes, compras: compras, total: total, pontos: pontos, porMilheiro: pontos > 0 ? total / (pontos / 1000) : null };
+  }
+
+  /* Transferência: o que sai, o que chega e o bônus. */
+  function calcularTransferencia(pontos, proporcao, bonusPct) {
+    var p = num(proporcao) > 0 ? num(proporcao) : 1, q = Math.max(0, Math.floor(num(pontos)));
+    var base = Math.floor(q * p), bonus = Math.floor(base * num(bonusPct) / 100);
+    return { sai: q, base: base, bonus: bonus, total: base + bonus };
+  }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -298,6 +430,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
+    potencialTotal: potencialTotal, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

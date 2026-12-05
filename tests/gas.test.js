@@ -61,7 +61,7 @@ function amb() { const fut = Math.floor(Date.now() / 1000) + 3600; return criarA
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Cofre', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -170,7 +170,7 @@ test('leva 2: migração de planilha da leva 1 mantém dados e acrescenta coluna
   const accorLinha = sh.data.findIndex(r => r[0] === 'p_accor');
   g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'membros', registro: { id: 'm_x', nome: 'Pai', atualizado_em: new Date(Date.now() + 1000).toISOString() } }] });
   g.setup();
-  assert.equal(sh.data[0].length, 17);
+  assert.equal(sh.data[0].length, 20);
   assert.equal(sh.data[0][14], 'niveis');
   const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
   assert.ok(d.membros.find(m => m.nome === 'Pai'));
@@ -207,4 +207,49 @@ test('leva 2: data inválida em reserva é recusada', () => {
   const g = amb(); g.setup();
   const r = g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'reservas', registro: { id: 'h2', checkin: '10/01/2027', atualizado_em: new Date().toISOString() } }] });
   assert.equal(r.erro, 'registro_invalido');
+});
+
+// ---------------------------------------------------------------- leva 3
+test('leva 3: abas Clubes e Transferencias_Feitas; colunas empresa/site e conferido_em', () => {
+  const g = amb(); g.setup();
+  assert.ok(g.__sheets.Clubes && g.__sheets.Transferencias_Feitas);
+  assert.equal(g.__sheets.Programas.data[0][17], 'empresa');
+  assert.equal(g.__sheets.Contas.data[0][11], 'conferido_em');
+  const t = new Date(Date.now() + 1000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'programas', registro: { id: 'p_aeroplan', nome: 'Aeroplan', empresa: 'Air Canada', site: 'aircanada.com', atualizado_em: t } },
+    { tabela: 'clubes', registro: { id: 'k1', nome: 'Clube Livelo', membro_id: 'm_eu', programa_id: 'p_livelo', pts_mes: 2000, dia: 12, valor_mes: 69.9, inicio: '2026-09-01', ativo: true, atualizado_em: t } },
+    { tabela: 'transferencias', registro: { id: 't1', membro_id: 'm_eu', origem_id: 'p_livelo', destino_id: 'p_azul', data: '2026-12-05', pontos: 50000, proporcao: 1, bonus_pct: 100, recebido_base: 50000, recebido_bonus: 50000, atualizado_em: t } },
+    { tabela: 'contas', registro: { id: 'c1', membro_id: 'm_eu', programa_id: 'p_livelo', conferido_em: '2026-12-05', atualizado_em: t } }
+  ] });
+  assert.equal(r.ok, true, r.mensagem);
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.equal(d.programas.find(p => p.id === 'p_aeroplan').empresa, 'Air Canada');
+  assert.equal(d.clubes[0].ativo, true);
+  assert.equal(d.clubes[0].valor_mes, 69.9);
+  assert.equal(d.transferencias[0].bonus_pct, 100);
+  assert.equal(d.contas[0].conferido_em, '2026-12-05');
+});
+
+test('leva 3: voucher em dólar canadense e regra nunca vence', () => {
+  const g = amb(); g.setup();
+  const t = new Date(Date.now() + 1000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'vouchers', registro: { id: 'v1', membro_id: 'm_eu', emissor: 'Air Canada', tipo: 'dinheiro', valor: 250.5, moeda: 'CAD', codigo: 'AC-123', validade: '2027-06-30', situacao: 'ativo', atualizado_em: t } },
+    { tabela: 'programas', registro: { id: 'p_united', nome: 'MileagePlus', empresa: 'United Airlines', regra_nunca: true, atualizado_em: t } }
+  ] });
+  assert.equal(r.ok, true, r.mensagem);
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.equal(d.vouchers[0].valor, 250.5);
+  assert.equal(d.vouchers[0].moeda, 'CAD');
+  assert.equal(d.programas.find(p => p.id === 'p_united').regra_nunca, true);
+});
+
+test('leva 3: vínculo Accor → Qatar', () => {
+  const g = amb(); g.setup();
+  const t = new Date(Date.now() + 1000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'vinculos', registro: { id: 'vq', membro_id: 'm_eu', programa_id: 'p_accor', parceiro_id: 'p_qatar', pts_por_10: 5, moeda: 'EUR', ativo: true, desde: '2026-12-01', atualizado_em: t } }] });
+  assert.equal(r.ok, true, r.mensagem);
+  const v = g.post({ token: 'T-OK', acao: 'pull' }).dados.vinculos[0];
+  assert.equal(v.pts_por_10, 5); assert.equal(v.ativo, true);
 });

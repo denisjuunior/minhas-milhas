@@ -357,6 +357,9 @@
     h += '<p style="margin:0;font-size:14px"><b>' + esc(r ? r.hotel : '') + '</b> · ' + E.dataBR(r ? r.checkout : '') + '</p>';
     h += '<div class="campo"><label class="lbl" for="crp">Pontos que caíram no extrato</label><div class="valor"><input id="crp" inputmode="numeric" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '"><span style="font-size:13px;color:var(--cinza)">pts</span></div><span class="dica" style="font-size:12px;color:var(--cinza)">Previsto: ' + pts(f.previsto) + '. Corrija se o extrato mostrar outro valor.</span></div>';
     h += campo('crd', 'Data do crédito', inp('crd', 'data', f.data, 'type="date"'));
+    var outros = H.membros().filter(function (m) { return r && m.id !== r.membro_id; });
+    if (outros.length) h += '<div class="lado"><div class="campo"><label class="lbl" for="crdv">Dividir com</label><select id="crdv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outros.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
+      (f.divide_com ? '<div class="campo"><label class="lbl" for="crdp">Parte dele(a) (%)</label><input id="crdp" inputmode="numeric" data-f="divide_pct" value="' + esc(f.divide_pct) + '"></div>' : '<div></div>') + '</div>';
     h += '<div class="trava"><span>Somar aos pontos de status<small>+' + pts(f.statusPts) + ' na conta de ' + esc((H.membro(r && r.membro_id) || {}).nome || '') + '</small></span>' + sw('creditarStatus', f.somarStatus, 'Somar pontos de status') + '</div>';
     h += '<button class="btn lin" data-a="creditarSalvar">Lançar ' + (p ? 'em ' + esc(p.nome) : '') + '</button>';
     return h;
@@ -383,14 +386,15 @@
   A.reservaExcluir = function () { if (st.confirmar !== st.f.id) { st.confirmar = st.f.id; APP.render(); return; } S.excluir('reservas', st.f.id); st.confirmar = null; H.fecharFolha(); H.toast('Reserva excluída'); };
   A.reservaCreditar = function (d) {
     var r = porId('reservas', d.id), pv = previsao(r), prev = E.num(r.pts_previstos) || pv.total;
-    H.abrirFolha('creditar', { reserva_id: r.id, qtd: String(prev || ''), previsto: prev, data: r.checkout && r.checkout <= hoje() ? r.checkout : hoje(), statusPts: E.num(r.status_pts_previstos) || pv.statusPts, somarStatus: true });
+    H.abrirFolha('creditar', { reserva_id: r.id, qtd: String(prev || ''), previsto: prev, data: r.checkout && r.checkout <= hoje() ? r.checkout : hoje(), statusPts: E.num(r.status_pts_previstos) || pv.statusPts, somarStatus: true, divide_com: r.divide_com || '', divide_pct: r.divide_pct || 50 });
   };
   A.creditarStatus = function () { st.f.somarStatus = !st.f.somarStatus; APP.render(); };
   A.creditarSalvar = function () {
     var f = st.f, r = porId('reservas', f.reserva_id), q = Number(f.qtd || 0);
     if (!(q > 0) || !E.valida(f.data)) { H.toast('Informe os pontos'); return; }
     var c = H.garantirConta(r.membro_id, r.programa_id);
-    var mv = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: c.id, data: f.data, tipo: 'credito', pontos: q, origem: 'atividade', descricao: 'Estadia ' + (r.hotel || ''), validade: '', atividade: true });
+    var pct = f.divide_com ? Math.max(0, Math.min(100, E.num(f.divide_pct))) : 0;
+    var mv = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: c.id, data: f.data, tipo: 'credito', pontos: q, origem: 'atividade', descricao: 'Estadia ' + (r.hotel || ''), validade: '', atividade: true, divide_com: pct ? f.divide_com : '', divide_pct: pct || '' });
     if (f.somarStatus && f.statusPts) S.salvar('contas', Object.assign({}, c, { status_pontos: E.num(c.status_pontos) + Number(f.statusPts) }));
     S.salvar('reservas', Object.assign({}, r, { situacao: 'creditada', mov_id: mv.id, pts_previstos: q }));
     H.fecharFolha(); H.toast('+' + pts(q) + ' pts lançados');
@@ -484,11 +488,6 @@
     var ms = H.membros(), vipTxt = (f ? [H.membro(f)] : ms).filter(Boolean).map(function (m) { var r = resumoVip(m.id); return r.qtd ? esc(m.nome) + ' ' + textoVip(r) : ''; }).filter(Boolean).join(' · ');
     h += '<button class="aviso azul" data-a="ir" data-t="vip"><span class="tile" style="width:40px;height:40px;background:#1C7ED6;color:#fff">' + ic('vip', 22) + '</span><span style="flex:1"><b style="font-size:14px">Sala VIP</b><br>' + (vipTxt || 'Cadastre seus acessos') + '</span><b style="font-size:12px;color:var(--azul)">Abrir</b></button>';
     var receber = aReceberReservas(f);
-    var pot = E.potencial(ctx.res, vivos('rotas'), 'atual', f)[0];
-    if (pot && pot.total > pot.proprio) {
-      var p = H.programa(pot.programa_id);
-      h += '<button class="aviso" style="background:' + H.claro(p.cor) + ';color:' + H.escuro(p.cor) + '" data-a="ir" data-t="potencial"><span class="tile" style="width:40px;height:40px;background:' + p.cor + ';color:' + H.textoSobre(p.cor) + '">' + ic('potencial', 20) + '</span><span style="flex:1">Transferindo, você pode chegar a <b class="num">' + pts(pot.total) + '</b> pts na ' + esc(p.nome) + (pot.bonus ? ' (com +' + pts(pot.bonus) + ' de bônus)' : '') + '.</span></button>';
-    }
     if (receber) h += '<button class="aviso verde" data-a="ir" data-t="reservas"><span class="tag" style="background:var(--verde)">' + ic('hotel', 14, '#fff', 2) + '</span><span><b class="num">' + pts(receber) + '</b> pts a receber de reservas de hotel.</span></button>';
     return h;
   });

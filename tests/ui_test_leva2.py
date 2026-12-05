@@ -20,6 +20,7 @@ try:
         ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
         ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin='http://localhost:8766')
         ctx.route('**/fonts.g*/**', lambda r: r.abort())
+        ctx.route('**/s2/favicons**', lambda r: r.abort())
         pg = ctx.new_page()
         pg.on('console', lambda m: erros.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))

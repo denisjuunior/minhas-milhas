@@ -1,0 +1,118 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const E = require('../docs/engine.js');
+const mov = (id, conta, pts, extra) => Object.assign({ id, conta_id: conta, data: '2026-12-01', tipo: 'credito', pontos: pts, criado_em: '2026-12-01T10:00:00Z' }, extra || {});
+
+function db() {
+  return {
+    membros: [{ id: 'eu', nome: 'Eu' }, { id: 'mae', nome: 'Mãe' }],
+    programas: [{ id: 'lv' }, { id: 'az' }, { id: 'es' }, { id: 'sm' }],
+    contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'lv' }, { id: 'c2', membro_id: 'eu', programa_id: 'az' }, { id: 'c3', membro_id: 'eu', programa_id: 'es' }, { id: 'c4', membro_id: 'mae', programa_id: 'lv' }],
+    movimentos: [mov('a', 'c1', 240000), mov('b', 'c2', 10000), mov('c', 'c3', 50000), mov('d', 'c4', 16000)],
+    config: [], cartoes: []
+  };
+}
+const ROTAS = [
+  { id: 'r1', origem_id: 'lv', destino_id: 'az', proporcao: 1, bonus_atual: 100, bonus_ate: '2099-01-01' },
+  { id: 'r2', origem_id: 'lv', destino_id: 'sm', proporcao: 1, bonus_atual: 70 },
+  { id: 'r3', origem_id: 'es', destino_id: 'az', proporcao: 1, bonus_atual: 0, bonus_max: 80 }
+];
+
+test('potencial total: cada origem vai pelo melhor caminho, sem contar o mesmo ponto duas vezes', () => {
+  const res = E.resumo(db(), '2026-12-05');
+  const t = E.potencialTotal(res, ROTAS, 'atual');
+  assert.equal(t.real, 316000);
+  assert.equal(t.ganho, 240000 + 16000);    // Livelo eu e mãe com 100%; Esfera sem promo
+  assert.equal(t.potencial, 572000);
+  assert.equal(E.potencialTotal(res, ROTAS, 'melhor').ganho, 256000 + 40000);
+  assert.equal(E.potencialTotal(res, ROTAS, 'nenhum').ganho, 0);
+  assert.equal(E.potencialTotal(res, ROTAS, 'atual', 'mae').potencial, 32000);
+});
+
+test('última atualização: maior entre conferido e lançamentos', () => {
+  assert.equal(E.ultimaAtualizacao({ conferido_em: '2026-11-01' }, [mov('x', 'c', 1, { criado_em: '2026-10-01T10:00:00Z', data: '2026-10-01' })]), '2026-11-01');
+  assert.equal(E.ultimaAtualizacao({}, [mov('x', 'c', 1, { criado_em: '2026-12-03T10:00:00Z' })]), '2026-12-03');
+  assert.equal(E.ultimaAtualizacao({}, []), null);
+});
+
+test('clube: um crédito por mês a partir do início, só depois do dia, id fixo', () => {
+  const c = { id: 'k1', ativo: true, dia: 12, pts_mes: 2000, valor_mes: 69.9, inicio: '2026-09-15' };
+  const l = E.creditosDeClube(c, '2026-12-05');
+  assert.deepEqual(l.map(x => x.data), ['2026-10-12', '2026-11-12']);
+  assert.equal(l[0].id, 'clb_k1_202610');
+  assert.equal(E.creditosDeClube(c, '2026-12-12').length, 3);
+  assert.equal(E.creditosDeClube(Object.assign({}, c, { ativo: false }), '2026-12-12').length, 0);
+  assert.equal(E.creditosDeClube(Object.assign({}, c, { inicio: '2026-09-01' }), '2026-09-30')[0].data, '2026-09-12');
+  assert.equal(E.creditosDeClube(Object.assign({}, c, { dia: 31 }), '2027-02-28').pop().data, '2027-02-28');
+});
+
+test('custo do milheiro: anuidade + clube + compras ÷ pontos ganhos (sem saldo inicial e sem transferência)', () => {
+  const d = db();
+  d.movimentos = [
+    mov('i', 'c1', 200000, { tipo: 'saldo_inicial' }),
+    mov('k1', 'c1', 2000, { origem: 'clube', valor_pago: 69.9, data: '2026-10-12' }),
+    mov('k2', 'c1', 2000, { origem: 'clube', valor_pago: 69.9, data: '2026-11-12' }),
+    mov('cart', 'c1', 46000, { origem: 'cartao', data: '2026-06-01' }),
+    mov('t', 'c2', 50000, { origem: 'transferencia', data: '2026-11-20' }),
+    mov('tb', 'c2', 50000, { origem: 'bonus_transf', data: '2026-11-20' }),
+    mov('velho', 'c1', 9999, { origem: 'cartao', data: '2025-01-01' })
+  ];
+  d.cartoes = [{ id: 'x', membro_id: 'eu', anuidade: 1380 }];
+  const c = E.custoMilheiro(d, '2026-12-05');
+  assert.equal(c.pontos, 2000 + 2000 + 46000 + 50000);
+  assert.equal(Math.round(c.total * 100) / 100, 1519.8);
+  assert.equal(Math.round(c.porMilheiro * 100) / 100, 15.2);
+  assert.equal(E.custoMilheiro(d, '2026-12-05', 'mae').porMilheiro, null);
+});
+
+test('transferência: base, bônus e proporção', () => {
+  assert.deepEqual(E.calcularTransferencia(50000, 1, 80), { sai: 50000, base: 50000, bonus: 40000, total: 90000 });
+  assert.deepEqual(E.calcularTransferencia(10000, 0.5, 100), { sai: 10000, base: 5000, bonus: 5000, total: 10000 });
+});
+
+test('regra "nunca vence": nenhum lote vence, mesmo sem clube ou status', () => {
+  const r = E.conta([{ id: 'a', data: '2020-01-01', tipo: 'credito', pontos: 1528 }], {}, { regra_nunca: true }, { meses_padrao: 24 }, '2026-12-05');
+  assert.equal(r.protegido, 'nunca');
+  assert.equal(r.lotes[0].venc, null);
+  assert.equal(r.vencidos, 0);
+  assert.equal(E.explicar({ regra_nunca: 'TRUE' }, {}, {}, '2026-12-05', '2026-12-05').motivo, 'nunca');
+});
+
+test('divisão: clube ALL Signature 50% com o Acácio — pontos e custo', () => {
+  const d = {
+    membros: [{ id: 'eu', nome: 'Eu' }, { id: 'ac', nome: 'Acácio' }],
+    programas: [{ id: 'all' }], contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'all' }],
+    movimentos: [
+      { id: 'i', conta_id: 'c1', data: '2026-01-01', tipo: 'saldo_inicial', pontos: 10000 },
+      { id: 'k1', conta_id: 'c1', data: '2026-10-05', tipo: 'credito', pontos: 3000, origem: 'clube', valor_pago: 300, divide_com: 'ac', divide_pct: 50, criado_em: '2026-10-05' },
+      { id: 'h1', conta_id: 'c1', data: '2026-11-05', tipo: 'credito', pontos: 1001, origem: 'atividade', divide_com: 'ac', divide_pct: 50, criado_em: '2026-11-05' }
+    ], config: [], cartoes: []
+  };
+  const res = E.resumo(d, '2026-12-05');
+  assert.deepEqual(E.partesDivididas(d.movimentos), { ac: 1500 + 500 });
+  const eu = E.visaoMembro(res, d, 'eu'); const ac = E.visaoMembro(res, d, 'ac');
+  assert.equal(eu[0].calc.saldo, 14001 - 2000);
+  assert.equal(ac[0].calc.saldo, 2000);
+  assert.equal(ac[0].naContaDe.nome, 'Eu');
+  assert.equal(E.custoMilheiro(d, '2026-12-05', 'ac').clubes, 150);
+  assert.equal(E.custoMilheiro(d, '2026-12-05', 'ac').pontos, 2000);
+  assert.equal(E.custoMilheiro(d, '2026-12-05', 'eu').pontos, 2001);
+  assert.equal(E.custoMilheiro(d, '2026-12-05').pontos, 4001);
+});
+
+test('datas: aceita 1990–2100 e recusa ano incompleto', () => {
+  assert.equal(E.valida('2027-03-10'), true);
+  assert.equal(E.valida('0002-03-10'), false);
+  assert.equal(E.valida('0202-03-10'), false);
+  assert.equal(E.valida('20270-03-10'), false);
+  assert.equal(E.valida('2027-13-01'), false);
+  assert.equal(E.valida(''), false);
+});
+
+test('vínculo Accor → Qatar: previsão no parceiro e só enquanto ativo', () => {
+  const vs = [{ id: 'v', membro_id: 'eu', programa_id: 'all', parceiro_id: 'qr', pts_por_10: 5, moeda: 'EUR', ativo: true, desde: '2026-12-01' },
+              { id: 'w', membro_id: 'eu', programa_id: 'all', parceiro_id: 'az', pts_por_10: 2, ativo: false }];
+  assert.equal(E.vinculosAtivos(vs, 'eu', 'all', '2027-01-10').length, 1);
+  assert.equal(E.vinculosAtivos(vs, 'eu', 'all', '2026-11-01').length, 0);
+  assert.equal(E.previsaoParceiro({ valor: 1260, moeda: 'BRL', cambio: 6.3 }, { ganho_moeda: 'EUR' }, vs[0]), 100);
+});

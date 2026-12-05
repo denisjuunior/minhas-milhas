@@ -32,7 +32,11 @@
     olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     copiar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
     abrir: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
-    estrela: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'
+    estrela: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+    voucher: '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H5a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+    clube: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z"/>',
+    custo: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5V8M12 16v1.5"/>',
+    conferir: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9"/>'
   };
   function ic(n, t, cor, sw) {
     return '<svg width="' + (t || 22) + '" height="' + (t || 22) + '" viewBox="0 0 24 24" fill="none" stroke="' + (cor || 'currentColor') + '" stroke-width="' + (sw || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + '</svg>';
@@ -47,8 +51,13 @@
   function claro(h) { return misturar(h, '#FFFFFF', 0.86); }
   function escuro(h) { return misturar(h, '#000000', 0.38); }
   function textoSobre(h) { var c = hexRgb(h); return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 160 ? '#17151F' : '#FFFFFF'; }
+  function siteLimpo(x) { return String(x || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/[^a-z0-9.-]/g, ''); }
+  function nomeProg(p) { return esc(p.nome) + (p.empresa ? ' <span style="font-weight:500;color:var(--cinza);font-size:.86em">· ' + esc(p.empresa) + '</span>' : ''); }
   function tile(p, t, fs) {
     t = t || 40;
+    var site = siteLimpo(p.site);
+    if (site) return '<div class="tile" style="position:relative;overflow:hidden;width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) +
+      '<img src="https://www.google.com/s2/favicons?domain=' + site + '&amp;sz=128" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:18%;box-sizing:border-box;background:#fff;border:1px solid #EEECF3;border-radius:inherit"></div>';
     return '<div class="tile" style="width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) + '</div>';
   }
 
@@ -69,7 +78,16 @@
   // ------------------------------------------------------------ estado da tela
   var st = { tela: 'carteira', param: null, filtro: '', folha: null, f: {}, toast: '', horizonte: 90, confirmar: null };
   var tToast = null;
-  function toast(msg) { st.toast = msg; render(); clearTimeout(tToast); tToast = setTimeout(function () { st.toast = ''; render(); }, 2600); }
+  /* Se a tela for redesenhada entre o "apertar" e o "soltar" do dedo/mouse, o toque se perde.
+     Então, com o dedo na tela, o redesenho espera ele soltar. */
+  var apertando = false, renderPendente = false;
+  document.addEventListener('pointerdown', function () { apertando = true; }, true);
+  function soltou() { apertando = false; if (renderPendente) { renderPendente = false; setTimeout(function () { if (!campoEmFoco()) render(); }, 0); } }
+  document.addEventListener('pointerup', soltou, true);
+  document.addEventListener('pointercancel', soltou, true);
+  function campoEmFoco() { return !!document.querySelector('#app input:focus, #app select:focus, #app textarea:focus') || !!(typeof campoFocado !== 'undefined' && campoFocado && document.body.contains(campoFocado)); }
+  function pedirRender() { if (apertando) { renderPendente = true; return; } render(); }
+  function toast(msg) { st.toast = msg; pedirRender(); clearTimeout(tToast); tToast = setTimeout(function () { st.toast = ''; pedirRender(); }, 2600); }
 
   function ir(tela, param) {
     st.tela = tela; st.param = param || null; st.confirmar = null;
@@ -106,6 +124,8 @@
     }
     if (st.toast) html += '<div class="toast" role="status">' + esc(st.toast) + '</div>';
     raiz.innerHTML = html;
+    // datas: limita o ano a 4 dígitos (sem isso o Chrome aceita até 6 e o ano "escorrega" ao digitar)
+    Array.prototype.forEach.call(raiz.querySelectorAll('input[type="date"]'), function (i) { if (!i.getAttribute('max')) i.setAttribute('max', '2100-12-31'); if (!i.getAttribute('min')) i.setAttribute('min', '1990-01-01'); });
     var g = document.getElementById('gbtn'); if (g) S.auth.botao(g);
     if (foco) { var el = document.getElementById(foco); if (el && el.focus) { el.focus(); if (el.setSelectionRange && el.type === 'text') { var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
   }
@@ -116,7 +136,7 @@
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
       b('potencial', 'potencial', 'Potencial') +
       b('vencimentos', 'relogio', 'Vencimentos', 1) + b('reservas', 'hotel', 'Reservas de hotel', 1) + b('cartoes', 'cartao', 'Cartões', 1) +
-      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('programas', 'programas', 'Programas', 1) +
+      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('programas', 'programas', 'Programas', 1) +
       b('mais', 'config', 'Mais') + '</nav>';
   }
 
@@ -145,7 +165,7 @@
     var res = E.resumo(S.db, hoje());
     var ms = membros();
     var filtro = st.filtro && membro(st.filtro) ? st.filtro : '';
-    var contas = res.contas.filter(function (x) { return !filtro || x.membro.id === filtro; });
+    var contas = filtro && E.visaoMembro ? E.visaoMembro(res, S.db, filtro) : res.contas;
     var total = contas.reduce(function (s, x) { return s + x.calc.saldo; }, 0);
     var venc = E.vencimentos(res, 90, filtro);
     var vencidos = venc.filter(function (v) { return v.vencido; });
@@ -159,7 +179,8 @@
       h += '<div class="chips"><button class="chip ' + (!filtro ? 'on' : '') + '" data-a="filtro" data-id="">Família</button>' +
         ms.map(function (m) { return '<button class="chip ' + (filtro === m.id ? 'on' : '') + '" data-a="filtro" data-id="' + esc(m.id) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div>';
     }
-    h += '<section class="total"><div><div class="k">Saldo · ' + esc(filtro ? membro(filtro).nome : 'família') + '</div><div class="v num">' + pts(total) + '</div></div>' +
+    var potT = E.potencialTotal ? E.potencialTotal(res, S.db.rotas || [], 'atual', filtro) : null;
+    h += '<section class="total">' + (potT && potT.ganho > 0 ? '<button data-a="ir" data-t="potencial" style="align-self:flex-start;border:none;background:rgba(255,255,255,.12);color:#E3DBFF;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:600">Potencial com transferências: <b class="num" style="color:#fff">' + pts(potT.potencial) + '</b> ›</button>' : '') + '<div><div class="k">Saldo real · ' + esc(filtro ? membro(filtro).nome : 'família') + '</div><div class="v num">' + pts(total) + '</div></div>' +
       '<div class="mini"><div><small>Vence em 90 dias</small><b class="num">' + pts(em90) + '</b></div><div><small>Próximo vencimento</small><b class="num">' + (prox ? E.dataBR(prox.venc) : '—') + '</b></div></div></section>';
 
     if (vencidos.length) {
@@ -174,14 +195,21 @@
     var porProg = {};
     contas.forEach(function (x) { var k = x.programa.id; (porProg[k] = porProg[k] || { p: x.programa, total: 0, partes: [] }); porProg[k].total += x.calc.saldo; porProg[k].partes.push(x); });
     var lista = Object.keys(porProg).map(function (k) { return porProg[k]; }).sort(function (a, b) { return b.total - a.total; });
+    var movsConta = {}; S.db.movimentos.forEach(function (m) { (movsConta[m.conta_id] = movsConta[m.conta_id] || []).push(m); });
+    function atualizado(g) {
+      var u = null; g.partes.forEach(function (x) { var d = E.ultimaAtualizacao(x.conta, movsConta[x.conta.id]); if (d && (!u || d < u)) u = d; });
+      if (!u) return '';
+      var n = E.diasEntre(u, hoje());
+      return '<span style="display:block;font-size:11px;' + (n > 60 ? 'color:var(--alerta);font-weight:700' : 'color:var(--cinza)') + '">' + (n <= 0 ? 'atualizado hoje' : 'atualizado há ' + n + ' dia' + (n === 1 ? '' : 's')) + '</span>';
+    }
 
     h += '<div class="topo"><span class="lbl">Programas</span>' + (S.meta.ultimaSync ? '<span class="lbl" style="text-transform:none;letter-spacing:0;font-weight:500">' + esc(horaSync()) + '</span>' : '') + '</div>';
     if (!lista.length) {
       h += '<div class="vazio">' + ic('carteira', 40, '#B9A8F5', 1.5) + '<span>Comece informando quanto você e a sua família têm hoje em cada programa.</span><button class="btn" data-a="inicial">Cadastrar saldo atual</button></div>';
     } else {
       h += '<div class="lista">' + lista.map(function (g) {
-        var sub = ms.length > 1 && !filtro ? g.partes.sort(function (a, b) { return porOrdem(a.membro, b.membro); }).map(function (x) { return esc(x.membro.nome) + ' ' + pts(x.calc.saldo); }).join(' · ') : regraCurta(g.partes[0]);
-        return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(g.p.id) + '">' + tile(g.p) + '<span class="meio"><span class="n">' + esc(g.p.nome) + '</span><span class="s">' + sub + '</span></span><span class="v num">' + pts(g.total) + '</span></button>';
+        var sub = ms.length > 1 && !filtro ? g.partes.sort(function (a, b) { return porOrdem(a.membro, b.membro); }).map(function (x) { return esc(x.membro.nome) + ' ' + pts(x.calc.saldo); }).join(' · ') : (g.partes[0].naContaDe ? 'parte dividida, na conta de ' + esc(g.partes[0].naContaDe.nome) : regraCurta(g.partes[0]) + (g.partes[0].partesOutros ? ' · ' + pts(g.partes[0].partesOutros) + ' são de outra pessoa' : ''));
+        return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(g.p.id) + '">' + tile(g.p) + '<span class="meio"><span class="n">' + nomeProg(g.p) + '</span><span class="s">' + sub + atualizado(g) + '</span></span><span class="v num">' + pts(g.total) + '</span></button>';
       }).join('') + '</div>';
       h += '<button class="btn sec peq" data-a="inicial" style="align-self:flex-start">+ Saldo de outro programa</button>';
     }
@@ -189,6 +217,7 @@
   }
   function regraCurta(x) {
     var c = x.calc;
+    if (c.protegido === 'nunca') return 'pontos não vencem';
     if (c.protegido === 'clube') return 'não vence · clube ativo';
     if (c.protegido === 'status') return 'não vence · status ativo';
     if (c.proximo) return 'próximo vencimento ' + E.dataBR(c.proximo.venc);
@@ -199,6 +228,7 @@
   // ------------------------------------------------------------ programa
   function descricaoRegra(p) {
     var r = E.regra(p, cfg()), partes = [];
+    if (r.nunca) return 'Os pontos não vencem.';
     if (r.renova) partes.push('renova o saldo todo ' + r.mesesRenova + ' meses após a última atividade');
     else partes.push('cada crédito vence em ' + r.meses + ' meses' + (r.proprio ? '' : ' (padrão)'));
     if (r.status) partes.push('não vence com status ativo');
@@ -213,7 +243,7 @@
     var res = E.resumo(S.db, hoje());
     var contas = res.contas.filter(function (x) { return x.programa.id === p.id; }).sort(function (a, b) { return porOrdem(a.membro, b.membro); });
     var r = E.regra(p, cfg());
-    var h = '<main class="tela"><div class="titulo"><button class="icone" data-a="voltar" aria-label="Voltar">' + ic('voltar', 20) + '</button>' + tile(p, 44, 13) + '<h1 style="flex:1">' + esc(p.nome) + '</h1><button class="icone" data-a="editarPrograma" data-id="' + esc(p.id) + '" aria-label="Editar programa">' + ic('editar', 20) + '</button></div>';
+    var h = '<main class="tela"><div class="titulo"><button class="icone" data-a="voltar" aria-label="Voltar">' + ic('voltar', 20) + '</button>' + tile(p, 44, 13) + '<h1 style="flex:1;line-height:1.1">' + esc(p.nome) + (p.empresa ? '<br><span style="font-size:13px;font-weight:600;color:var(--cinza);letter-spacing:0">' + esc(p.empresa) + '</span>' : '') + '</h1><button class="icone" data-a="editarPrograma" data-id="' + esc(p.id) + '" aria-label="Editar programa">' + ic('editar', 20) + '</button></div>';
     h += '<div class="regra" style="background:' + claro(p.cor) + '">' + ic('regras', 16, escuro(p.cor)) + '<span>' + esc(descricaoRegra(p)) + (p.regulamento ? ' <a href="' + esc(p.regulamento) + '" target="_blank" rel="noopener">Regulamento</a>' : '') + '</span></div>';
 
     contas.forEach(function (x) {
@@ -226,7 +256,7 @@
       h += gancho('conta', { x: x, p: p, r: r });
       if (calc.lotes.length) {
         h += '<div class="lista">' + calc.lotes.map(function (l) {
-          var t = l.venc ? (l.vencido ? '<span class="badge" style="background:#FFE3E3;color:#A51111">venceu ' + E.dataBR(l.venc) + '</span>' : 'vence ' + E.dataBR(l.venc) + ' · ' + quando(l.venc)) : '<span class="badge" style="background:var(--verde-claro);color:var(--verde)">não vence · ' + (l.motivo === 'clube' ? 'clube' : 'status') + '</span>';
+          var t = l.venc ? (l.vencido ? '<span class="badge" style="background:#FFE3E3;color:#A51111">venceu ' + E.dataBR(l.venc) + '</span>' : 'vence ' + E.dataBR(l.venc) + ' · ' + quando(l.venc)) : '<span class="badge" style="background:var(--verde-claro);color:var(--verde)">não vence' + (l.motivo === 'nunca' ? '' : ' · ' + (l.motivo === 'clube' ? 'clube' : 'status')) + '</span>';
           return '<div class="linha"><span class="meio"><span class="s">' + (l.inicial ? 'saldo inicial' : 'crédito de ' + E.dataBR(l.data)) + '</span><span style="font-size:13px">' + t + '</span></span><span class="v num">' + pts(l.restante) + '</span></div>';
         }).join('') + '</div>';
       }
@@ -253,7 +283,7 @@
     if (st.confirmar) h += '<p class="lbl" style="margin:0;text-transform:none;letter-spacing:0">Toque de novo no botão vermelho para excluir.</p>';
     return h + '</main>';
   }
-  var ORIGENS_ENT = [['cartao', 'Cartão'], ['bonus', 'Compra bônus'], ['transferencia', 'Transferência'], ['clube', 'Clube'], ['atividade', 'Voo / estadia'], ['ajuste', 'Ajuste']];
+  var ORIGENS_ENT = [['cartao', 'Cartão'], ['bonus', 'Compra bônus'], ['compra', 'Compra de pontos'], ['transferencia', 'Transferência'], ['clube', 'Clube'], ['atividade', 'Voo / estadia'], ['ajuste', 'Ajuste']];
   var ORIGENS_SAI = [['resgate', 'Resgate'], ['transferencia', 'Transferência'], ['expirou', 'Expirou'], ['ajuste', 'Ajuste']];
   function rotuloOrigem(o, ent) { var l = (ent ? ORIGENS_ENT : ORIGENS_SAI).concat(ORIGENS_ENT, ORIGENS_SAI); var x = l.find(function (k) { return k[0] === o; }); return x ? x[1] : (ent ? 'Crédito' : 'Saída'); }
 
@@ -284,7 +314,7 @@
     }).join('') + '</div>';
     if (protegidas.length) {
       h += '<span class="lbl">Não vencem agora</span><div class="lista">' + protegidas.map(function (x) {
-        return '<div class="linha">' + tile(x.programa, 38, 11) + '<span class="meio"><span class="n">' + esc(x.programa.nome) + ' · ' + esc(x.membro.nome) + '</span><span class="s">' + (x.calc.protegido === 'clube' ? 'clube ativo' : 'status ativo até ' + E.dataBR(x.conta.status_ate)) + '</span></span><span class="v num">' + pts(x.calc.saldo) + '</span></div>';
+        return '<div class="linha">' + tile(x.programa, 38, 11) + '<span class="meio"><span class="n">' + esc(x.programa.nome) + ' · ' + esc(x.membro.nome) + '</span><span class="s">' + (x.calc.protegido === 'nunca' ? 'não vencem (regra do programa)' : x.calc.protegido === 'clube' ? 'clube ativo' : 'status ativo até ' + E.dataBR(x.conta.status_ate)) + '</span></span><span class="v num">' + pts(x.calc.saldo) + '</span></div>';
       }).join('') + '</div>';
     }
     return h + '</main>';
@@ -297,7 +327,7 @@
     var h = '<main class="tela"><div class="topo"><h1>Programas</h1><button class="btn peq" data-a="editarPrograma" data-id="">+ Novo</button></div>';
     h += '<div class="lista">' + programas().map(function (p) {
       var saldo = res.contas.filter(function (x) { return x.programa.id === p.id; }).reduce(function (s, x) { return s + x.calc.saldo; }, 0);
-      return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(p.id) + '">' + tile(p) + '<span class="meio"><span class="n">' + esc(p.nome) + '</span><span class="s">' + esc(descricaoRegra(p)) + '</span></span><span class="v num">' + pts(saldo) + '</span></button>';
+      return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(p.id) + '">' + tile(p) + '<span class="meio"><span class="n">' + nomeProg(p) + '</span><span class="s">' + esc(descricaoRegra(p)) + '</span></span><span class="v num">' + pts(saldo) + '</span></button>';
     }).join('') + '</div>';
     return h + '</main>';
   }
@@ -322,7 +352,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 2</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 3</p>';
     return h + '</main>';
   }
 
@@ -385,6 +415,7 @@
       h += '<div class="regra" style="background:' + (exp.venc ? 'var(--fundo2)' : claro(p.cor)) + '">' + ic('relogio', 16) + '<span>' + esc(f.alterarValidade && E.valida(f.validade) ? 'Vence em ' + E.dataBR(f.validade) + ' (data informada).' : exp.texto) + ' <button data-a="alterarValidade" style="border:none;background:none;color:var(--roxo);font-weight:700;padding:0;font-size:12px">' + (f.alterarValidade ? 'usar a regra' : 'alterar') + '</button></span></div>';
       if (f.alterarValidade) h += '<div class="campo"><label class="lbl" for="validade">Vence em</label><input type="date" id="validade" data-f="validade" data-r="1" value="' + esc(f.validade) + '"></div>';
     }
+    if (ent && (f.origem === 'compra' || f.origem === 'clube')) h += '<div class="campo"><label class="lbl" for="vpago">Quanto pagou (R$) — entra no custo do milheiro</label><input id="vpago" type="number" step="0.01" min="0" inputmode="decimal" data-f="valor_pago" value="' + esc(f.valor_pago || '') + '"></div>';
     h += '<div class="lado"><div class="campo"><label class="lbl" for="data">Data</label><input type="date" id="data" data-f="data" data-r="1" value="' + esc(f.data) + '" max="' + E.addDias(hoje(), 1) + '"></div><div class="campo"><label class="lbl" for="desc">Obs. (opcional)</label><input type="text" id="desc" data-f="descricao" value="' + esc(f.descricao) + '" maxlength="80" placeholder="ex.: fatura nov"></div></div>';
     h += '<div class="teclado">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'del'].map(function (k) { return '<button data-a="tecla" data-k="' + k + '" aria-label="' + (k === 'del' ? 'Apagar' : k) + '">' + (k === 'del' ? ic('apagar', 22) : k) + '</button>'; }).join('') + '</div>';
     h += '<button class="btn lin" data-a="salvarLancar" id="btnLancar"' + (qtd > 0 ? '' : ' disabled') + '>' + rotuloLancar() + '</button>';
@@ -478,7 +509,7 @@
       S.salvar('movimentos', {
         id: S.novoId('mv'), conta_id: c.id, data: f.data, tipo: tipo, pontos: q, origem: f.origem,
         descricao: String(f.descricao || '').trim(), validade: ent && f.alterarValidade && E.valida(f.validade) ? f.validade : '',
-        atividade: ent ? true : f.origem === 'resgate', valor_pago: ''
+        atividade: ent ? true : f.origem === 'resgate', valor_pago: ent && E.num(f.valor_pago) > 0 ? E.num(f.valor_pago) : ''
       });
       try { localStorage.setItem('mm_ultimo', JSON.stringify({ m: f.membro, p: f.programa })); } catch (e) {}
       var p = programa(f.programa);
@@ -587,18 +618,52 @@
   var tAtual = null;
   function atualizarDepois() { clearTimeout(tAtual); tAtual = setTimeout(render, 500); }
 
-  raiz.addEventListener('change', function (e) {
-    var el = e.target;
+  /* Datas: enquanto a pessoa digita (dia, mês, ANO), o navegador dispara "change" a cada número.
+     Redesenhar ou salvar nesse meio-tempo bagunçava o campo. Agora a data só é processada ao sair do campo. */
+  function aplicarMudanca(el) {
+    if (el.type === 'date' && el.value && !E.valida(el.value)) { toast('Data inválida — use um ano entre 1990 e 2100'); return; }
     if (el.dataset.f && el.dataset.r) { st.f[el.dataset.f] = el.value; render(); }
     else if (el.dataset.lote === 'venc') { render(); }
     else if (el.dataset.c && el.dataset.id) {
       var c = S.db.contas.find(function (x) { return x.id === el.dataset.id; });
-      if (c) { var mud = {}; mud[el.dataset.c] = el.value; S.salvar('contas', Object.assign({}, c, mud)); toast('Salvo'); }
+      if (c && String(c[el.dataset.c] == null ? '' : c[el.dataset.c]) !== el.value) { var mud = {}; mud[el.dataset.c] = el.value; S.salvar('contas', Object.assign({}, c, mud)); toast('Salvo'); }
     } else if (el.dataset.mem) {
       var m = membro(el.dataset.id), nome = el.value.trim();
       if (m && nome) S.salvar('membros', Object.assign({}, m, { nome: nome }));
     }
+  }
+  // foco controlado por nós: dentro do campo de data o Chrome troca o foco entre dia/mês/ano e às vezes
+  // document.activeElement fica vazio por um instante — por isso não dá para confiar só nele.
+  var campoFocado = null;
+  raiz.addEventListener('focusin', function (e) { campoFocado = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) ? e.target : null; });
+  raiz.addEventListener('focusout', function (e) { if (campoFocado === e.target) campoFocado = null; });
+  raiz.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.type === 'date' && (document.activeElement === el || campoFocado === el)) {
+      if (el.dataset.f) st.f[el.dataset.f] = el.value;   // guarda sem redesenhar
+      el.dataset.pendente = '1';
+      return;
+    }
+    aplicarMudanca(el);
   });
+  // Ao sair de uma data indo direto para outro campo (ex.: check-in → check-out), não redesenha agora:
+  // redesenhar trocaria o campo em que a pessoa já está digitando. Atualiza quando ela sair dos campos.
+  var mudancasEsperando = [];
+  function ehCampo(x) { return !!(x && /^(INPUT|SELECT|TEXTAREA)$/.test(x.tagName) && raiz.contains(x)); }
+  raiz.addEventListener('focusout', function (e) {
+    var el = e.target;
+    if (el && el.dataset && el.dataset.pendente) { delete el.dataset.pendente; mudancasEsperando.push(el); }
+    if (!mudancasEsperando.length) return;
+    if (ehCampo(e.relatedTarget)) return;
+    var lista = mudancasEsperando; mudancasEsperando = [];
+    setTimeout(function () {
+      if (campoEmFoco()) { mudancasEsperando = lista.concat(mudancasEsperando); return; }
+      lista.forEach(function (x) { if (x.type === 'date' && x.value && !E.valida(x.value)) { toast('Data inválida — use um ano entre 1990 e 2100'); return; } if (x.dataset.c && x.dataset.id) aplicarMudanca(x); else if (x.dataset.f) st.f[x.dataset.f] = x.value; });
+      render();
+    }, 0);
+  });
+  // Enter num campo de data confirma
+  raiz.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.type === 'date') e.target.blur(); });
 
   // ------------------------------------------------------------ registro (as levas novas acrescentam telas aqui)
   var TELAS = { carteira: telaCarteira, programa: telaPrograma, vencimentos: telaVencimentos, programas: telaProgramas, mais: telaMais, membros: telaMembros };
@@ -610,11 +675,11 @@
     gancho: function (nome, f) { (GANCHOS[nome] = GANCHOS[nome] || []).push(f); },
     H: { ic: ic, I: I, esc: esc, tile: tile, claro: claro, escuro: escuro, textoSobre: textoSobre, misturar: misturar, PALETA: PALETA, cfg: cfg, porOrdem: porOrdem,
       membros: membros, programas: programas, membro: membro, programa: programa, contaDe: contaDe, garantirConta: garantirConta, hoje: hoje, pts: pts, quando: quando,
-      ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos }
+      ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos, nomeProg: nomeProg, siteLimpo: siteLimpo, descricaoRegra: descricaoRegra }
   };
 
   // ------------------------------------------------------------ início
-  S.on(function () { if (!document.querySelector('.folha input:focus, .tela input:focus')) render(); });
+  S.on(function () { if (apertando) { renderPendente = true; return; } if (!campoEmFoco()) render(); });
   S.iniciar().then(function () {
     try { history.replaceState({ tela: 'carteira' }, ''); } catch (e) {}
     render();
