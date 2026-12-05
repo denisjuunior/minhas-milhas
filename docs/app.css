@@ -40,6 +40,8 @@ a{color:var(--roxo)}
   .nav .mais::after{content:"Lançar pontos";font-weight:700}
   .tela{margin-left:calc(232px + max(0px, (100vw - 232px - 760px)/2));max-width:760px;padding:36px 40px 48px}
   .nav .so-desk{display:flex !important}
+  .nav .so-mob{display:none !important}
+  .nav .nav-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--cinza);padding:14px 12px 4px;min-height:0}
   .nav{overflow-y:auto}
   /* janelas no computador: centralizadas, sem colar no rodapé */
   #app .folha{top:50%;bottom:auto;left:calc(50% + 116px);right:auto;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 300px));max-height:90vh;border-radius:24px;padding:18px 24px 24px;margin:0}

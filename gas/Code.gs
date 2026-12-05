@@ -7,16 +7,16 @@
  *   EMAILS_PERMITIDOS  e-mails que podem entrar, separados por vírgula
  *   PLANILHA_ID        preenchido sozinho pelo setup()
  *   GEMINI_KEY         chave da API do Gemini (aistudio.google.com › Get API key) — leva 5
- *   GEMINI_MODELO      opcional; padrão gemini-2.5-flash
+ *   GEMINI_MODELO      opcional; sem ele o app descobre sozinho o Flash mais novo
  */
 
-var VERSAO_API = '1.4.0';
+var VERSAO_API = '1.5.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
   membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido'],
   // colunas novas entram sempre NO FIM da lista (a planilha já existente continua válida)
-  programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido', 'niveis', 'ganho_moeda', 'ganho_pts', 'empresa', 'site', 'regra_nunca'],
+  programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido', 'niveis', 'ganho_moeda', 'ganho_pts', 'empresa', 'site', 'regra_nunca', 'logo'],
   contas:     ['id', 'membro_id', 'programa_id', 'status_ate', 'clube_ativo', 'ultima_atividade', 'obs', 'atualizado_em', 'excluido', 'status_nivel', 'status_pontos', 'conferido_em'],
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
@@ -24,26 +24,26 @@ var TABELAS = {
   cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
-  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual'],
+  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar'],
   rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   cofre:      ['id', 'dados', 'atualizado_em', 'excluido'],
   // leva 3
   clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses', 'planos'],
-  vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido', 'anexo'],
+  vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido', 'anexo', 'usos'],
   vinculos:   ['id', 'membro_id', 'programa_id', 'parceiro_id', 'pts_por_10', 'moeda', 'ativo', 'desde', 'obs', 'atualizado_em', 'excluido'],
   transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   // leva 4
-  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct']
+  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'pedido', 'data_entrega', 'dias_credito', 'pts_recebidos']
 };
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
   clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas' };
-var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1 };
-var CAMPOS_NUM = { bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1 };
+var CAMPOS_NUM = { dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
-var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1 };
+var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -64,6 +64,10 @@ function doPost(e) {
     else if (req.acao === 'ia_ler') r = iaLer_(req);
     else if (req.acao === 'ia_gmail') r = iaGmail_(req);
     else if (req.acao === 'ia_logos') r = iaLogos_(req);
+    else if (req.acao === 'cotacoes') r = cotacoes_();
+    else if (req.acao === 'ia_promocoes') r = iaPromocoes_(req);
+    else if (req.acao === 'ia_viagem') r = iaViagem_(req);
+    else if (req.acao === 'ia_loja') r = iaLoja_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
@@ -266,26 +270,56 @@ function upload_(req) {
 
 // ---------------------------------------------------------------- leva 5: IA (Gemini)
 
-var GEMINI_PADRAO = 'gemini-2.5-flash';
+var GEMINI_RESERVA = 'gemini-flash-latest';   // apelido do Google que sempre aponta para o Flash atual
+var GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/';
+var FONTES_ = [];
 
-/** Chama o Gemini e devolve o JSON que ele respondeu. partes: [{text}] ou [{inline_data:{mime_type,data}}]. */
+/* Descobre o modelo Flash estável mais novo que a chave pode usar (ex.: gemini-3.6-flash) e guarda. */
+function descobrirModelo_(chave) {
+  var r = UrlFetchApp.fetch(GEMINI_API + 'models?pageSize=200', { headers: { 'x-goog-api-key': chave }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return GEMINI_RESERVA;
+  var lista = (JSON.parse(r.getContentText()).models || []).filter(function (m) {
+    return /^models\/gemini-\d+(\.\d+)?-flash$/.test(m.name) && (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0;
+  }).map(function (m) { return { nome: m.name.replace('models/', ''), v: parseFloat(m.name.replace('models/gemini-', '')) }; })
+    .sort(function (a, b) { return b.v - a.v; });
+  return lista.length ? lista[0].nome : GEMINI_RESERVA;
+}
+
+/** Chama o Gemini e devolve o JSON que ele respondeu. partes: [{text}] ou [{inline_data:{mime_type,data}}].
+    Modelo: GEMINI_MODELO (se você definir) › o último que funcionou › descoberto automaticamente. */
 function gemini_(partes, opcoes) {
   var props = PropertiesService.getScriptProperties();
   var chave = props.getProperty('GEMINI_KEY');
   if (!chave) throw erro_('sem_ia', 'Falta a chave do Gemini: no Apps Script, Configurações do projeto › Propriedades do script › GEMINI_KEY.');
-  var modelo = props.getProperty('GEMINI_MODELO') || GEMINI_PADRAO;
+  var fixo = props.getProperty('GEMINI_MODELO');
+  var modelo = fixo || props.getProperty('GEMINI_MODELO_AUTO') || descobrirModelo_(chave);
   var corpo = { contents: [{ role: 'user', parts: partes }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } };
   if (opcoes && opcoes.sistema) corpo.systemInstruction = { parts: [{ text: opcoes.sistema }] };
-  var resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent',
-    { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
+  if (opcoes && opcoes.busca) { corpo.tools = [{ google_search: {} }]; delete corpo.generationConfig.responseMimeType; }   // pesquisa no Google
+  var chamar = function (m) {
+    return UrlFetchApp.fetch(GEMINI_API + 'models/' + encodeURIComponent(m) + ':generateContent',
+      { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
+  };
+  var resp = chamar(modelo);
+  if (resp.getResponseCode() === 404) {   // modelo aposentado: descobre o atual e tenta de novo
+    var novo = descobrirModelo_(chave);
+    if (novo === modelo) novo = GEMINI_RESERVA;
+    modelo = novo; resp = chamar(modelo);
+  }
   var cod = resp.getResponseCode(), txt = resp.getContentText();
   if (cod === 429) throw erro_('ia_limite', 'A IA atingiu o limite de uso agora. Tente de novo em alguns minutos.');
   if (cod !== 200) throw erro_('ia_erro', 'A IA não respondeu (' + cod + '). ' + String(txt).slice(0, 160));
+  if (!fixo || fixo !== modelo) props.setProperty('GEMINI_MODELO_AUTO', modelo);
   var j = JSON.parse(txt);
+  var gm = ((j.candidates || [])[0] || {}).groundingMetadata || {};
+  FONTES_ = (gm.groundingChunks || []).map(function (c) { return c.web ? { url: c.web.uri, titulo: c.web.title || '' } : null; }).filter(Boolean);
   var t = (((j.candidates || [])[0] || {}).content || {}).parts;
-  t = t && t.map(function (p) { return p.text || ''; }).join('');
+  t = t && t.map(function (p) { return p.thought ? '' : (p.text || ''); }).join('');
   if (!t) throw erro_('ia_erro', 'A IA não conseguiu ler isso.');
-  try { return JSON.parse(String(t).replace(/^```(json)?\s*/i, '').replace(/```\s*$/, '')); }
+  var limpo = String(t).replace(/^[\s\S]*?```(json)?\s*/i, function (m) { return /```/.test(m) ? '' : m; }).replace(/```[\s\S]*$/, '');
+  var i0 = limpo.indexOf('{'), i1 = limpo.lastIndexOf('}');
+  if (i0 >= 0 && i1 > i0) limpo = limpo.slice(i0, i1 + 1);
+  try { return JSON.parse(limpo); }
   catch (e) { throw erro_('ia_erro', 'A IA respondeu num formato inesperado.'); }
 }
 
@@ -304,7 +338,7 @@ var IA_PEDIDOS = {
     '"checkin": data, "checkout": data, "valor": total pago, "moeda": "BRL"|"USD"|"EUR"|outra, "codigo": código da reserva, "programa": programa de fidelidade citado}.',
   voucher: 'Esta imagem/PDF é um voucher, crédito ou cupom de viagem. Devolva {"emissor": empresa, "descricao": texto curto, "tipo": "dinheiro"|"pontos", "valor": número, "moeda": "BRL"|"USD"|"EUR"|"CAD"|outra, "codigo": código, "validade": data}.',
   compra: 'Esta imagem/PDF é um comprovante ou promoção de compra com pontos (ex.: shopping Livelo/Esfera). Programas cadastrados: {PROGS}. ' +
-    'Devolva {"loja": nome, "data": data da compra, "valor": valor pago, "pts_por_real": pontos por real prometidos, "programa": nome da lista, "prazo": data limite de crédito se houver}.'
+    'Devolva {"loja": nome, "pedido": número do pedido, "data": data da compra, "valor": valor pago, "pts_por_real": pontos por real prometidos, "programa": nome da lista, "prazo": data limite de crédito se houver}.'
 };
 
 /** Lê uma imagem/PDF com a IA. req: { tipo, mime, base64, programas: [nomes] } */
@@ -359,6 +393,92 @@ function iaLogos_(req) {
   return { itens: (r.itens || []).filter(function (x) { return x && x.nome; }).map(function (x) {
     return { nome: x.nome, empresa: x.empresa || '', site: String(x.site || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/[^a-z0-9.-]/g, '') };
   }) };
+}
+
+// ---------------------------------------------------------------- leva 6: promoções de transferência (IA + pesquisa Google)
+
+/** req: { hoje, rotas: ['Livelo → Smiles', ...], programas: [nomes] } */
+function iaPromocoes_(req) {
+  var hoje = /^\d{4}-\d{2}-\d{2}$/.test(String(req.hoje || '')) ? req.hoje : agoraISO_().slice(0, 10);
+  var rotas = (req.rotas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 60); });
+  var progs = (req.programas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 40); });
+  var pedido = 'Hoje é ' + hoje + '. Pesquise na internet (sites dos programas, Passageiro de Primeira, Melhores Destinos, Pontos pra Voar e similares) ' +
+    'as promoções de TRANSFERÊNCIA BONIFICADA de pontos no Brasil entre estes caminhos: ' + (rotas.join('; ') || '(nenhum)') +
+    '. Considere também outras transferências entre estes programas: ' + progs.join(', ') + '. ' +
+    'Traga as promoções em vigor hoje, as já anunciadas para os próximos dias e as que aconteceram nos últimos 12 meses. ' +
+    'Responda SOMENTE com JSON: {"promocoes": [{"origem": programa de origem, "destino": programa de destino, "bonus_pct": maior bônus da promoção em % (ex.: 100), ' +
+    '"bonus_min": menor faixa em % ou null, "condicao": texto curto com as faixas/regras (ex.: "100% para assinantes Clube Smiles, 70% demais"), ' +
+    '"inicio": data AAAA-MM-DD ou null, "fim": data AAAA-MM-DD ou null, "fonte": URL da notícia ou regulamento}]}. ' +
+    'Inclua só promoções que você confirmou em alguma fonte. Não invente datas.';
+  FONTES_ = [];
+  var r = gemini_([{ text: pedido }], { sistema: IA_SISTEMA, busca: true }) || {};
+  var itens = (r.promocoes || []).filter(function (p) { return p && p.origem && p.destino && Number(p.bonus_pct) > 0; }).map(function (p) {
+    var d = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : ''; };
+    return { origem: String(p.origem).slice(0, 40), destino: String(p.destino).slice(0, 40), bonus_pct: Number(p.bonus_pct), bonus_min: Number(p.bonus_min) || '',
+      condicao: String(p.condicao || '').slice(0, 160), inicio: d(p.inicio), fim: d(p.fim), fonte: /^https?:\/\//.test(String(p.fonte || '')) ? String(p.fonte) : '' };
+  });
+  return { promocoes: itens, fontes: FONTES_.slice(0, 12), hoje: hoje };
+}
+
+// ---------------------------------------------------------------- leva 6: planejar viagem com milhas (IA + pesquisa Google)
+
+/** req: { pedido, origem, quando, pessoas, classes: ['economica','executiva',...], carteira: [{programa, saldo, potencial}], rotas: ['Livelo → Smiles 1:1 +100%'] } */
+function iaViagem_(req) {
+  var pedido = String(req.pedido || '').slice(0, 800);
+  if (!pedido.trim()) throw erro_('ia_viagem', 'Descreva a viagem.');
+  var classes = (req.classes || []).filter(function (c) { return /^(economica|premium|executiva|primeira)$/.test(c); });
+  if (!classes.length) classes = ['economica', 'executiva'];
+  var cart = (req.carteira || []).slice(0, 40).map(function (c) { return String(c.programa).slice(0, 40) + ': ' + (Number(c.saldo) || 0) + ' pts' + (Number(c.potencial) > Number(c.saldo) ? ' (até ' + Number(c.potencial) + ' com transferências)' : ''); });
+  var texto = 'Hoje é ' + agoraISO_().slice(0, 10) + '. Quero emitir passagens com milhas/pontos. Pedido: "' + pedido + '". ' +
+    'Saindo de: ' + String(req.origem || 'São Paulo (GRU)').slice(0, 60) + '. Quando: ' + String(req.quando || 'flexível').slice(0, 60) + '. Pessoas: ' + (Number(req.pessoas) || 1) + '. ' +
+    'Classes desejadas: ' + classes.join(', ') + '. Minha carteira: ' + (cart.join('; ') || 'vazia') + '. Transferências que posso fazer: ' + (req.rotas || []).slice(0, 40).join('; ') + '. ' +
+    'Pesquise na internet as tabelas/preços atuais de resgate (Smiles, LATAM Pass, TudoAzul, Aeroplan, Qatar Privilege Club/Avios, Flying Blue, Iberia, TAP, Emirates Skywards, etc.), ' +
+    'inclusive paradas (stopover) que os programas permitem, e indique as MELHORES alternativas para cada classe, priorizando as que eu consigo pagar com o que tenho ou posso transferir. ' +
+    'Responda SOMENTE com JSON: {"resumo": texto curto com a recomendação, "alternativas": [{"titulo": texto curto, "classe": "economica"|"premium"|"executiva"|"primeira", ' +
+    '"programa": programa onde emitir, "companhias": companhias aéreas, "itinerario": ["GRU-DOH", "DOH-PVG", ...], "paradas": cidades de parada e se é stopover gratuito, ' +
+    '"trecho": "ida" ou "ida e volta", "milhas_por_pessoa": número, "taxas": texto (ex.: "cerca de US$ 120 por pessoa"), "disponibilidade": texto curto, "por_que": por que é boa opção, "fonte": URL}], ' +
+    '"dicas": [textos curtos, ex.: promoção de transferência em vigor que ajuda]}. Valores de milhas são estimativas da tabela/pesquisa — não invente; se variar muito, use o valor típico e explique em "disponibilidade".';
+  FONTES_ = [];
+  var r = gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true }) || {};
+  var alts = (r.alternativas || []).filter(function (a) { return a && a.programa && Number(a.milhas_por_pessoa) > 0; }).slice(0, 12).map(function (a) {
+    return { titulo: String(a.titulo || '').slice(0, 80), classe: /^(economica|premium|executiva|primeira)$/.test(a.classe) ? a.classe : 'economica', programa: String(a.programa).slice(0, 40),
+      companhias: String(a.companhias || '').slice(0, 80), itinerario: (Array.isArray(a.itinerario) ? a.itinerario : []).slice(0, 8).map(function (x) { return String(x).slice(0, 20); }),
+      paradas: String(a.paradas || '').slice(0, 120), trecho: a.trecho === 'ida' ? 'ida' : 'ida e volta', milhas_por_pessoa: Math.round(Number(a.milhas_por_pessoa)),
+      taxas: String(a.taxas || '').slice(0, 80), disponibilidade: String(a.disponibilidade || '').slice(0, 160), por_que: String(a.por_que || '').slice(0, 200),
+      fonte: /^https?:\/\//.test(String(a.fonte || '')) ? String(a.fonte) : '' };
+  });
+  return { resumo: String(r.resumo || '').slice(0, 600), alternativas: alts, dicas: (r.dicas || []).slice(0, 6).map(function (d) { return String(d).slice(0, 200); }), fontes: FONTES_.slice(0, 10) };
+}
+
+// ---------------------------------------------------------------- leva 6: regra da loja parceira (prazo e pontos) no site do programa
+
+/** req: { loja, programa } → prazo de crédito e pontos por real que o programa informa para essa loja. */
+function iaLoja_(req) {
+  var loja = String(req.loja || '').slice(0, 60), prog = String(req.programa || '').slice(0, 40);
+  if (!loja || !prog) throw erro_('ia_loja', 'Informe a loja e o programa.');
+  var texto = 'Hoje é ' + agoraISO_().slice(0, 10) + '. Pesquise no site do programa ' + prog + ' (ex.: página da loja parceira no shopping de pontos, como livelo.com.br/parceiros ou o shopping Esfera/Smiles) ' +
+    'e no regulamento a regra de pontuação da loja "' + loja + '". Responda SOMENTE com JSON: {"loja": nome oficial da loja, "dias_credito": número de dias para os pontos caírem, ' +
+    '"base": "entrega" se o prazo conta da entrega/confirmação do pedido ou "compra" se conta da data da compra, "pts_por_real": pontos por real anunciados hoje (número ou null), ' +
+    '"condicoes": texto curto (ex.: "até 30 dias após a entrega; não pontua frete"), "fonte": URL da página}. Se não encontrar, use null nos campos.';
+  FONTES_ = [];
+  var r = gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true }) || {};
+  var dias = Math.round(Number(r.dias_credito));
+  return { regra: { loja: String(r.loja || loja).slice(0, 60), dias_credito: dias > 0 && dias < 400 ? dias : null, base: r.base === 'compra' ? 'compra' : 'entrega',
+    pts_por_real: Number(r.pts_por_real) > 0 ? Number(r.pts_por_real) : null, condicoes: String(r.condicoes || '').slice(0, 200),
+    fonte: /^https?:\/\//.test(String(r.fonte || '')) ? String(r.fonte) : ((FONTES_[0] || {}).url || '') } };
+}
+
+// ---------------------------------------------------------------- leva 6: cotação das moedas (AwesomeAPI), guardada 3 h
+
+function cotacoes_() {
+  var cache = CacheService.getScriptCache(), c = cache.get('cotacoes');
+  if (c) return { cotacoes: JSON.parse(c) };
+  var r = UrlFetchApp.fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL,USD-BRL,CAD-BRL,GBP-BRL', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw erro_('cotacao', 'Não consegui buscar a cotação agora.');
+  var j = JSON.parse(r.getContentText()), out = { data: agoraISO_().slice(0, 10), fonte: 'AwesomeAPI' };
+  ['EUR', 'USD', 'CAD', 'GBP'].forEach(function (m) { var x = j[m + 'BRL']; if (x && Number(x.bid) > 0) out[m] = Number(x.bid); });
+  cache.put('cotacoes', JSON.stringify(out), 10800);
+  return { cotacoes: out };
 }
 
 // ---------------------------------------------------------------- instalação

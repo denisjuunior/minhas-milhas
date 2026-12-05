@@ -61,17 +61,22 @@
   function nomeProg(p) { return esc(p.nome) + (p.empresa ? ' <span style="font-weight:500;color:var(--cinza);font-size:.86em">· ' + esc(p.empresa) + '</span>' : ''); }
   /* Logo: tenta Google (site e www.site) e depois DuckDuckGo. O Google devolve um globo de 16 px quando
      não acha o ícone (caso do voeazul.com.br) — isso também conta como "não achou". */
+  /* Logo: Google (site), Google (www.site) e DuckDuckGo. Ícone pequeno (16 px) pode ser o globo genérico
+     do Google ou um favicon real — fica guardado e só é usado se nenhuma fonte trouxer um maior. */
   window.MMLogo = function (img, erro) {
     var t = Number(img.getAttribute('data-t') || 0);
-    if (!erro && (img.naturalWidth > 16 || t >= 3)) return;
-    var site = img.getAttribute('data-site') || '', n = t + 1;
-    var fontes = ['https://www.google.com/s2/favicons?domain=www.' + site.replace(/^www\./, '') + '&sz=128', 'https://icons.duckduckgo.com/ip3/' + site.replace(/^www\./, '') + '.ico', 'https://icon.horse/icon/' + site.replace(/^www\./, '')];
-    if (n > fontes.length) { img.remove(); return; }
-    img.setAttribute('data-t', n); img.src = fontes[n - 1];
+    if (t >= 99) { if (erro) img.remove(); return; }
+    if (!erro && img.naturalWidth > 16) return;
+    if (!erro && !img.getAttribute('data-bom')) img.setAttribute('data-bom', img.src);
+    var site = (img.getAttribute('data-site') || '').replace(/^www\./, '');
+    var fontes = ['https://www.google.com/s2/favicons?domain=www.' + site + '&sz=128', 'https://icons.duckduckgo.com/ip3/' + site + '.ico'];
+    if (t >= fontes.length) { var bom = img.getAttribute('data-bom'); img.setAttribute('data-t', 99); if (bom) img.src = bom; else img.remove(); return; }
+    img.setAttribute('data-t', t + 1); img.src = fontes[t];
   };
   function tile(p, t, fs) {
     t = t || 40;
     var site = siteLimpo(p.site);
+    if (p.logo && /^data:image\//.test(p.logo)) return '<div class="tile" style="position:relative;overflow:hidden;width:' + t + 'px;height:' + t + 'px;background:#fff;border:1px solid #EEECF3;box-sizing:border-box"><img src="' + p.logo + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:14%;box-sizing:border-box"></div>';
     if (site) return '<div class="tile" style="position:relative;overflow:hidden;width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) +
       '<img src="https://www.google.com/s2/favicons?domain=' + site + '&amp;sz=128" data-site="' + site + '" alt="" loading="lazy" referrerpolicy="no-referrer" onload="MMLogo(this)" onerror="MMLogo(this,1)" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:18%;box-sizing:border-box;background:#fff;border:1px solid #EEECF3;border-radius:inherit"></div>';
     return '<div class="tile" style="width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) + '</div>';
@@ -146,13 +151,19 @@
     if (foco) { var el = document.getElementById(foco); if (el && el.focus) { el.focus(); if (el.setSelectionRange && el.type === 'text') { var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
   }
 
+  /* Celular: barra de baixo com 5 botões. Computador: menu lateral organizado por assunto. */
   function nav() {
-    var b = function (t, n, rot, desk) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + (desk ? ' so-desk' : '') + '">' + ic(n) + rot + '</button>'; };
-    return '<nav class="nav" aria-label="Navegação">' + b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP') +
+    var b = function (t, n, rot, cls) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + (cls ? ' ' + cls : '') + '">' + ic(n) + rot + '</button>'; };
+    var d = function (t, n, rot) { return b(t, n, rot, 'so-desk'); };
+    var sec = function (t) { return '<span class="nav-sec so-desk">' + t + '</span>'; };
+    return '<nav class="nav" aria-label="Navegação">' +
+      b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP', 'so-mob') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
-      b('potencial', 'potencial', 'Potencial') +
-      b('vencimentos', 'relogio', 'Vencimentos', 1) + b('reservas', 'hotel', 'Reservas de hotel', 1) + b('cartoes', 'cartao', 'Cartões', 1) +
-      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('compras', 'sacola', 'Compras bonificadas', 1) + b('voos', 'aviao', 'Voos', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('extrato', 'extrato', 'Extrato em PDF', 1) + b('gmail', 'email', 'Reservas do Gmail', 1) + b('programas', 'programas', 'Programas', 1) +
+      b('potencial', 'potencial', 'Potencial') + d('vencimentos', 'relogio', 'Vencimentos') + d('extrato', 'extrato', 'Extrato em PDF') +
+      sec('Ganhar pontos') + d('clubes', 'clube', 'Clubes') + d('compras', 'sacola', 'Compras bonificadas') + d('cartoes', 'cartao', 'Cartões') +
+      sec('Viagens') + d('viagens', 'aviao', 'Planejar viagem (IA)') + d('reservas', 'hotel', 'Reservas de hotel') + d('voos', 'aviao', 'Voos') + d('vip', 'vip', 'Sala VIP') + d('vouchers', 'voucher', 'Vouchers') + d('gmail', 'email', 'Reservas do Gmail') +
+      sec('Usar e transferir') + d('rotas', 'transferir', 'Transferências') + d('promocoes', 'ia', 'Promoções (IA)') + d('custo', 'custo', 'Custo do milheiro') +
+      sec('Ajustes') + d('programas', 'programas', 'Programas') + d('cofre', 'cofre', 'Cofre de senhas') +
       b('mais', 'config', 'Mais') + '</nav>';
   }
 
@@ -368,7 +379,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 5</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 6</p>';
     return h + '</main>';
   }
 

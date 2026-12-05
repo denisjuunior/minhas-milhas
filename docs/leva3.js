@@ -335,7 +335,7 @@
       return (a.validade || '9999') < (b.validade || '9999') ? -1 : 1;
     });
     var h = '<main class="tela">' + topo('Vouchers', '<button class="btn peq" data-a="voucherEditar" data-id="">+ Novo</button>') + chipsFiltro();
-    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">Créditos de viagem, vale-compras e vouchers de companhias, em qualquer moeda ou em pontos. Na leva 4 a IA lê do seu e-mail.</p>';
+    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">Créditos de viagem, vale-compras e vouchers de companhias, em qualquer moeda ou em pontos. A IA também encontra vouchers no seu Gmail (Reservas do Gmail).</p>';
     if (!lista.length) h += '<div class="vazio">' + ic('voucher', 40, '#B9A8F5', 1.5) + '<span>Nenhum voucher guardado.</span></div>';
     lista.forEach(function (v) {
       var s = situacao(v), m = H.membro(v.membro_id), conf = st.revelarCod === v.id;

@@ -49,9 +49,13 @@ function criarAmbiente(opts = {}) {
       newBlob: (bytes, mime, nome) => ({ bytes, mime, nome })
     },
     UrlFetchApp: { fetch: (url, o) => { fetches.push(url);
-      if (/generativelanguage/.test(url)) { const corpo = JSON.parse(o.payload); ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] });
+      if (/generativelanguage.*models\?/.test(url)) { ctx.__listas = (ctx.__listas || 0) + 1; const ms = opts.modelos || ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.1-pro', 'gemini-3.7-flash-preview'];
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ models: ms.map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }) }; }
+      if (/generativelanguage/.test(url)) { const corpo = JSON.parse(o.payload);
+        if (opts.aposentados && opts.aposentados.some(m => url.indexOf('/models/' + m + ':') >= 0)) { ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] }); return { getResponseCode: () => 404, getContentText: () => '{"error":{"code":404}}' }; } ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] });
         const r = typeof opts.gemini === 'function' ? opts.gemini(corpo) : (opts.gemini || {});
-        return { getResponseCode: () => r.codigo || 200, getContentText: () => r.codigo ? 'erro' : JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(r) + '\n```' }] } }] }) }; }
+        const prefixo = r.__prefixo || ''; const fontes = r.__fontes; delete r.__prefixo; delete r.__fontes;
+        return { getResponseCode: () => r.codigo || 200, getContentText: () => r.codigo ? 'erro' : JSON.stringify({ candidates: [{ content: { parts: [{ text: prefixo + '```json\n' + JSON.stringify(r) + '\n```' }] }, groundingMetadata: fontes ? { groundingChunks: fontes.map(f => ({ web: f })) } : undefined }] }) }; }
       const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
     SpreadsheetApp: { create: () => ss, openById: () => ss },
     DriveApp: { getFolderById: (id) => { ctxDrive.pai = id; return pastaFake('PAI'); } },
@@ -186,7 +190,7 @@ test('leva 2: migração de planilha da leva 1 mantém dados e acrescenta coluna
   const accorLinha = sh.data.findIndex(r => r[0] === 'p_accor');
   g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'membros', registro: { id: 'm_x', nome: 'Pai', atualizado_em: new Date(Date.now() + 1000).toISOString() } }] });
   g.setup();
-  assert.equal(sh.data[0].length, 20);
+  assert.equal(sh.data[0].length, 21);  // + logo (leva 6)
   assert.equal(sh.data[0][14], 'niveis');
   const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
   assert.ok(d.membros.find(m => m.nome === 'Pai'));
@@ -311,7 +315,7 @@ test('leva 5: IA lê extrato e cartão (sem nunca devolver número completo)', (
   assert.equal(r.ok, true); assert.equal(r.dados.saldo, 245300); assert.equal(r.dados.lancamentos.length, 1);
   const chamada = g.__gemini[0];
   assert.equal(chamada.chave, 'k123');
-  assert.match(chamada.url, /gemini-2\.5-flash:generateContent$/);
+  assert.match(chamada.url, /gemini-3\.6-flash:generateContent$/);  // descobriu o Flash estável mais novo
   assert.equal(chamada.corpo.contents[0].parts[0].inline_data.mime_type, 'image/png');
   assert.match(chamada.corpo.contents[0].parts[1].text, /Livelo, Esfera/);
   assert.equal(chamada.corpo.generationConfig.responseMimeType, 'application/json');
@@ -360,4 +364,58 @@ test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
   const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[cab.length - 1], 'foto');
   const cc = g.__sheets.Clubes.data[0]; assert.equal(cc[cc.length - 1], 'planos');
+});
+
+test('leva 6: modelo aposentado (404) — descobre o Flash atual sozinho e guarda', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k', GEMINI_MODELO: 'gemini-2.5-flash' }, aposentados: ['gemini-2.5-flash'], modelos: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-lite'], gemini: { emissor: 'Air Canada' } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'voucher', mime: 'image/png', base64: 'aGVsbG8=' });
+  assert.equal(r.ok, true); assert.equal(r.dados.emissor, 'Air Canada');
+  assert.match(g.__gemini[0].url, /gemini-2\.5-flash/);
+  assert.match(g.__gemini[1].url, /gemini-3\.8-flash:/);
+  assert.equal(g.__props.GEMINI_MODELO_AUTO, 'gemini-3.8-flash');
+  const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: { emissor: 'x' } }); g2.setup();
+  g2.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'voucher', mime: 'image/png', base64: 'aGVsbG8=' });
+  g2.post({ token: 'T-OK', acao: 'ia_ler', tipo: 'voucher', mime: 'image/png', base64: 'aGVsbG8=' });
+  assert.equal(g2.__listas, 1);   // descobre uma vez e reaproveita
+});
+
+test('leva 6: promoções de transferência — IA com pesquisa Google', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k' }, gemini: () => ({ __prefixo: 'Encontrei estas promoções:\n', __fontes: [{ uri: 'https://passageirodeprimeira.com/x', title: 'PP' }],
+    promocoes: [{ origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2026-12-08', condicao: 'Clube', fonte: 'https://smiles.com.br/promo' },
+      { origem: 'Esfera', destino: 'Azul', bonus_pct: 0 }, { origem: 'X', destino: 'Y', bonus_pct: 50, inicio: '01/12/2026', fonte: 'javascript:alert(1)' }] }) });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_promocoes', hoje: '2026-12-05', rotas: ['Livelo → Smiles'], programas: ['Livelo', 'Smiles'] });
+  assert.equal(r.ok, true);
+  assert.equal(r.promocoes.length, 2);
+  assert.equal(r.promocoes[0].fim, '2026-12-08');
+  assert.equal(r.promocoes[1].inicio, ''); assert.equal(r.promocoes[1].fonte, '');
+  assert.equal(r.fontes[0].url, 'https://passageirodeprimeira.com/x');
+  const corpo = g.__gemini[0].corpo;
+  assert.deepEqual(JSON.parse(JSON.stringify(corpo.tools)), [{ google_search: {} }]);
+  assert.equal(corpo.generationConfig.responseMimeType, undefined);
+  assert.match(corpo.contents[0].parts[0].text, /Livelo → Smiles/);
+});
+test('leva 6: cotação do dia pelo servidor', () => {
+  const g = amb(); g.setup();
+  const orig = g.UrlFetchApp.fetch;
+  g.UrlFetchApp.fetch = (url, o) => /awesomeapi/.test(url) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ EURBRL: { bid: '6.31' }, USDBRL: { bid: '5.42' } }) } : orig(url, o);
+  const r = g.post({ token: 'T-OK', acao: 'cotacoes' });
+  assert.equal(r.cotacoes.EUR, 6.31); assert.equal(r.cotacoes.USD, 5.42);
+});
+
+test('leva 6: planejar viagem e regra da loja com pesquisa', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k' }, gemini: (corpo) => /regra de pontuação da loja/.test(corpo.contents[0].parts[0].text)
+    ? { loja: 'Centauro', dias_credito: 30, base: 'entrega', pts_por_real: 6, condicoes: 'até 30 dias após a entrega', fonte: 'https://livelo.com.br/centauro' }
+    : { resumo: 'Qatar via Doha é a melhor', alternativas: [{ titulo: 'Qatar com stopover', classe: 'executiva', programa: 'Qatar Privilege Club', itinerario: ['GRU-DOH', 'DOH-PVG'], trecho: 'ida e volta', milhas_por_pessoa: 160000, taxas: 'US$ 300' },
+      { titulo: 'sem programa', classe: 'economica', milhas_por_pessoa: 50000 }, { titulo: 'x', classe: 'luxo', programa: 'Smiles', milhas_por_pessoa: '90000' }], dicas: ['Livelo → Qatar em promoção'] } });
+  g.setup();
+  const v = g.post({ token: 'T-OK', acao: 'ia_viagem', pedido: 'China com parada', pessoas: 2, classes: ['executiva', 'hack'], carteira: [{ programa: 'Livelo', saldo: 300000, potencial: 300000 }], rotas: ['Livelo → Qatar 1:1'] });
+  assert.equal(v.ok, true); assert.equal(v.alternativas.length, 2);
+  assert.equal(v.alternativas[1].classe, 'economica'); assert.equal(v.alternativas[1].milhas_por_pessoa, 90000);
+  const txt = g.__gemini[0].corpo.contents[0].parts[0].text;
+  assert.match(txt, /Classes desejadas: executiva\./); assert.match(txt, /Livelo: 300000 pts/);
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_viagem', pedido: ' ' }).erro, 'ia_viagem');
+  const l = g.post({ token: 'T-OK', acao: 'ia_loja', loja: 'Centauro', programa: 'Livelo' });
+  assert.deepEqual(JSON.parse(JSON.stringify(l.regra)), { loja: 'Centauro', dias_credito: 30, base: 'entrega', pts_por_real: 6, condicoes: 'até 30 dias após a entrega', fonte: 'https://livelo.com.br/centauro' });
 });

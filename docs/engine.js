@@ -474,11 +474,52 @@
     var p = num(reserva.pts_usados), v = num(reserva.valor_pontos);
     return p > 0 && v > 0 ? v / p * 1000 : null;
   }
+  var TOLERANCIA_COMPRA = 10;   // creditado até 10 pts abaixo do prometido não gera reclamação
+  /* Prazo do crédito: "X dias depois da entrega" (regra da loja) ou data fixa. */
+  function prazoCompra(c) {
+    if (num(c.dias_credito) > 0) return valida(c.data_entrega) ? addDias(c.data_entrega, num(c.dias_credito)) : '';
+    return valida(c.prazo) ? c.prazo : '';
+  }
+  /* pendente | aguardando_entrega | atrasada | creditada | a_menor | cancelada */
   function situacaoCompra(c, hoje) {
     hoje = hoje || hojeISO();
-    if (c.situacao === 'creditada' || c.situacao === 'cancelada') return c.situacao;
-    if (valida(c.prazo) && c.prazo < hoje) return 'atrasada';
+    if (c.situacao === 'cancelada') return 'cancelada';
+    if (c.situacao === 'creditada') {
+      var rec = c.pts_recebidos === '' || c.pts_recebidos == null ? null : num(c.pts_recebidos);
+      return rec !== null && rec < ptsCompra(c) - TOLERANCIA_COMPRA ? 'a_menor' : 'creditada';
+    }
+    if (num(c.dias_credito) > 0 && !valida(c.data_entrega)) return 'aguardando_entrega';
+    var pz = prazoCompra(c);
+    if (pz && pz < hoje) return 'atrasada';
     return 'pendente';
+  }
+  function compraAberta(s) { return s === 'pendente' || s === 'atrasada' || s === 'aguardando_entrega'; }
+  function precisaReclamar(c, hoje) { var s = situacaoCompra(c, hoje); return s === 'atrasada' || s === 'a_menor'; }
+  /* Texto pronto de reclamação para o programa (atraso ou crédito a menor). */
+  function reclamacaoCompra(c, ctx) {
+    ctx = ctx || {};
+    var hoje = ctx.hoje || hojeISO(), s = situacaoCompra(c, hoje), prog = ctx.programa || 'programa', loja = c.loja || 'loja parceira';
+    var prometido = ptsCompra(c), rec = num(c.pts_recebidos), falta = Math.max(0, prometido - rec), pz = prazoCompra(c);
+    var f = function (n) { return fmtPts(n); };
+    var real = function (v) { return 'R$ ' + Number(num(v)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    var menor = s === 'a_menor';
+    var assunto = (menor ? 'Pontos creditados a menor' : 'Pontos não creditados') + ' — compra na ' + loja + (c.pedido ? ' (pedido ' + c.pedido + ')' : '');
+    var l = ['Olá, equipe ' + prog + '.', '',
+      'Fiz uma compra na loja parceira ' + loja + ' pela parceria do programa ' + prog + (num(c.pts_por_real) ? ', com a oferta de ' + String(num(c.pts_por_real)).replace('.', ',') + ' pontos por real gasto' : '') + '. ' +
+      (menor ? 'Os pontos foram creditados, mas em quantidade menor do que a prometida.' : 'O prazo informado para o crédito já passou e os pontos não foram creditados.'), '',
+      'Dados da compra:'];
+    if (c.pedido) l.push('• Número do pedido: ' + c.pedido);
+    l.push('• Data da compra: ' + dataBR(c.data));
+    if (valida(c.data_entrega)) l.push('• Data da entrega: ' + dataBR(c.data_entrega));
+    l.push('• Valor da compra: ' + real(c.valor));
+    l.push('• Pontos prometidos: ' + f(prometido));
+    if (pz) l.push('• Prazo para o crédito: ' + dataBR(pz) + (num(c.dias_credito) ? ' (' + num(c.dias_credito) + ' dias após a entrega)' : ''));
+    if (menor) { l.push('• Pontos creditados: ' + f(rec) + (ctx.dataCredito ? ' em ' + dataBR(ctx.dataCredito) : '')); l.push('• Diferença a creditar: ' + f(falta) + ' pontos'); }
+    else l.push('• Situação em ' + dataBR(hoje) + ': nenhum ponto creditado');
+    l.push('', 'Peço, por gentileza, a verificação e o crédito ' + (menor ? 'dos ' + f(falta) + ' pontos restantes' : 'dos ' + f(prometido) + ' pontos') + ' na minha conta. ' +
+      (ctx.anexo ? 'O comprovante da compra e o print da oferta estão neste link: ' + ctx.anexo : 'Posso enviar o comprovante da compra e o print da oferta, se necessário.'));
+    l.push('', 'Fico no aguardo do retorno com o número de protocolo.', '', 'Atenciosamente,', ctx.titular || '');
+    return { assunto: assunto, texto: l.join('\n').replace(/\n+$/, ''), situacao: s, falta: menor ? falta : prometido };
   }
   function ptsCompra(c) { return num(c.pts_previstos) || Math.floor(num(c.valor) * num(c.pts_por_real)); }
 
@@ -521,8 +562,11 @@
       var cands = [p.nome, p.empresa, p.codigo, String(p.site || '').split('.')[0]].map(semAcento).filter(Boolean), s = 0;
       cands.forEach(function (c) {
         if (c === n) s = Math.max(s, 100);
-        else if (n.indexOf(c) >= 0 || c.indexOf(n) >= 0) s = Math.max(s, 60 + Math.min(c.length, n.length));
-        else { var pal = c.split(' ').filter(function (w) { return w.length > 2 && n.split(' ').indexOf(w) >= 0; }); if (pal.length) s = Math.max(s, 30 + pal.length * 10); }
+        else if (c.length >= 4 && n.length >= 4 && (n.indexOf(c) >= 0 || c.indexOf(n) >= 0)) s = Math.max(s, 60 + Math.min(c.length, n.length));
+        else {
+          var pal = c.split(' ').filter(function (w) { return w.length > 2 && n.split(' ').indexOf(w) >= 0; }); if (pal.length) s = Math.max(s, 30 + pal.length * 10);
+          var dentro = n.split(' ').filter(function (w) { return w.length >= 4 && c.indexOf(w) >= 0; }); if (dentro.length) s = Math.max(s, 45 + dentro.length * 5);   // "Azul Fidelidade" → "TudoAzul"
+        }
       });
       if (s > nota) { nota = s; melhor = p; }
     });
@@ -534,6 +578,59 @@
     return (movs || []).some(function (m) {
       return vivo(m) && m.conta_id === contaId && Math.abs(num(m.pontos)) === p && sinal(m) === sinalL && valida(m.data) && valida(l.data) && Math.abs(diasEntre(m.data, l.data)) <= 1;
     });
+  }
+
+  /* Promoções de transferência encontradas pela IA → caminhos cadastrados.
+     Em vigor: começou (ou sem início) e termina hoje ou depois. Atualiza bônus atual/validade e o melhor bônus dos últimos 12 meses. */
+  function promocoesParaRotas(promos, rotas, programas, hoje) {
+    hoje = hoje || hojeISO();
+    var ini12 = addMeses(hoje, -12), out = { vigentes: [], proximas: [], anteriores: [], atualizacoes: [] }, porRota = {};
+    var rs = (rotas || []).filter(vivo);
+    (promos || []).forEach(function (p) {
+      var o = casarPrograma(p.origem, programas), d = casarPrograma(p.destino, programas);
+      var rota = o && d ? rs.find(function (r) { return r.origem_id === o.id && r.destino_id === d.id; }) : null;
+      var item = { promo: p, rota: rota || null, origem: o || null, destino: d || null };
+      var inicio = valida(p.inicio) ? p.inicio : '', fim = valida(p.fim) ? p.fim : '';
+      if (inicio && inicio > hoje) out.proximas.push(item);
+      else if (fim && fim >= hoje) out.vigentes.push(item);
+      else if (!fim && inicio && diasEntre(inicio, hoje) <= 7) out.vigentes.push(item);   // sem data de fim, começou nesta semana
+      else if ((fim || inicio) && (fim || inicio) >= ini12) out.anteriores.push(item);
+      else return;
+      if (rota) (porRota[rota.id] = porRota[rota.id] || { rota: rota, itens: [] }).itens.push(item);
+    });
+    Object.keys(porRota).forEach(function (id) {
+      var g = porRota[id], r = g.rota, mud = {};
+      var melhor = g.itens.reduce(function (m, x) { return Math.max(m, num(x.promo.bonus_pct)); }, 0);
+      if (melhor > num(r.bonus_max)) mud.bonus_max = melhor;
+      var vig = g.itens.filter(function (x) { return out.vigentes.indexOf(x) >= 0; }).sort(function (a, b) { return num(b.promo.bonus_pct) - num(a.promo.bonus_pct); })[0];
+      if (vig) {
+        var atual = bonusRota(r, 'atual', hoje), fim = valida(vig.promo.fim) ? vig.promo.fim : addDias(hoje, 3);
+        if (num(vig.promo.bonus_pct) !== atual || (r.bonus_ate || '') !== fim) { mud.bonus_atual = num(vig.promo.bonus_pct); mud.bonus_ate = fim; }
+      }
+      if (Object.keys(mud).length) out.atualizacoes.push({ rota: r, mudancas: mud });
+    });
+    var ord = function (a, b) { return num(b.promo.bonus_pct) - num(a.promo.bonus_pct); };
+    out.vigentes.sort(ord); out.proximas.sort(function (a, b) { return a.promo.inicio < b.promo.inicio ? -1 : 1; });
+    out.anteriores.sort(function (a, b) { return (b.promo.fim || b.promo.inicio) < (a.promo.fim || a.promo.inicio) ? -1 : 1; });
+    return out;
+  }
+
+  /* Dá para emitir? Saldo no programa, quanto chega com transferências (bônus em vigor) e quanto falta. */
+  function viabilidadeEmissao(necessario, programaId, res, rotas, filtroMembro) {
+    var proprio = 0;
+    (res.contas || []).forEach(function (x) { if (x.programa.id === programaId && (!filtroMembro || x.membro.id === filtroMembro)) proprio += x.calc.saldo; });
+    var pot = potencial(res, rotas, 'atual', filtroMembro).find(function (p) { return p.programa_id === programaId; });
+    var total = Math.max(proprio, pot ? pot.total : 0);
+    return { necessario: necessario, proprio: proprio, comTransferencias: total, falta: Math.max(0, necessario - total), daSoComSaldo: proprio >= necessario, da: total >= necessario,
+      origens: pot ? pot.origens.filter(function (o) { return o.recebe > 0; }) : [] };
+  }
+
+  /* Voucher usado aos poucos (vale-compras): usos = JSON [{id, data, valor, descricao}]. */
+  function usosVoucher(v) { var l = v && v.usos; if (typeof l === 'string') { try { l = JSON.parse(l || '[]'); } catch (e) { l = []; } } return Array.isArray(l) ? l : []; }
+  function saldoVoucher(v) {
+    var usos = usosVoucher(v).filter(function (u) { return num(u.valor) > 0; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+    var usado = Math.round(usos.reduce(function (s, u) { return s + num(u.valor); }, 0) * 100) / 100, total = num(v.valor);
+    return { total: total, usado: usado, saldo: Math.max(0, Math.round((total - usado) * 100) / 100), usos: usos };
   }
 
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
@@ -551,7 +648,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

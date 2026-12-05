@@ -115,82 +115,173 @@
   }
 
   // ==================================================================== COMPRAS BONIFICADAS
+  /* Regras por loja (ex.: Centauro credita 30 dias após a entrega) ficam guardadas em config "lojas"
+     e voltam sozinhas na próxima compra na mesma loja. */
+  function chaveLoja(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function regrasLojas() { var r = porId('config', 'lojas'); try { return r && E.vivo(r) ? JSON.parse(r.valor) || {} : {}; } catch (e) { return {}; } }
+  function regraDaLoja(nome) { return regrasLojas()[chaveLoja(nome)] || null; }
+  H.regraDaLoja = regraDaLoja;
+  function nomeTitular(m) { var n = m && m.nome; return !n || /^eu$/i.test(n) ? ((window.MM_CONFIG || {}).NOME || n || '') : n; }
+  function rotuloSituacao(c, hj) {
+    var s = E.situacaoCompra(c, hj), pz = E.prazoCompra(c);
+    return { pendente: [pz ? 'faltam ' + Math.max(0, E.diasEntre(hj, pz)) + 'd' : 'pendente', 'var(--azul-claro)', 'var(--azul)'], aguardando_entrega: ['aguardando entrega', 'var(--ambar-claro)', 'var(--ambar)'],
+      atrasada: ['prazo passou', '#FFE3E3', '#A51111'], creditada: ['creditada', 'var(--verde-claro)', 'var(--verde)'], a_menor: ['creditada a menor', '#FFE3E3', '#A51111'], cancelada: ['cancelada', '#F1F3F5', '#868E96'] }[s];
+  }
   T.compras = function () {
     var f = filtroAtual(), hj = hoje();
     var lista = vivos('compras').filter(function (c) { return !f || c.membro_id === f; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
-    var abertas = lista.filter(function (c) { var s = E.situacaoCompra(c, hj); return s === 'pendente' || s === 'atrasada'; });
+    var abertas = lista.filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hj)); });
     var receber = abertas.reduce(function (s, c) { return s + E.ptsCompra(c); }, 0);
+    var reclamar = lista.filter(function (c) { return E.precisaReclamar(c, hj); }).length;
     var h = '<main class="tela">' + topo('Compras bonificadas', '<button class="btn peq" data-a="compraEditar" data-id="">+ Nova</button>') + chipsFiltro();
-    h += '<section class="total" style="background:#D6336C"><div><div class="k" style="color:#FFD6E4">A receber</div><div class="v num">' + pts(receber) + '</div><div style="font-size:13px;color:#FFD6E4">' + abertas.length + ' compra(s) esperando crédito</div></div></section>';
+    h += '<section class="total" style="background:#D6336C"><div><div class="k" style="color:#FFD6E4">A receber</div><div class="v num">' + pts(receber) + '</div><div style="font-size:13px;color:#FFD6E4">' + abertas.length + ' compra(s) esperando crédito' + (reclamar ? ' · ' + reclamar + ' para reclamar' : '') + '</div></div></section>';
     if (!lista.length) h += '<div class="vazio">' + ic('sacola', 40, '#F3A2C0', 1.5) + '<span>Comprou pelo shopping de pontos (Livelo, Esfera, Smiles…)? Registre aqui com o print, o prazo e a promessa de pontos.</span></div>';
     lista.forEach(function (c) {
-      var p = H.programa(c.programa_id), m = H.membro(c.membro_id), s = E.situacaoCompra(c, hj), n = E.ptsCompra(c);
-      var tag = { pendente: ['faltam ' + Math.max(0, E.diasEntre(hj, c.prazo || hj)) + 'd', 'var(--azul-claro)', 'var(--azul)'], atrasada: ['prazo passou', '#FFE3E3', '#A51111'], creditada: ['creditada', 'var(--verde-claro)', 'var(--verde)'], cancelada: ['cancelada', '#F1F3F5', '#868E96'] }[s];
-      var pct = c.prazo && c.data ? Math.max(0, Math.min(100, Math.round(E.diasEntre(c.data, hj) / Math.max(1, E.diasEntre(c.data, c.prazo)) * 100))) : 0;
-      h += '<section class="cartao" style="gap:8px"><div class="topo" style="align-items:flex-start;gap:10px"><div style="display:flex;gap:10px;align-items:center">' + (p ? H.tile(p, 40, 11) : '') + '<div><div style="font-size:15px;font-weight:800">' + esc(c.loja || 'Compra') + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(m ? m.nome : '') + ' · ' + esc(p ? p.nome : '') + ' · ' + brl(c.valor) + (E.num(c.pts_por_real) ? ' × ' + String(c.pts_por_real).replace('.', ',') + ' pts/R$' : '') + '</div></div></div><span class="num" style="font-size:16px;font-weight:800;white-space:nowrap">+' + pts(n) + '</span></div>' +
-        '<div style="font-size:12px;color:var(--cinza)">Compra ' + E.dataBR(c.data) + (c.prazo ? ' · creditar até ' + E.dataBR(c.prazo) : '') + '</div>' +
+      var p = H.programa(c.programa_id), m = H.membro(c.membro_id), s = E.situacaoCompra(c, hj), n = E.ptsCompra(c), tag = rotuloSituacao(c, hj), pz = E.prazoCompra(c);
+      var pct = pz && c.data ? Math.max(0, Math.min(100, Math.round(E.diasEntre(c.data, hj) / Math.max(1, E.diasEntre(c.data, pz)) * 100))) : 0;
+      h += '<section class="cartao" style="gap:8px"><div class="topo" style="align-items:flex-start;gap:10px"><div style="display:flex;gap:10px;align-items:center">' + (p ? H.tile(p, 40, 11) : '') + '<div><div style="font-size:15px;font-weight:800">' + esc(c.loja || 'Compra') + (c.pedido ? ' <span style="font-weight:500;color:var(--cinza);font-size:12px">#' + esc(c.pedido) + '</span>' : '') + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(m ? m.nome : '') + ' · ' + esc(p ? p.nome : '') + ' · ' + brl(c.valor) + (E.num(c.pts_por_real) ? ' × ' + String(c.pts_por_real).replace('.', ',') + ' pts/R$' : '') + '</div></div></div><span class="num" style="font-size:16px;font-weight:800;white-space:nowrap">+' + pts(n) + '</span></div>' +
+        '<div style="font-size:12px;color:var(--cinza)">Compra ' + E.dataBR(c.data) + (E.valida(c.data_entrega) ? ' · entregue ' + E.dataBR(c.data_entrega) : '') + (pz ? ' · creditar até ' + E.dataBR(pz) : E.num(c.dias_credito) ? ' · credita ' + E.num(c.dias_credito) + ' dias após a entrega' : '') + (s === 'a_menor' || (s === 'creditada' && c.pts_recebidos !== '' && c.pts_recebidos != null) ? ' · caíram ' + pts(c.pts_recebidos) : '') + '</div>' +
         (s === 'pendente' || s === 'atrasada' ? '<div style="height:6px;border-radius:3px;background:#F0EEF5;overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;background:' + (s === 'atrasada' ? '#C92A2A' : '#5F3DC4') + '"></i></div>' : '') +
         '<div class="chips" style="align-items:center"><span class="badge" style="background:' + tag[1] + ';color:' + tag[2] + '">' + tag[0] + '</span>' + linkAnexo(c.anexo, 'print') +
+        (s === 'aguardando_entrega' ? '<button class="btn peq" style="margin-left:auto" data-a="compraEntregue" data-id="' + esc(c.id) + '">Pedido entregue</button>' : '') +
         (s === 'pendente' || s === 'atrasada' ? '<button class="btn peq" style="margin-left:auto;background:var(--verde)" data-a="compraCreditar" data-id="' + esc(c.id) + '">Pontos caíram</button>' : '') +
         '<button class="icone" style="width:36px;height:36px" data-a="compraEditar" data-id="' + esc(c.id) + '" aria-label="Editar">' + ic('editar', 16) + '</button></div>' +
-        (s === 'atrasada' ? '<div class="aviso vermelho" style="padding:8px 12px"><span>O prazo prometido passou. Abra um chamado no programa com o print da compra.</span></div>' : '') + '</section>';
+        (s === 'atrasada' || s === 'a_menor' ? '<div class="aviso vermelho" style="padding:8px 12px"><span style="flex:1">' + (s === 'atrasada' ? 'O prazo passou e os pontos não caíram.' : 'Caíram ' + pts(c.pts_recebidos) + ' de ' + pts(n) + ' — faltam ' + pts(n - E.num(c.pts_recebidos)) + '.') + '</span><button class="btn peq" style="background:#C92A2A;height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Reclamação pronta</button></div>' : '') + '</section>';
     });
     return h + '</main>';
   };
   F.compra = function () {
-    var f = st.f, novo = !f.id, prev = Math.floor(E.num(f.valor) * E.num(f.pts_por_real));
+    var f = st.f, novo = !f.id, prev = Math.floor(E.num(f.valor) * E.num(f.pts_por_real)), regra = regraDaLoja(f.loja);
     var h = H.cab(novo ? 'Nova compra bonificada' : 'Editar compra');
-    h += '<div class="lado">' + campo('cl', 'Loja', inp('cl', 'loja', f.loja, 'type="text" maxlength="50" placeholder="ex.: Netshoes"')) + campo('cm', 'De quem', sel('cm', 'membro_id', opMembros(), f.membro_id)) + '</div>';
+    var lojas = Object.keys(regrasLojas()).map(function (k) { return regrasLojas()[k].loja; });
+    h += '<div class="lado">' + campo('cl', 'Loja', inp('cl', 'loja', f.loja, 'type="text" maxlength="50" list="lojasConhecidas" autocomplete="off" placeholder="ex.: Centauro"') + '<datalist id="lojasConhecidas">' + lojas.map(function (l) { return '<option value="' + esc(l) + '">'; }).join('') + '</datalist>') + campo('cm', 'De quem', sel('cm', 'membro_id', opMembros(), f.membro_id)) + '</div>';
+    if (regra && f._regra === chaveLoja(f.loja)) h += '<div class="aviso azul" style="padding:8px 12px"><span>Regra guardada da ' + esc(regra.loja) + ': credita <b>' + regra.dias_credito + ' dias após a entrega</b>' + (regra.pts_por_real ? ' · ' + String(regra.pts_por_real).replace('.', ',') + ' pts/R$ na última compra' : '') + '.</span></div>';
     h += '<div class="campo"><span class="lbl">Programa</span>' + H.gradeProgramas(f.programa_id, 'compraProg') + '</div>';
-    h += '<div class="lado">' + campo('cv', 'Valor da compra (R$)', inp('cv', 'valor', f.valor, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1"')) + campo('cp', 'Pontos por real prometidos', inp('cp', 'pts_por_real', f.pts_por_real, 'type="number" step="0.5" min="0" inputmode="decimal" data-live="1" placeholder="ex.: 30"')) + '</div>';
+    h += '<div class="lado">' + campo('cv', 'Valor da compra (R$)', inp('cv', 'valor', f.valor, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1"')) + campo('cp', 'Pontos por real prometidos', inp('cp', 'pts_por_real', f.pts_por_real, 'type="number" step="0.5" min="0" inputmode="decimal" data-live="1" placeholder="ex.: 6"')) + '</div>';
     h += '<div class="cinza" style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px">Pontos prometidos</span><b class="num" style="font-size:20px;color:#A61E4D">' + pts(prev) + '</b></div>';
-    h += '<div class="lado">' + campo('cd', 'Data da compra', inp('cd', 'data', f.data, 'type="date"')) + campo('cz', 'Prazo para creditar', inp('cz', 'prazo', f.prazo, 'type="date"')) + '</div>';
-    h += campo('co', 'Observações', inp('co', 'obs', f.obs, 'type="text" maxlength="160" placeholder="ex.: link afiliado Livelo, pedido 123"'));
+    h += '<div class="lado">' + campo('cd', 'Data da compra', inp('cd', 'data', f.data, 'type="date"')) + campo('cpe', 'Nº do pedido', inp('cpe', 'pedido', f.pedido, 'type="text" maxlength="30" placeholder="para a reclamação"')) + '</div>';
+    h += '<div class="campo"><span class="lbl">Quando os pontos caem</span><div class="chips"><button class="chip ' + (f.modo !== 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="entrega">Dias após a entrega</button><button class="chip ' + (f.modo === 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="fixo">Data fixa</button></div></div>';
+    if (f.modo === 'fixo') h += campo('cz', 'Prazo para creditar', inp('cz', 'prazo', f.prazo, 'type="date"'));
+    else {
+      h += '<div class="lado">' + campo('cdc', 'Credita quantos dias após a entrega', inp('cdc', 'dias_credito', f.dias_credito, 'inputmode="numeric" maxlength="3" data-live="1" placeholder="ex.: 30"')) + campo('cen', 'Data da entrega', inp('cen', 'data_entrega', f.data_entrega, 'type="date"')) + '</div>';
+      var pz = E.prazoCompra({ dias_credito: H.soDigitos(f.dias_credito), data_entrega: f.data_entrega });
+      h += '<span style="font-size:12px;color:var(--cinza);line-height:1.5;margin-top:-6px">' + (pz ? 'Os pontos devem cair até <b>' + E.dataBR(pz) + '</b>.' : 'Deixe a entrega vazia até o pedido chegar — depois é só tocar em “Pedido entregue”.') + ' O prazo fica guardado para as próximas compras nessa loja.</span>';
+    }
+    h += campo('co', 'Observações', inp('co', 'obs', f.obs, 'type="text" maxlength="160" placeholder="ex.: link afiliado Livelo"'));
     h += '<button class="btn lin" data-a="compraSalvar">Salvar compra</button>';
     if (!novo) h += '<div class="chips"><button class="btn sec peq" data-a="compraCancelar">' + (f.situacao === 'cancelada' ? 'Reativar' : 'Marcar como cancelada') + '</button><button class="btn perigo peq" data-a="compraExcluir">' + (st.confirmar === f.id ? 'Toque de novo' : 'Excluir') + '</button></div>';
     return h;
   };
-  A.compraProg = function (d) { st.f.programa_id = d.id; APP.render(); };
+  /* Ao escolher uma loja conhecida, aplica a regra guardada (prazo após entrega, programa, pts/R$). */
+  function aplicarRegraLoja(f) {
+    var k = chaveLoja(f.loja), r = regrasLojas()[k];
+    if (!r || f._regra === k) return;
+    f._regra = k; f.modo = 'entrega'; f.dias_credito = String(r.dias_credito || '');
+    if (r.programa_id && H.programa(r.programa_id) && !f._progEscolhido) f.programa_id = r.programa_id;
+    if (r.pts_por_real && !f.pts_por_real) f.pts_por_real = String(r.pts_por_real);
+  }
+  var renderAntes = F.compra;
+  F.compra = function () { if (st.f && st.f.loja) aplicarRegraLoja(st.f); return renderAntes(); };
+  // loja conhecida: aplica a regra sem redesenhar no meio da digitação (redesenha quando sair dos campos)
+  document.getElementById('app').addEventListener('change', function (e) {
+    if (st.folha !== 'compra' || e.target.id !== 'cl') return;
+    var antes = st.f._regra; aplicarRegraLoja(st.f);
+    if (st.f._regra === antes) return;
+    setTimeout(function () { var a = document.activeElement; if (!a || !/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) APP.render(); else pendente = true; }, 0);
+  });
+  var pendente = false;
+  document.getElementById('app').addEventListener('focusout', function (e) {
+    if (!pendente || st.folha !== 'compra') return;
+    var r = e.relatedTarget; if (r && /^(INPUT|SELECT|TEXTAREA)$/.test(r.tagName)) return;
+    pendente = false; setTimeout(APP.render, 0);
+  });
+  A.compraModo = function (d) { st.f.modo = d.v; APP.render(); };
+  A.compraProg = function (d) { st.f.programa_id = d.id; st.f._progEscolhido = true; APP.render(); };
   A.compraEditar = function (d) {
     var c = d.id ? porId('compras', d.id) : null;
     var lv = H.programas().find(function (p) { return /livelo/i.test(p.nome); }) || H.programas()[0] || {};
     st.verTodosProgs = false;
-    H.abrirFolha('compra', c ? Object.assign({}, c) : { loja: '', membro_id: filtroAtual() || (H.membros()[0] || {}).id, programa_id: lv.id, valor: '', pts_por_real: '', data: hoje(), prazo: E.addDias(hoje(), 45), obs: '', situacao: 'pendente', anexo: '' });
+    if (c) { var f0 = Object.assign({}, c, { modo: E.num(c.dias_credito) > 0 ? 'entrega' : (c.prazo ? 'fixo' : 'entrega'), _regra: chaveLoja(c.loja), _progEscolhido: true }); H.abrirFolha('compra', f0); return; }
+    H.abrirFolha('compra', { loja: '', membro_id: filtroAtual() || (H.membros()[0] || {}).id, programa_id: lv.id, valor: '', pts_por_real: '', data: hoje(), pedido: '', modo: 'entrega', dias_credito: '', data_entrega: '', prazo: E.addDias(hoje(), 45), obs: '', situacao: 'pendente', anexo: '' });
   };
   A.compraSalvar = function () {
     var f = st.f;
     if (!String(f.loja || '').trim() || !(E.num(f.valor) > 0) || !E.valida(f.data)) { H.toast('Informe loja, valor e data'); return; }
-    S.salvar('compras', { id: f.id || S.novoId('cb'), membro_id: f.membro_id, programa_id: f.programa_id, loja: String(f.loja).trim(), data: f.data, valor: E.num(f.valor), pts_por_real: E.num(f.pts_por_real) || '',
-      pts_previstos: Math.floor(E.num(f.valor) * E.num(f.pts_por_real)) || '', prazo: E.valida(f.prazo) ? f.prazo : '', situacao: f.situacao || 'pendente', mov_id: f.mov_id || '', obs: String(f.obs || '').trim() });
+    var porEntrega = f.modo !== 'fixo', dias = porEntrega ? Number(H.soDigitos(f.dias_credito)) || 0 : 0;
+    if (porEntrega && !dias) { H.toast('Informe em quantos dias após a entrega os pontos caem'); return; }
+    var rec = { id: f.id || S.novoId('cb'), membro_id: f.membro_id, programa_id: f.programa_id, loja: String(f.loja).trim(), data: f.data, valor: E.num(f.valor), pts_por_real: E.num(f.pts_por_real) || '',
+      pts_previstos: Math.floor(E.num(f.valor) * E.num(f.pts_por_real)) || '', pedido: String(f.pedido || '').trim(), dias_credito: dias || '', data_entrega: porEntrega && E.valida(f.data_entrega) ? f.data_entrega : '',
+      situacao: f.situacao || 'pendente', mov_id: f.mov_id || '', obs: String(f.obs || '').trim() };
+    rec.prazo = porEntrega ? E.prazoCompra(rec) : (E.valida(f.prazo) ? f.prazo : '');
+    S.salvar('compras', rec);
+    if (porEntrega) { var r = regrasLojas(); r[chaveLoja(rec.loja)] = { loja: rec.loja, dias_credito: dias, programa_id: rec.programa_id, pts_por_real: rec.pts_por_real || '' }; S.salvar('config', { id: 'lojas', valor: JSON.stringify(r) }); }
     H.fecharFolha(); H.toast('Compra registrada');
   };
   A.compraCancelar = function () { var c = porId('compras', st.f.id); if (c) S.salvar('compras', Object.assign({}, c, { situacao: c.situacao === 'cancelada' ? 'pendente' : 'cancelada' })); H.fecharFolha(); };
   A.compraExcluir = function () { if (!confirmar(st.f.id)) return; S.excluir('compras', st.f.id); H.fecharFolha(); H.toast('Compra excluída'); };
   comAnexo('compra', 'compraSalvar', 'compras', 'compras', 'Print da compra / da promessa de pontos');
+  // pedido entregue: só a data
+  F.compraEntrega = function () {
+    var f = st.f, c = porId('compras', f.compra_id), pz = c ? E.prazoCompra(Object.assign({}, c, { data_entrega: f.data_entrega })) : '';
+    return H.cab('Pedido entregue') + '<p style="margin:0;font-size:14px"><b>' + esc(c ? c.loja : '') + '</b> · credita ' + (c ? E.num(c.dias_credito) : '') + ' dias após a entrega</p>' +
+      campo('cee', 'Data da entrega', inp('cee', 'data_entrega', f.data_entrega, 'type="date" data-r="1"')) +
+      (pz ? '<div class="aviso azul" style="padding:8px 12px"><span>Os pontos devem cair até <b>' + E.dataBR(pz) + '</b>.</span></div>' : '') +
+      '<button class="btn lin" data-a="compraEntregaSalvar">Salvar entrega</button>';
+  };
+  A.compraEntregue = function (d) { H.abrirFolha('compraEntrega', { compra_id: d.id, data_entrega: hoje() }); };
+  A.compraEntregaSalvar = function () {
+    var f = st.f, c = porId('compras', f.compra_id); if (!c || !E.valida(f.data_entrega)) { H.toast('Informe a data da entrega'); return; }
+    var novo = Object.assign({}, c, { data_entrega: f.data_entrega }); novo.prazo = E.prazoCompra(novo);
+    S.salvar('compras', novo); H.fecharFolha(); H.toast('Entrega registrada · pontos até ' + E.dataBR(novo.prazo));
+  };
   F.compraCredito = function () {
-    var f = st.f, c = porId('compras', f.compra_id), p = c && H.programa(c.programa_id);
+    var f = st.f, c = porId('compras', f.compra_id), p = c && H.programa(c.programa_id), q = Number(f.qtd || 0), falta = f.prometido - q;
     var h = H.cab('Pontos da compra');
     h += '<p style="margin:0;font-size:14px"><b>' + esc(c ? c.loja : '') + '</b> · ' + esc(p ? p.nome : '') + '</p>';
     h += '<div class="campo"><label class="lbl" for="ccq">Pontos que caíram</label><div class="valor"><input id="ccq" inputmode="numeric" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '"><span style="font-size:13px;color:var(--cinza)">pts</span></div><span style="font-size:12px;color:var(--cinza)">Prometido: ' + pts(f.prometido) + '</span></div>';
+    if (q > 0 && falta > 10) h += '<div class="aviso ambar" style="padding:8px 12px"><span>Vieram <b>' + pts(falta) + ' pontos a menos</b> que o prometido — depois de lançar, a compra fica marcada “a menor” com a reclamação pronta.</span></div>';
     h += campo('ccd', 'Data do crédito', inp('ccd', 'data', f.data, 'type="date"'));
     h += '<button class="btn lin" data-a="compraCreditoSalvar">Lançar' + (p ? ' em ' + esc(p.nome) : '') + '</button>';
     return h;
   };
   A.compraCreditar = function (d) { var c = porId('compras', d.id); if (!c) return; H.abrirFolha('compraCredito', { compra_id: c.id, qtd: String(E.ptsCompra(c) || ''), prometido: E.ptsCompra(c), data: hoje() }); };
+  document.getElementById('app').addEventListener('input', function (e) { if (st.folha === 'compraCredito' && e.target.id === 'ccq') { clearTimeout(tCc); tCc = setTimeout(APP.render, 600); } });
+  var tCc = null;
   A.compraCreditoSalvar = function () {
     var f = st.f, c = porId('compras', f.compra_id), q = Number(f.qtd || 0);
     if (!c || !(q > 0) || !E.valida(f.data)) { H.toast('Informe os pontos'); return; }
     var conta = H.garantirConta(c.membro_id, c.programa_id);
     var mv = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: conta.id, data: f.data, tipo: 'credito', pontos: q, origem: 'bonus', descricao: 'Compra ' + c.loja, atividade: true });
-    S.salvar('compras', Object.assign({}, c, { situacao: 'creditada', mov_id: mv.id }));
-    H.fecharFolha(); H.toast('+' + pts(q) + ' pts lançados' + (q < E.ptsCompra(c) ? ' · veio menos que o prometido' : ''));
+    var novo = S.salvar('compras', Object.assign({}, c, { situacao: 'creditada', mov_id: mv.id, pts_recebidos: q }));
+    H.fecharFolha(); H.toast('+' + pts(q) + ' pts lançados' + (E.situacaoCompra(novo, hoje()) === 'a_menor' ? ' · veio a menor, reclamação pronta' : ''));
   };
+  // reclamação pronta
+  F.reclamacao = function () {
+    var f = st.f, c = porId('compras', f.compra_id); if (!c) return H.cab('Reclamação');
+    var p = H.programa(c.programa_id), mv = c.mov_id && porId('movimentos', c.mov_id), a = anexoObj(c.anexo);
+    var r = E.reclamacaoCompra(c, { programa: p ? p.nome : '', titular: nomeTitular(H.membro(c.membro_id)), hoje: hoje(), dataCredito: mv ? mv.data : '', anexo: a && a.url });
+    st.f._texto = r.texto; st.f._assunto = r.assunto;
+    var h = H.cab('Reclamação pronta');
+    h += '<p style="margin:0;font-size:13px;color:var(--suave);line-height:1.5">Copie e envie pelo chat/SAC do ' + esc(p ? p.nome : 'programa') + ' (ou da loja). Anote o protocolo nas observações da compra.</p>';
+    h += campo('rcA', 'Assunto', '<input id="rcA" readonly value="' + esc(r.assunto) + '">');
+    h += '<div class="campo"><label class="lbl" for="rcT">Texto</label><textarea id="rcT" readonly rows="16" style="width:100%;box-sizing:border-box;border:1.5px solid var(--borda,#E4E0EC);border-radius:14px;padding:12px;font:inherit;font-size:13px;line-height:1.5;resize:vertical">' + esc(r.texto) + '</textarea></div>';
+    h += '<div class="lado"><button class="btn lin" data-a="reclamacaoCopiar">' + ic('copiar', 17, '#fff') + ' Copiar texto</button><a class="btn sec lin" style="text-decoration:none;display:flex;align-items:center;justify-content:center" href="mailto:?subject=' + encodeURIComponent(r.assunto) + '&body=' + encodeURIComponent(r.texto) + '">' + ic('abrir', 17) + ' Abrir no e-mail</a></div>';
+    return h;
+  };
+  A.compraReclamar = function (d) { H.abrirFolha('reclamacao', { compra_id: d.id }); };
+  A.reclamacaoCopiar = function () {
+    var t = (st.f._assunto ? st.f._assunto + '\n\n' : '') + (st.f._texto || '');
+    var feito = function () { H.toast('Reclamação copiada'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(feito, function () { copiarVelho(t); feito(); });
+    else { copiarVelho(t); feito(); }
+  };
+  function copiarVelho(t) { var x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select(); try { document.execCommand('copy'); } catch (e) {} x.remove(); }
   APP.gancho('carteira', function (ctx) {
     var f = ctx.filtro, hj = hoje();
-    var abertas = vivos('compras').filter(function (c) { var s = E.situacaoCompra(c, hj); return (s === 'pendente' || s === 'atrasada') && (!f || c.membro_id === f); });
-    if (!abertas.length) return '';
-    var atras = abertas.filter(function (c) { return E.situacaoCompra(c, hj) === 'atrasada'; }).length;
-    return '<button class="aviso ' + (atras ? 'vermelho' : 'azul') + '" data-a="ir" data-t="compras"><span class="tile" style="width:40px;height:40px;background:#D6336C;color:#fff">' + ic('sacola', 20) + '</span><span style="flex:1"><b class="num">' + pts(abertas.reduce(function (s, c) { return s + E.ptsCompra(c); }, 0)) + '</b> pts a receber de compras' + (atras ? '<br><b>' + atras + ' com prazo vencido</b>' : '') + '</span></button>';
+    var abertas = vivos('compras').filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hj)) && (!f || c.membro_id === f); });
+    var recl = vivos('compras').filter(function (c) { return E.precisaReclamar(c, hj) && (!f || c.membro_id === f); }).length;
+    if (!abertas.length && !recl) return '';
+    return '<button class="aviso ' + (recl ? 'vermelho' : 'azul') + '" data-a="ir" data-t="compras"><span class="tile" style="width:40px;height:40px;background:#D6336C;color:#fff">' + ic('sacola', 20) + '</span><span style="flex:1"><b class="num">' + pts(abertas.reduce(function (s, c) { return s + E.ptsCompra(c); }, 0)) + '</b> pts a receber de compras' + (recl ? '<br><b>' + recl + ' para reclamar</b>' : '') + '</span></button>';
   });
 
   // ==================================================================== ANEXOS nas telas que já existem
@@ -229,26 +320,29 @@
       bloco += '<div class="lado">' + campo('rpu', 'Pontos usados', inp('rpu', 'pts_usados', f.pts_usados, 'inputmode="numeric" data-live="1" placeholder="2000"')) + campo('rpv', 'Valor abatido (' + esc(moeda) + ')', inp('rpv', 'valor_pontos', f.valor_pontos, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1" placeholder="242"')) + '</div>';
       var vm = E.valorDoMilheiroUsado(f), custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
       if (vm) bloco += '<div class="aviso ' + (custo && vm < custo ? 'ambar' : 'verde') + '" style="padding:8px 12px"><span>Cada 1.000 pts valeram <b>' + dinheiro(vm, moeda) + '</b>' + (custo && moeda === 'BRL' ? (vm >= custo ? ' — acima do seu custo (' + brl(custo) + '), bom uso.' : ' — abaixo do seu custo (' + brl(custo) + ').') : '.') + ' Pontua sobre ' + dinheiro(Math.max(0, E.num(f.valor) - E.num(f.valor_pontos)), moeda) + ' pagos em dinheiro.</span></div>';
-      if (p) bloco += '<p style="margin:0;font-size:12px;color:var(--cinza)">Ao salvar, os pontos usados saem de ' + esc(p.nome) + ' (' + esc((H.membro(f.membro_id) || {}).nome || '') + ') como resgate.</p>';
+      if (f.descontar === undefined || f.descontar === '') f.descontar = f.descontar === '' ? false : !f.id;
+      if (p) bloco += '<div class="trava"><span>Descontar ' + (E.num(f.pts_usados) ? pts(f.pts_usados) + ' pts' : 'os pontos') + ' do saldo de ' + esc(p.nome) + '<small>' + (f.descontar ? 'Saem de ' + esc((H.membro(f.membro_id) || {}).nome || '') + ' como resgate ao salvar.' : 'Desligado: os pontos já tinham saído do saldo que você informou (reserva antiga).') + '</small></span>' + sw('reservaDescontar', f.descontar, 'Descontar do saldo') + '</div>';
     }
     var alvo = '<div class="campo"><span class="lbl">Categoria do hotel';
     return html.indexOf(alvo) >= 0 ? html.replace(alvo, bloco + alvo) : antesDoSalvar(html, 'reservaSalvar', bloco);
   };
+  A.reservaDescontar = function () { st.f.descontar = !st.f.descontar; APP.render(); };
   A.reservaComPontos = function () { st.f.comPontos = !st.f.comPontos; if (!st.f.comPontos) { st.f.pts_usados = ''; st.f.valor_pontos = ''; } APP.render(); };
   var reservaSalvar = A.reservaSalvar;
   A.reservaSalvar = function () {
     var f = st.f, id = f.id, antes = S.db.reservas.length;
     var usados = f.comPontos ? Math.floor(E.num(f.pts_usados)) : 0, abatido = f.comPontos ? E.num(f.valor_pontos) : 0;
+    var descontar = usados > 0 && (f.descontar === undefined ? !id : !!f.descontar);
     reservaSalvar.apply(this, arguments);
     var r = id ? porId('reservas', id) : (S.db.reservas.length > antes ? S.db.reservas[S.db.reservas.length - 1] : null);
     if (!r) return;
     var p = H.programa(r.programa_id), conta = H.contaDe(r.membro_id, r.programa_id) || {};
-    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '' });
+    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '', descontar: descontar });
     var pv = E.previsaoReserva(novo, p, conta);
     novo.pts_previstos = pv.total; novo.status_pts_previstos = pv.statusPts;
     // resgate dos pontos usados na reserva
     var mov = r.mov_resgate && porId('movimentos', r.mov_resgate);
-    if (usados > 0) {
+    if (descontar) {
       var c = H.garantirConta(r.membro_id, r.programa_id);
       var m = S.salvar('movimentos', Object.assign({}, mov || { id: S.novoId('mv'), data: hoje() }, { conta_id: c.id, tipo: 'debito', pontos: usados, origem: 'resgate', descricao: 'Reserva ' + (r.hotel || '') + ' (pago com pontos)', atividade: true, excluido: false }));
       novo.mov_resgate = m.id;
@@ -355,26 +449,25 @@
 
 
   // ==================================================================== MÁSCARAS: pontos 0.000 e valores 0.000,00
-  /* Campos de pontos mostram 18.000; campos de valor mostram 1.234,56. Por baixo o app continua guardando
-     o número puro (18000 / 1234.56). Vírgula ou ponto digitado no fim viram os centavos. */
-  var MASK_BRL = { valor: 1, valor_mes: 1, valor_pago: 1, valor_pontos: 1, anuidade: 1 };
+  /* Pontos mostram 18.000. Valores funcionam como no app do banco: os números entram pela direita
+     (digite 30960 → 309,60), sem precisar digitar a vírgula. Por baixo fica o número puro (18000 / 309.6). */
+  var MASK_BRL = { valor: 1, valor_mes: 1, valor_pago: 1, valor_pontos: 1, anuidade: 1, uso_valor: 1 };
   var MASK_PTS = { pts_mes: 1, pts_usados: 1, pts_manual: 1 };
   function tipoMascara(el) {
     if (!el.dataset || !el.dataset.f || el.dataset.c || el.tagName !== 'INPUT') return '';
     var k = el.dataset.f;
     if (/^parc_/.test(k)) return 'pts';
-    if (k === 'valor' && st.f && st.f.tipo === 'pontos') return 'pts';
+    if ((k === 'valor' || k === 'uso_valor') && st.f && st.f.tipo === 'pontos') return 'pts';
     return MASK_BRL[k] ? 'brl' : MASK_PTS[k] ? 'pts' : '';
   }
   function soDig(v) { return String(v == null ? '' : v).replace(/\D/g, ''); }
   function milhar(d) { return d ? d.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''; }
   function brlDeNumero(v) { if (v === '' || v == null || !isFinite(Number(v))) return ''; return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-  function lerBRL(txt, pontoDigitado) {
-    var v = String(txt || '');
-    if (pontoDigitado && v.indexOf(',') < 0) { var pos = v.lastIndexOf('.'); v = v.slice(0, pos) + ',' + v.slice(pos + 1); }   // ponto digitado vira vírgula
-    var i = v.lastIndexOf(','), inteiro = soDig(i >= 0 ? v.slice(0, i) : v).replace(/^0+(?=\d)/, ''), dec = i >= 0 ? soDig(v.slice(i + 1)).slice(0, 2) : null;
-    if (!inteiro && dec === null) return { canon: '', tela: '' };
-    return { canon: (inteiro || '0') + (dec ? '.' + dec : ''), tela: milhar(inteiro || '0') + (dec !== null ? ',' + dec : '') };
+  /* Lê o que está no campo como centavos (estilo caixa eletrônico). */
+  function lerBRL(txt) {
+    var d = soDig(txt).replace(/^0+(?=\d)/, '');
+    if (!d || /^0+$/.test(d)) return { canon: '', tela: '' };
+    var cent = Number(d); return { canon: String(cent / 100), tela: brlDeNumero(cent / 100) };
   }
   H.lerBRL = lerBRL; H.brlDeNumero = brlDeNumero;
   function prepararMascaras(raiz) {
@@ -393,7 +486,7 @@
   raizApp.addEventListener('input', function (e) {
     var el = e.target; if (!el.dataset || !el.dataset.mk) return;
     e.stopImmediatePropagation();
-    var r = el.dataset.mk === 'brl' ? lerBRL(el.value, e.data === '.') : { canon: soDig(el.value).replace(/^0+(?=\d)/, ''), tela: milhar(soDig(el.value)) };
+    var r = el.dataset.mk === 'brl' ? lerBRL(el.value) : { canon: soDig(el.value).replace(/^0+(?=\d)/, ''), tela: milhar(soDig(el.value)) };
     if (el.value !== r.tela) { el.value = r.tela; try { el.setSelectionRange(r.tela.length, r.tela.length); } catch (x) {} }
     if (st.f) st.f[el.dataset.f] = r.canon;
     if (el.dataset.live) { clearTimeout(tMask); tMask = setTimeout(APP.render, 500); }
@@ -501,7 +594,7 @@
 
   // ==================================================================== MAIS
   APP.gancho('mais', function () {
-    var abertas = vivos('compras').filter(function (c) { var s = E.situacaoCompra(c, hoje()); return s === 'pendente' || s === 'atrasada'; }).length;
+    var abertas = vivos('compras').filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hoje())); }).length;
     return item('compras', 'sacola', 'var(--rosa-claro)', 'var(--rosa)', 'Compras bonificadas', abertas + ' esperando crédito') +
       item('voos', 'aviao', 'var(--azul-claro)', 'var(--azul)', 'Voos', voos().length + ' voo(s)') +
       item('extrato', 'extrato', 'var(--roxo-claro)', 'var(--roxo)', 'Extrato em PDF', 'por pessoa, programa e período');

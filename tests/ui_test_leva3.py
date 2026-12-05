@@ -22,6 +22,7 @@ try:
         ctx.route('**/s2/favicons**', lambda r: r.abort())
         ctx.route('**/icons.duckduckgo.com/**', lambda r: r.abort())
         ctx.route('**/icon.horse/**', lambda r: r.abort())
+        ctx.route('**/economia.awesomeapi.com.br/**', lambda r: r.abort())
         pg = ctx.new_page()
         pg.on('console', lambda m: erros.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))
@@ -87,7 +88,7 @@ try:
         mais('Família'); pg.click('[data-a="novoMembro"]'); pg.wait_for_timeout(200)
         nome = pg.locator('input[data-mem="nome"]').last; nome.fill('Acácio'); nome.dispatch_event('change'); pg.wait_for_timeout(200)
         mais('Clubes'); pg.click('[data-a="clubeEditar"][data-id=""]')
-        pg.select_option('#kp', 'p_accor'); pg.fill('#kn', 'ALL Signature'); pg.fill('#kq', '3000'); pg.fill('#kd', '1'); pg.fill('#kv', '300')
+        pg.select_option('#kp', 'p_accor'); pg.fill('#kn', 'ALL Signature'); pg.fill('#kq', '3000'); pg.fill('#kd', '1'); pg.fill('#kv', '30000')
         ini = pg.evaluate("MMEngine.addMeses(MMEngine.hojeISO().slice(0,8)+'01', -2)")
         pg.fill('#ki', ini)
         acacio = pg.evaluate("MMStore.db.membros.find(m=>m.nome==='Acácio').id")
@@ -126,7 +127,7 @@ try:
 
         # ---- Lançar compra de pontos com valor pago
         pg.click('.nav .mais'); pg.click('.folha .chip:has-text("Eu")'); pg.click('.folha .prog:has-text("Smiles")')
-        pg.click('.folha [data-v="compra"]'); pg.fill('#qtd', '10000'); pg.fill('#vpago', '280')
+        pg.click('.folha [data-v="compra"]'); pg.fill('#qtd', '10000'); pg.fill('#vpago', '28000')
         pg.click('#btnLancar'); pg.wait_for_timeout(300)
         ok(pg.evaluate("MMStore.db.movimentos.some(m=>m.origem==='compra' && m.valor_pago===280)"), 'compra de pontos grava o valor pago')
 
@@ -146,7 +147,7 @@ try:
         pg.click('#rh'); pg.wait_for_timeout(200)
         ok(pg.locator('#ri').input_value() == '2027-03-10' and pg.locator('#ro').input_value() == '2027-03-14', 'datas digitadas pelo teclado ficam certas (%s / %s)' % (pg.locator('#ri').input_value(), pg.locator('#ro').input_value()))
         pg.click('#rh'); pg.fill('#rh', 'Pullman Paris')
-        pg.select_option('#rmo', 'EUR'); pg.wait_for_timeout(200); pg.fill('#rv', '400'); pg.wait_for_timeout(800)
+        pg.select_option('#rmo', 'EUR'); pg.wait_for_timeout(200); pg.fill('#rv', '40000'); pg.wait_for_timeout(800)
         fol = pg.locator('.folha').inner_text()
         ok('Qatar Airways' in fol and '+200 pts' in fol, 'previsão mostra +200 na Qatar (5 a cada €10)')
         ok(pg.evaluate("MMApp.st.f.checkin") == '2027-03-10', 'data guardada na reserva')

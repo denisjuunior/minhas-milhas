@@ -192,3 +192,62 @@ test('leva 5: casar programa lido pela IA e detectar lançamento repetido', () =
   assert.equal(E.jaLancado(movs, 'c', { data: '2026-12-02', pontos: 500 }), false);
   assert.equal(E.jaLancado(movs, 'x', { data: '2026-12-01', pontos: 2000 }), false);
 });
+
+test('leva 6: compra — prazo após a entrega, aguardando entrega, crédito a menor com tolerância de 10 pts', () => {
+  const c = { loja: 'Centauro', pedido: 'CT1', data: '2026-10-01', valor: 500, pts_por_real: 6, dias_credito: 30, situacao: 'pendente' };
+  assert.equal(E.situacaoCompra(c, '2026-12-05'), 'aguardando_entrega');
+  assert.equal(E.compraAberta('aguardando_entrega'), true);
+  const e = Object.assign({}, c, { data_entrega: '2026-10-05' });
+  assert.equal(E.prazoCompra(e), '2026-11-04');
+  assert.equal(E.situacaoCompra(e, '2026-11-04'), 'pendente');
+  assert.equal(E.situacaoCompra(e, '2026-11-05'), 'atrasada');
+  assert.equal(E.precisaReclamar(e, '2026-11-05'), true);
+  const cr = (n) => Object.assign({}, e, { situacao: 'creditada', pts_recebidos: n });
+  assert.equal(E.situacaoCompra(cr(2990)), 'creditada');
+  assert.equal(E.situacaoCompra(cr(2989)), 'a_menor');
+  assert.equal(E.situacaoCompra(Object.assign({}, e, { situacao: 'creditada' })), 'creditada');
+  const r = E.reclamacaoCompra(cr(2500), { programa: 'Livelo', titular: 'Denilson', hoje: '2026-12-05', dataCredito: '2026-11-03' });
+  assert.match(r.assunto, /creditados a menor — compra na Centauro \(pedido CT1\)/);
+  assert.match(r.texto, /Diferença a creditar: 500 pontos/);
+  assert.match(r.texto, /Pontos creditados: 2\.500 em 03\/11\/2026/);
+  assert.match(r.texto, /Denilson$/);
+  const a = E.reclamacaoCompra(e, { programa: 'Livelo', hoje: '2026-12-05' });
+  assert.match(a.texto, /nenhum ponto creditado/); assert.match(a.texto, /04\/11\/2026 \(30 dias após a entrega\)/);
+});
+test('leva 6: promoções da IA atualizam o bônus dos caminhos e o potencial', () => {
+  const progs = [{ id: 'p_livelo', nome: 'Livelo' }, { id: 'p_smiles', nome: 'Smiles', empresa: 'GOL' }, { id: 'p_azul', nome: 'TudoAzul', empresa: 'Azul' }, { id: 'p_esfera', nome: 'Esfera' }];
+  const rotas = [{ id: 'r1', origem_id: 'p_livelo', destino_id: 'p_smiles', proporcao: 1, bonus_atual: 0, bonus_max: 80 }, { id: 'r2', origem_id: 'p_esfera', destino_id: 'p_azul', proporcao: 1, bonus_atual: 0, bonus_max: 0 }];
+  const promos = [
+    { origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2026-12-08', condicao: '100% Clube Smiles' },
+    { origem: 'Esfera', destino: 'Azul Fidelidade', bonus_pct: 90, inicio: '2026-12-10', fim: '2026-12-15' },
+    { origem: 'Esfera', destino: 'TudoAzul', bonus_pct: 120, inicio: '2026-06-01', fim: '2026-06-05' },
+    { origem: 'Livelo', destino: 'Smiles', bonus_pct: 50, inicio: '2024-01-01', fim: '2024-01-05' },
+    { origem: 'Livelo', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2026-12-06' }];
+  const x = E.promocoesParaRotas(promos, rotas, progs, '2026-12-05');
+  assert.equal(x.vigentes.length, 2); assert.equal(x.proximas.length, 1); assert.equal(x.anteriores.length, 1);
+  assert.equal(x.vigentes.find(v => v.promo.destino === 'LATAM Pass').rota, null);
+  const a1 = x.atualizacoes.find(u => u.rota.id === 'r1').mudancas;
+  assert.deepEqual(a1, { bonus_max: 100, bonus_atual: 100, bonus_ate: '2026-12-08' });
+  const a2 = x.atualizacoes.find(u => u.rota.id === 'r2').mudancas;
+  assert.deepEqual(a2, { bonus_max: 120 });
+  const r1 = Object.assign({}, rotas[0], a1);
+  assert.equal(E.bonusRota(r1, 'atual', '2026-12-05'), 100);
+  assert.equal(E.bonusRota(r1, 'atual', '2026-12-09'), 0);
+});
+
+test('leva 6: voucher usado aos poucos e viabilidade de emissão', () => {
+  const v = { valor: 300, usos: JSON.stringify([{ id: 'a', data: '2026-12-01', valor: 120.5 }, { id: 'b', data: '2026-11-01', valor: 79.5 }]) };
+  const s = E.saldoVoucher(v);
+  assert.equal(s.usado, 200); assert.equal(s.saldo, 100); assert.deepEqual(s.usos.map(u => u.id), ['b', 'a']);
+  assert.equal(E.saldoVoucher({ valor: 50, usos: 'lixo' }).saldo, 50);
+  const db = { programas: [{ id: 'p_livelo', nome: 'Livelo' }, { id: 'p_smiles', nome: 'Smiles' }], membros: [{ id: 'm', nome: 'Eu' }], config: [],
+    contas: [{ id: 'c1', membro_id: 'm', programa_id: 'p_livelo' }, { id: 'c2', membro_id: 'm', programa_id: 'p_smiles' }],
+    movimentos: [mov('1', 'c1', 100000), mov('2', 'c2', 30000)] };
+  const res = E.resumo(db, '2026-12-05');
+  const rotas = [{ id: 'r', origem_id: 'p_livelo', destino_id: 'p_smiles', proporcao: 1, bonus_atual: 100, bonus_ate: '2026-12-31' }];
+  const a = E.viabilidadeEmissao(150000, 'p_smiles', res, rotas);
+  assert.equal(a.proprio, 30000); assert.equal(a.comTransferencias, 230000); assert.equal(a.da, true); assert.equal(a.daSoComSaldo, false);
+  const b = E.viabilidadeEmissao(300000, 'p_smiles', res, rotas);
+  assert.equal(b.falta, 70000);
+  assert.equal(E.viabilidadeEmissao(20000, 'p_smiles', res, []).daSoComSaldo, true);
+});

@@ -24,6 +24,7 @@ try:
         ctx.route('**/s2/favicons**', lambda r: r.abort())
         ctx.route('**/icons.duckduckgo.com/**', lambda r: r.abort())
         ctx.route('**/icon.horse/**', lambda r: r.abort())
+        ctx.route('**/economia.awesomeapi.com.br/**', lambda r: r.abort())
         pg = ctx.new_page()
         pg.on('console', lambda m: erros.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))

@@ -27,7 +27,7 @@
   function zonaIA(tipo, texto) {
     var lendo = st.iaLendo === tipo;
     return '<label class="zona-ia" style="position:relative;display:flex;align-items:center;gap:10px;border-radius:14px;padding:11px 12px;cursor:pointer;font-size:13px;background:linear-gradient(120deg,#F3EEFF,#E7F5FF);border:1.5px solid #D0C3FA">' +
-      '<span style="width:34px;height:34px;border-radius:10px;background:#5F3DC4;display:grid;place-items:center;flex:none">' + ic('ia', 19, '#fff') + '</span>' +
+      (lendo && H.logoDancando ? H.logoDancando(34) : '<span style="width:34px;height:34px;border-radius:10px;background:#5F3DC4;display:grid;place-items:center;flex:none">' + ic('ia', 19, '#fff') + '</span>') +
       '<span style="flex:1;line-height:1.35">' + (lendo ? '<b>Lendo com IA…</b> aguarde alguns segundos' : '<b>Preencher com IA</b><br><span style="color:var(--suave)">' + (texto || 'Cole um print (Ctrl+V) ou toque para escolher imagem/PDF') + '</span>') + '</span>' +
       '<input type="file" accept="image/*,application/pdf" data-ia="' + esc(tipo) + '" style="position:absolute;width:1px;height:1px;opacity:0" aria-label="Preencher com IA"></label>';
   }
@@ -149,7 +149,8 @@
     if (data(d.data)) f.data = d.data;
     if (numero(d.valor) > 0) f.valor = String(numero(d.valor));
     if (numero(d.pts_por_real) > 0) f.pts_por_real = String(numero(d.pts_por_real));
-    if (data(d.prazo)) f.prazo = d.prazo;
+    if (data(d.prazo) && !E.num(f.dias_credito)) { f.modo = 'fixo'; f.prazo = d.prazo; }
+    if (d.pedido) f.pedido = String(d.pedido).slice(0, 30);
     var p = d.programa && E.casarPrograma(d.programa, H.programas()); if (p) f.programa_id = p.id;
   };
   [['reserva', 'reserva', 'Cole o print ou PDF da confirmação da reserva'], ['voo', 'voo', 'Cole o print ou PDF do bilhete / itinerário'], ['voucher', 'voucher', 'Cole o print ou PDF do voucher'], ['compra', 'compra', 'Cole o print do pedido ou da promoção']].forEach(function (x) {

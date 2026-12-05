@@ -42,7 +42,7 @@ try:
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='pt-BR', timezone_id='America/Sao_Paulo')
-        for pat in ['**/fonts.g*/**', '**/s2/favicons**', '**/icons.duckduckgo.com/**', '**/icon.horse/**']: ctx.route(pat, lambda r: r.abort())
+        for pat in ['**/fonts.g*/**', '**/s2/favicons**', '**/icons.duckduckgo.com/**', '**/icon.horse/**', '**/economia.awesomeapi.com.br/**']: ctx.route(pat, lambda r: r.abort())
         pg = ctx.new_page()
         pg.on('console', lambda m: erros.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))
@@ -134,7 +134,7 @@ try:
         mais('Clubes'); pg.wait_for_timeout(300)
         pg.click('[data-a="clubeEditar"][data-id="kb1"]'); pg.wait_for_timeout(200)
         pg.click('[data-a="clubePlano"]'); pg.wait_for_timeout(200)
-        pg.locator('#cpq').fill(''); pg.locator('#cpq').press_sequentially('20000'); pg.locator('#cpv').fill(''); pg.locator('#cpv').press_sequentially('390,9')
+        pg.locator('#cpq').fill(''); pg.locator('#cpq').press_sequentially('20000'); pg.locator('#cpv').fill(''); pg.locator('#cpv').press_sequentially('39090')
         pg.locator('#cpd').fill('2026-11'); pg.locator('#cpn').fill('Clube Livelo 20k'); pg.wait_for_timeout(700)
         ok('Upgrade' in folha(pg) and '15/06/2025' in folha(pg), 'mostra upgrade e mantém a data de assinatura')
         pg.screenshot(path=f'{OUT}/05-upgrade.png', full_page=True)
