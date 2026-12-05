@@ -8,18 +8,30 @@
  *   PLANILHA_ID        preenchido sozinho pelo setup()
  */
 
-var VERSAO_API = '1.0.0';
+var VERSAO_API = '1.1.0';
 
 var TABELAS = {
   membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido'],
-  programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido'],
-  contas:     ['id', 'membro_id', 'programa_id', 'status_ate', 'clube_ativo', 'ultima_atividade', 'obs', 'atualizado_em', 'excluido'],
+  // colunas novas entram sempre NO FIM da lista (a planilha já existente continua válida)
+  programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido', 'niveis', 'ganho_moeda', 'ganho_pts'],
+  contas:     ['id', 'membro_id', 'programa_id', 'status_ate', 'clube_ativo', 'ultima_atividade', 'obs', 'atualizado_em', 'excluido', 'status_nivel', 'status_pontos'],
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido'],
-  config:     ['id', 'valor', 'atualizado_em', 'excluido']
+  config:     ['id', 'valor', 'atualizado_em', 'excluido'],
+  // leva 2
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido'],
+  vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido'],
+  vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
+  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido'],
+  rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido'],
+  cofre:      ['id', 'dados', 'atualizado_em', 'excluido']
 };
-var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config' };
-var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1 };
-var CAMPOS_NUM = { ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1 };
+var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
+  cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre' };
+var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1 };
+var CAMPOS_NUM = { ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+  pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
+  pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1 };
+var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -103,25 +115,27 @@ function lerAba_(sh, tabela) {
   return { cols: cols, linhas: linhas, indice: indice };
 }
 
-function linhaParaObj_(cols, linha) {
+function linhaParaObj_(cols, linha, t) {
   var o = {};
   cols.forEach(function (c, i) {
     var v = linha[i];
     if (v instanceof Date) v = Utilities.formatDate(v, 'UTC', c === 'atualizado_em' || c === 'criado_em' ? "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'" : 'yyyy-MM-dd');
     if (CAMPOS_BOOL[c]) v = (v === true || v === 'TRUE' || v === 'true' || v === 1);
-    else if (CAMPOS_NUM[c]) v = (v === '' || v === null) ? '' : Number(v);
+    else if (ehNum_(t, c)) v = (v === '' || v === null) ? '' : Number(v);
     else v = (v === null || v === undefined) ? '' : String(v);
     o[c] = v;
   });
   return o;
 }
 
-function objParaLinha_(cols, o) {
+function ehNum_(t, c) { return !!CAMPOS_NUM[c] && !(t === 'config' && c === 'valor'); }
+
+function objParaLinha_(cols, o, t) {
   return cols.map(function (c) {
     var v = o[c];
     if (v === undefined || v === null) return '';
     if (CAMPOS_BOOL[c]) return v === true || v === 'true' || v === 'TRUE' || v === 1;
-    if (CAMPOS_NUM[c]) return (v === '' ? '' : Number(v));
+    if (ehNum_(t, c)) return (v === '' ? '' : Number(v));
     return String(v);
   });
 }
@@ -135,7 +149,7 @@ function pull_(desde) {
     var a = lerAba_(aba_(ss, t), t);
     dados[t] = a.linhas
       .filter(function (l) { return l[0] !== '' && l[0] !== null; })
-      .map(function (l) { return linhaParaObj_(a.cols, l); })
+      .map(function (l) { return linhaParaObj_(a.cols, l, t); })
       .filter(function (o) { return !desde || String(o.atualizado_em) > desde; });
   });
   return { dados: dados };
@@ -145,6 +159,8 @@ function validar_(tabela, r) {
   if (!TABELAS[tabela]) throw erro_('tabela_invalida', 'Tabela inválida: ' + tabela);
   if (!r || !r.id || String(r.id).length > 64) throw erro_('registro_invalido', 'Registro sem id.');
   if (!r.atualizado_em) throw erro_('registro_invalido', 'Registro sem data de atualização.');
+  if (tabela === 'cofre' && r.dados && String(r.dados).length > 20000) throw erro_('registro_invalido', 'Item do cofre grande demais.');
+  for (var c in CAMPOS_DATA) if (r[c] && !/^\d{4}-\d{2}-\d{2}$/.test(String(r[c]))) throw erro_('registro_invalido', 'Data inválida em ' + c + '.');
   if (tabela === 'movimentos' && !r.excluido) {
     if (!TIPOS_MOV[r.tipo]) throw erro_('registro_invalido', 'Tipo de movimento inválido.');
     if (!(Number(r.pontos) >= 0)) throw erro_('registro_invalido', 'Pontos inválidos.');
@@ -172,7 +188,7 @@ function push_(ops) {
       var colAtual = a.cols.indexOf('atualizado_em');
 
       porTabela[t].forEach(function (r) {
-        var linhaNova = objParaLinha_(a.cols, r);
+        var linhaNova = objParaLinha_(a.cols, r, t);
         var id = String(r.id);
         var nLinha = a.indice[id];
         if (nLinha) {
@@ -213,11 +229,14 @@ function setup() {
   Object.keys(TABELAS).forEach(function (t) {
     var sh = ss.getSheetByName(NOMES_ABAS[t]) || ss.insertSheet(NOMES_ABAS[t]);
     var cols = TABELAS[t];
+    // cabeçalho sempre atualizado; colunas novas só são acrescentadas no fim, dados existentes ficam onde estão
+    var atual = sh.getLastRow() >= 1 ? sh.getRange(1, 1, 1, cols.length).getValues()[0] : [];
+    atual.forEach(function (v, i) { if (v && v !== cols[i]) throw erro_('cabecalho', 'A coluna ' + (i + 1) + ' da aba ' + NOMES_ABAS[t] + ' é "' + v + '", esperado "' + cols[i] + '". Não mexa na ordem das colunas.'); });
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#EDE7FF');
     sh.setFrozenRows(1);
     // texto puro: evita o Sheets transformar datas e ids
     sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
-    cols.forEach(function (c, i) { if (CAMPOS_NUM[c]) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('0'); });
+    cols.forEach(function (c, i) { if (ehNum_(t, c)) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('0.####'); });
   });
   var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (padrao && ss.getSheets().length > 1) ss.deleteSheet(padrao);
@@ -245,14 +264,33 @@ function semear_() {
       { id: 'p_smiles', codigo: 'SM', nome: 'Smiles', tipo: 'aereo', cor: '#F76707' },
       { id: 'p_latam', codigo: 'LP', nome: 'LATAM Pass', tipo: 'aereo', cor: '#7048E8', regra_status: true },
       { id: 'p_azul', codigo: 'AZ', nome: 'TudoAzul', tipo: 'aereo', cor: '#1C7ED6' },
-      { id: 'p_accor', codigo: 'ALL', nome: 'Accor ALL', tipo: 'hotel', cor: '#F59F00', regra_renova: true, regra_meses_renova: 12 }
+      { id: 'p_accor', codigo: 'ALL', nome: 'Accor ALL', tipo: 'hotel', cor: '#F59F00', regra_renova: true, regra_meses_renova: 12, niveis: NIVEIS_ACCOR, ganho_moeda: 'EUR', ganho_pts: 25 }
     ].forEach(function (p, i) { p.ordem = i + 1; p.atualizado_em = agora; ops.push({ tabela: 'programas', registro: p }); });
   }
   if (lerAba_(aba_(ss, 'config'), 'config').linhas.length === 0) {
     ops.push({ tabela: 'config', registro: { id: 'meses_padrao', valor: '24', atualizado_em: agora } });
   }
   if (ops.length) push_(ops);
+  ops = [];
+  // leva 2: níveis e ganho da Accor (só se ainda não tiver)
+  var progs = pull_('').dados.programas;
+  var accor = progs.filter(function (p) { return p.id === 'p_accor'; })[0];
+  if (accor && !accor.niveis) {
+    accor.niveis = NIVEIS_ACCOR; accor.ganho_moeda = 'EUR'; accor.ganho_pts = 25; accor.atualizado_em = agora;
+    ops.push({ tabela: 'programas', registro: accor });
+  }
+  if (lerAba_(aba_(ss, 'rotas'), 'rotas').linhas.length === 0) {
+    var ids = {}; progs.forEach(function (p) { if (!p.excluido) ids[p.id] = 1; });
+    [['p_livelo', 'p_smiles'], ['p_livelo', 'p_latam'], ['p_livelo', 'p_azul'], ['p_esfera', 'p_smiles'], ['p_esfera', 'p_latam'], ['p_esfera', 'p_azul']]
+      .forEach(function (r) { if (ids[r[0]] && ids[r[1]]) ops.push({ tabela: 'rotas', registro: { id: 'r_' + r[0].slice(2) + '_' + r[1].slice(2), origem_id: r[0], destino_id: r[1], proporcao: 1, bonus_atual: 0, bonus_max: 0, obs: 'Confira a proporção no site do programa', atualizado_em: agora } }); });
+  }
+  if (ops.length) push_(ops);
 }
+
+var NIVEIS_ACCOR = JSON.stringify([
+  { nome: 'Classic', bonus: 0, min: 0 }, { nome: 'Silver', bonus: 24, min: 2000 }, { nome: 'Gold', bonus: 48, min: 7000 },
+  { nome: 'Platinum', bonus: 76, min: 14000 }, { nome: 'Diamond', bonus: 100, min: 26000 }
+]);
 
 /** Teste rápido no editor: confere planilha e propriedades. */
 function diagnostico() {

@@ -22,7 +22,17 @@
     entrada: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     saida: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     editar: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
-    sair: '<path d="M10 4H5v16h5M16 8l4 4-4 4M20 12H9"/>'
+    sair: '<path d="M10 4H5v16h5M16 8l4 4-4 4M20 12H9"/>',
+    vip: '<path d="M5 11V8a3 3 0 013-3h8a3 3 0 013 3v3"/><path d="M3 13a2 2 0 014 0v2h10v-2a2 2 0 014 0v4a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M6 18v2M18 18v2"/>',
+    cofre: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 018 0v3M12 14v3"/>',
+    cartao: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>',
+    transferir: '<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>',
+    potencial: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    hotel: '<path d="M3 18V6M3 14h18v4M21 18v-6a3 3 0 00-3-3h-7v5"/><circle cx="7" cy="11" r="2"/>',
+    olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    copiar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+    abrir: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
+    estrela: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'
   };
   function ic(n, t, cor, sw) {
     return '<svg width="' + (t || 22) + '" height="' + (t || 22) + '" viewBox="0 0 24 24" fill="none" stroke="' + (cor || 'currentColor') + '" stroke-width="' + (sw || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + '</svg>';
@@ -91,7 +101,7 @@
     var html;
     if (precisaEntrar()) html = telaEntrada();
     else {
-      var corpo = ({ carteira: telaCarteira, programa: telaPrograma, vencimentos: telaVencimentos, programas: telaProgramas, mais: telaMais, membros: telaMembros })[st.tela] || telaCarteira;
+      var corpo = TELAS[st.tela] || telaCarteira;
       html = corpo() + nav() + (st.folha ? folha() : '');
     }
     if (st.toast) html += '<div class="toast" role="status">' + esc(st.toast) + '</div>';
@@ -101,10 +111,13 @@
   }
 
   function nav() {
-    var b = function (t, n, rot) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + '">' + ic(n) + rot + '</button>'; };
-    return '<nav class="nav" aria-label="Navegação">' + b('carteira', 'carteira', 'Carteira') + b('vencimentos', 'relogio', 'Vencimentos') +
+    var b = function (t, n, rot, desk) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + (desk ? ' so-desk' : '') + '">' + ic(n) + rot + '</button>'; };
+    return '<nav class="nav" aria-label="Navegação">' + b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
-      b('programas', 'programas', 'Programas') + b('mais', 'config', 'Mais') + '</nav>';
+      b('potencial', 'potencial', 'Potencial') +
+      b('vencimentos', 'relogio', 'Vencimentos', 1) + b('reservas', 'hotel', 'Reservas de hotel', 1) + b('cartoes', 'cartao', 'Cartões', 1) +
+      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('programas', 'programas', 'Programas', 1) +
+      b('mais', 'config', 'Mais') + '</nav>';
   }
 
   function indicadorSync() {
@@ -156,6 +169,7 @@
       h += '<button class="aviso ambar" data-a="ir" data-t="vencimentos"><span class="tag num">' + prox.dias + 'd</span><span>' + pts(prox.pontos) + ' pts ' + esc(prox.programa.nome) + (ms.length > 1 ? ' (' + esc(prox.membro.nome) + ')' : '') + ' vencem em ' + E.dataBR(prox.venc) + '.</span></button>';
     }
 
+    h += gancho('carteira', { res: res, filtro: filtro });
     // por programa
     var porProg = {};
     contas.forEach(function (x) { var k = x.programa.id; (porProg[k] = porProg[k] || { p: x.programa, total: 0, partes: [] }); porProg[k].total += x.calc.saldo; porProg[k].partes.push(x); });
@@ -207,8 +221,9 @@
       h += '<section class="cartao"><div class="topo"><div><div class="lbl">' + esc(x.membro.nome) + '</div><div class="num" style="font-size:28px;font-weight:800;letter-spacing:-.02em">' + pts(calc.saldo) + '</div></div>' +
         '<button class="btn sec peq" data-a="lancar" data-m="' + esc(x.membro.id) + '" data-p="' + esc(p.id) + '">+ Lançar</button></div>';
       if (r.clube) h += '<div class="trava"><span>Clube ativo<small>Enquanto estiver ativo, estes pontos não vencem</small></span><button class="sw ' + (E.bool(c.clube_ativo) ? 'on' : '') + '" data-a="clube" data-id="' + esc(c.id) + '" aria-label="Clube ativo" aria-pressed="' + E.bool(c.clube_ativo) + '"><i></i></button></div>';
-      if (r.status) h += '<div class="campo"><label class="lbl" for="st_' + esc(c.id) + '">Status ativo até</label><input type="date" id="st_' + esc(c.id) + '" data-c="status_ate" data-id="' + esc(c.id) + '" value="' + esc(c.status_ate || '') + '"></div>';
+      if (r.status || E.niveis(p).length) h += '<div class="campo"><label class="lbl" for="st_' + esc(c.id) + '">Status ativo até</label><input type="date" id="st_' + esc(c.id) + '" data-c="status_ate" data-id="' + esc(c.id) + '" value="' + esc(c.status_ate || '') + '"></div>';
       if (r.renova) h += '<div class="campo"><label class="lbl" for="ua_' + esc(c.id) + '">Última atividade (estadia, voo, compra)</label><input type="date" id="ua_' + esc(c.id) + '" data-c="ultima_atividade" data-id="' + esc(c.id) + '" value="' + esc(c.ultima_atividade || '') + '"><span class="dica" style="font-size:12px;color:var(--cinza)">Créditos lançados aqui já contam como atividade.</span></div>';
+      h += gancho('conta', { x: x, p: p, r: r });
       if (calc.lotes.length) {
         h += '<div class="lista">' + calc.lotes.map(function (l) {
           var t = l.venc ? (l.vencido ? '<span class="badge" style="background:#FFE3E3;color:#A51111">venceu ' + E.dataBR(l.venc) + '</span>' : 'vence ' + E.dataBR(l.venc) + ' · ' + quando(l.venc)) : '<span class="badge" style="background:var(--verde-claro);color:var(--verde)">não vence · ' + (l.motivo === 'clube' ? 'clube' : 'status') + '</span>';
@@ -217,6 +232,7 @@
       }
       h += '</section>';
     });
+    h += gancho('programa', { p: p, contas: contas });
     var semConta = membros().filter(function (m) { return !contaDe(m.id, p.id); });
     if (semConta.length) h += '<button class="btn sec peq" data-a="inicial" data-p="' + esc(p.id) + '" data-m="' + esc(semConta[0].id) + '" style="align-self:flex-start">+ Saldo de ' + esc(semConta.map(function (m) { return m.nome; }).join(' / ')) + ' neste programa</button>';
 
@@ -293,7 +309,7 @@
     h += '<div class="lista">' +
       '<button class="linha" data-a="ir" data-t="membros"><div class="tile" style="width:40px;height:40px;background:var(--verde-claro);color:var(--verde)">' + ic('familia', 20) + '</div><span class="meio"><span class="n">Família</span><span class="s">' + membros().map(function (m) { return esc(m.nome); }).join(', ') + '</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>' +
       '<button class="linha" data-a="ir" data-t="programas"><div class="tile" style="width:40px;height:40px;background:var(--roxo-claro);color:var(--roxo)">' + ic('programas', 20) + '</div><span class="meio"><span class="n">Programas e regras</span><span class="s">' + programas().length + ' programas</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>' +
-      '</div>';
+      gancho('mais', {}) + '</div>';
     h += '<section class="cinza" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b style="font-size:15px">Vencimento padrão</b><br><span style="font-size:12px;color:var(--suave)">Vale para programas sem regra própria. Lançado hoje → vence ' + E.dataBR(E.addMeses(hoje(), meses)) + '</span></span>' +
       '<button class="icone" style="background:#fff" data-a="meses" data-d="-1" aria-label="Menos meses">−</button><b class="num" style="min-width:52px;text-align:center;font-size:18px">' + meses + ' m</b><button class="icone" style="background:#fff" data-a="meses" data-d="1" aria-label="Mais meses">+</button></section>';
 
@@ -306,7 +322,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 1</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 2</p>';
     return h + '</main>';
   }
 
@@ -324,7 +340,7 @@
 
   // ------------------------------------------------------------ folhas
   function folha() {
-    var corpo = ({ lancar: folhaLancar, inicial: folhaInicial, programa: folhaPrograma })[st.folha];
+    var corpo = FOLHAS[st.folha];
     return '<div class="fundo" data-a="fechar"></div><section class="folha" role="dialog" aria-modal="true"><div class="alca"></div>' + (corpo ? corpo() : '') + '</section>';
   }
   function cab(t) { return '<div class="cab"><h2>' + t + '</h2><button class="fechar" data-a="fechar">Fechar</button></div>'; }
@@ -560,6 +576,7 @@
       }
       if (el.dataset.up) { v = v.toUpperCase(); el.value = v; }
       st.f[k] = v;
+      if (el.dataset.live) atualizarDepois();
       if (k === 'nome') { var s = raiz.querySelector('[data-a="salvarPrograma"]'); if (s) s.disabled = !v.trim(); }
     } else if (el.dataset.lote) {
       var i = Number(el.dataset.i), l = st.f.lotes[i];
@@ -583,6 +600,19 @@
     }
   });
 
+  // ------------------------------------------------------------ registro (as levas novas acrescentam telas aqui)
+  var TELAS = { carteira: telaCarteira, programa: telaPrograma, vencimentos: telaVencimentos, programas: telaProgramas, mais: telaMais, membros: telaMembros };
+  var FOLHAS = { lancar: folhaLancar, inicial: folhaInicial, programa: folhaPrograma };
+  var GANCHOS = {};
+  function gancho(nome, ctx) { return (GANCHOS[nome] || []).map(function (f) { try { return f(ctx) || ''; } catch (e) { console.error(e); return ''; } }).join(''); }
+  window.MMApp = {
+    st: st, render: render, A: A, TELAS: TELAS, FOLHAS: FOLHAS,
+    gancho: function (nome, f) { (GANCHOS[nome] = GANCHOS[nome] || []).push(f); },
+    H: { ic: ic, I: I, esc: esc, tile: tile, claro: claro, escuro: escuro, textoSobre: textoSobre, misturar: misturar, PALETA: PALETA, cfg: cfg, porOrdem: porOrdem,
+      membros: membros, programas: programas, membro: membro, programa: programa, contaDe: contaDe, garantirConta: garantirConta, hoje: hoje, pts: pts, quando: quando,
+      ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos }
+  };
+
   // ------------------------------------------------------------ início
   S.on(function () { if (!document.querySelector('.folha input:focus, .tela input:focus')) render(); });
   S.iniciar().then(function () {
@@ -597,5 +627,4 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
-  window.MMApp = { st: st, render: render, A: A };
 })();

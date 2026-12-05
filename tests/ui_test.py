@@ -1,7 +1,11 @@
 # Teste de ponta a ponta no navegador (modo "só neste aparelho").
 import subprocess, time, sys, os
 from playwright.sync_api import sync_playwright
-DOCS = os.path.join(os.path.dirname(__file__), '..', 'docs')
+import shutil, tempfile
+ORIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs')
+DOCS = os.path.join(tempfile.mkdtemp(), 'docs')
+shutil.copytree(ORIG, DOCS)
+open(os.path.join(DOCS, 'config.js'), 'w').write("window.MM_CONFIG = { API_URL: '', CLIENT_ID: '', NOME: 'Denilson' };")
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/mmshots'
 os.makedirs(OUT, exist_ok=True)
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8765', '-d', DOCS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -86,14 +90,14 @@ try:
         pg.go_back(); pg.wait_for_timeout(300)
 
         # vencimentos
-        pg.click('.nav button:has-text("Vencimentos")')
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Vencimentos")')
         pg.wait_for_selector('h1:has-text("Vencimentos")')
         pg.click('text=Todos')
         ok(pg.locator('.linha').count() >= 1, 'lista de vencimentos tem itens')
         pg.screenshot(path=f'{OUT}/06-vencimentos.png', full_page=True)
 
         # programa novo
-        pg.click('.nav button:has-text("Programas")')
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Programas e regras")')
         pg.click('text=+ Novo')
         pg.fill('#pn', 'Marriott Bonvoy'); pg.fill('#pc', 'bv')
         pg.click('text=Prazo próprio')

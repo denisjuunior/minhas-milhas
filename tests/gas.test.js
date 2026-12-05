@@ -61,7 +61,7 @@ function amb() { const fut = Math.floor(Date.now() / 1000) + 3600; return criarA
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Config', 'Contas', 'Membros', 'Movimentos', 'Programas']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Cofre', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -145,4 +145,66 @@ test('ação desconhecida e doGet', () => {
   const g = amb(); g.setup();
   assert.equal(g.post({ token: 'T-OK', acao: 'apagar_tudo' }).erro, 'acao_invalida');
   assert.equal(JSON.parse(g.doGet().s).ok, true);
+});
+
+// ---------------------------------------------------------------- leva 2
+test('leva 2: setup cria as abas novas e semeia Accor + transferências', () => {
+  const g = amb(); g.setup();
+  ['Cartoes', 'SalaVIP', 'SalaVIP_Usos', 'Reservas', 'Transferencias', 'Cofre'].forEach(n => assert.ok(g.__sheets[n], 'falta aba ' + n));
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  const accor = d.programas.find(p => p.id === 'p_accor');
+  assert.equal(JSON.parse(accor.niveis)[3].bonus, 76);
+  assert.equal(accor.ganho_pts, 25);
+  assert.equal(d.rotas.length, 6);
+  assert.equal(d.rotas.find(r => r.id === 'r_livelo_azul').proporcao, 1);
+});
+
+test('leva 2: migração de planilha da leva 1 mantém dados e acrescenta colunas', () => {
+  const g = amb();
+  // simula planilha da leva 1: cabeçalho antigo de Programas e Contas
+  g.setup();
+  const sh = g.__sheets.Programas;
+  const antigos = ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido'];
+  sh.data.forEach(r => { r.length = antigos.length; });
+  sh.data[0] = antigos.slice();
+  const accorLinha = sh.data.findIndex(r => r[0] === 'p_accor');
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'membros', registro: { id: 'm_x', nome: 'Pai', atualizado_em: new Date(Date.now() + 1000).toISOString() } }] });
+  g.setup();
+  assert.equal(sh.data[0].length, 17);
+  assert.equal(sh.data[0][14], 'niveis');
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.ok(d.membros.find(m => m.nome === 'Pai'));
+  assert.ok(JSON.parse(d.programas.find(p => p.id === 'p_accor').niveis).length === 5);
+  assert.ok(accorLinha > 0);
+});
+
+test('leva 2: cabeçalho fora de ordem é recusado no setup', () => {
+  const g = amb(); g.setup();
+  g.__sheets.Contas.data[0][2] = 'mexido';
+  assert.throws(() => g.setup(), /Não mexa na ordem/);
+});
+
+test('leva 2: grava VIP, usos, cartão co-branded, reserva e cofre', () => {
+  const g = amb(); g.setup();
+  const t = new Date(Date.now() + 1000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'cartoes', registro: { id: 'k1', nome: 'Azul Infinite', membro_id: 'm_eu', programa_id: 'p_azul', cobranded: true, cobrand_programa_id: 'p_azul', pts_por_dolar: 2.5, atualizado_em: t } },
+    { tabela: 'vip', registro: { id: 'v1', nome: 'Priority Pass', membro_id: 'm_eu', acessos_ano: 4, convidados: 1, renova: '01-01', atualizado_em: t } },
+    { tabela: 'vip_usos', registro: { id: 'u1', vip_id: 'v1', data: '2026-12-05', local: 'GRU T3', pessoas: 2, atualizado_em: t } },
+    { tabela: 'reservas', registro: { id: 'h1', membro_id: 'm_eu', programa_id: 'p_accor', hotel: 'Novotel', checkin: '2027-01-10', checkout: '2027-01-12', valor: 1260, moeda: 'BRL', cambio: 6.3, pts_por_10: 25, situacao: 'prevista', pts_previstos: 740, atualizado_em: t } },
+    { tabela: 'cofre', registro: { id: 'x1', dados: 'v1.AAAA.BBBB', atualizado_em: t } }
+  ] });
+  assert.equal(r.ok, true, r.mensagem);
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.equal(d.cartoes[0].cobranded, true);
+  assert.equal(d.cartoes[0].pts_por_dolar, 2.5);
+  assert.equal(d.vip_usos[0].pessoas, 2);
+  assert.equal(d.reservas[0].cambio, 6.3);
+  assert.equal(d.cofre[0].dados, 'v1.AAAA.BBBB');
+});
+
+test('leva 2: data inválida em reserva é recusada', () => {
+  const g = amb(); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'reservas', registro: { id: 'h2', checkin: '10/01/2027', atualizado_em: new Date().toISOString() } }] });
+  assert.equal(r.erro, 'registro_invalido');
 });

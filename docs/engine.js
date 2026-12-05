@@ -162,6 +162,127 @@
     return Object.keys(agrup).map(function (k) { return agrup[k]; }).sort(function (a, b) { return a.venc < b.venc ? -1 : a.venc > b.venc ? 1 : 0; });
   }
 
+
+  // =====================================================================
+  // LEVA 2 — status, reservas, sala VIP, potencial com transferência
+  // =====================================================================
+
+  /* Níveis do programa: JSON [{nome, bonus (%), min (pontos de status)}] */
+  function niveis(prog) {
+    var v = prog && prog.niveis;
+    if (!v) return [];
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
+    return (Array.isArray(v) ? v : []).filter(function (n) { return n && n.nome; }).map(function (n) {
+      return { nome: String(n.nome), bonus: num(n.bonus), min: num(n.min) };
+    });
+  }
+  function nivelDaConta(prog, conta) {
+    var ns = niveis(prog);
+    if (!ns.length) return null;
+    var nome = conta && conta.status_nivel;
+    var achou = ns.filter(function (n) { return n.nome === nome; })[0];
+    return achou || ns[0];
+  }
+  /* Próximo nível por pontos de status (o que falta). */
+  function progressoNivel(prog, conta, extra) {
+    var ns = niveis(prog).slice().sort(function (a, b) { return a.min - b.min; });
+    if (!ns.length) return null;
+    var atual = nivelDaConta(prog, conta);
+    var pts = num(conta && conta.status_pontos) + num(extra);
+    var idxAtual = atual ? ns.map(function (n) { return n.nome; }).indexOf(atual.nome) : -1;
+    var prox = ns.filter(function (n, i) { return i > idxAtual && n.min > pts && n.min > 0; })[0] || null;
+    var alcancado = ns.filter(function (n) { return n.min <= pts; }).pop() || ns[0];
+    return { atual: atual, pontos: pts, proximo: prox, falta: prox ? prox.min - pts : 0,
+      pct: prox ? Math.max(0, Math.min(100, Math.round(pts / prox.min * 100))) : 100, alcancadoPorPontos: alcancado };
+  }
+
+  /* Valor da reserva convertido para a moeda de ganho do programa (ex.: EUR).
+     cambio = quanto 1 unidade da moeda do programa vale na moeda da reserva (ex.: 1 EUR = 6,30 BRL). */
+  function valorNaMoedaDoPrograma(reserva, prog) {
+    var moedaProg = (prog && prog.ganho_moeda) || 'EUR';
+    var valor = num(reserva.valor);
+    if (!valor) return 0;
+    if ((reserva.moeda || moedaProg) === moedaProg) return valor;
+    var c = num(reserva.cambio);
+    return c > 0 ? valor / c : 0;
+  }
+
+  /* Previsão de pontos de uma reserva de hotel conforme o status. */
+  function previsaoReserva(reserva, prog, conta) {
+    var base10 = num(reserva.pts_por_10) || num(prog && prog.ganho_pts) || 0;
+    var v = valorNaMoedaDoPrograma(reserva, prog);
+    var nivel = nivelDaConta(prog, Object.assign({}, conta || {}, reserva.status_nivel ? { status_nivel: reserva.status_nivel } : {}));
+    var bonusPct = nivel ? nivel.bonus : 0;
+    var base = Math.floor(v / 10 * base10);
+    var bonus = Math.floor(base * bonusPct / 100);
+    return { valorConvertido: v, base: base, bonus: bonus, bonusPct: bonusPct, total: base + bonus, statusPts: base, nivel: nivel ? nivel.nome : '' };
+  }
+
+  function noites(checkin, checkout) { return (valida(checkin) && valida(checkout)) ? Math.max(0, diasEntre(checkin, checkout)) : 0; }
+
+  /* Sala VIP: início do período atual (renovação anual no dia/mês informado, padrão 01-01). */
+  function inicioPeriodo(renova, hoje) {
+    var md = /^\d{2}-\d{2}$/.test(String(renova || '')) ? renova : '01-01';
+    var ano = +hoje.slice(0, 4);
+    var cand = ano + '-' + md;
+    if (!valida(cand)) cand = ano + '-' + md.slice(0, 3) + '28';
+    if (cand > hoje) cand = (ano - 1) + '-' + md;
+    return cand;
+  }
+  function vipSaldo(vip, usos, hoje) {
+    hoje = hoje || hojeISO();
+    var ini = inicioPeriodo(vip.renova, hoje);
+    var fim = addDias(addMeses(ini, 12), -1);
+    var doPeriodo = (usos || []).filter(function (u) { return vivo(u) && u.vip_id === vip.id && u.data >= ini && u.data <= hoje; })
+      .sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+    var usados = doPeriodo.reduce(function (s, u) { return s + Math.max(1, num(u.pessoas) || 1); }, 0);
+    var total = num(vip.acessos_ano);
+    return { inicio: ini, renovaEm: addDias(fim, 1), usados: usados, total: total, ilimitado: !(total > 0), restantes: total > 0 ? Math.max(0, total - usados) : null, usos: doPeriodo };
+  }
+
+  /* Bônus de uma rota conforme o cenário: 'nenhum' | 'atual' | 'melhor'. */
+  function bonusRota(rota, cenario, hoje) {
+    if (cenario === 'nenhum') return 0;
+    var atual = (num(rota.bonus_atual) > 0 && (!valida(rota.bonus_ate) || rota.bonus_ate >= hoje)) ? num(rota.bonus_atual) : 0;
+    if (cenario === 'melhor') return Math.max(atual, num(rota.bonus_max));
+    return atual;
+  }
+
+  /* Saldo projetado: para cada programa de destino, quanto cada pessoa teria
+     se mandasse para ele tudo o que pode transferir (cada barra é um cenário isolado). */
+  function potencial(res, rotas, cenario, filtroMembro) {
+    var hoje = res.hoje;
+    var saldo = {};          // membro|programa -> saldo
+    var membros = {}, progs = {};
+    res.contas.forEach(function (x) {
+      if (filtroMembro && x.membro.id !== filtroMembro) return;
+      saldo[x.membro.id + '|' + x.programa.id] = (saldo[x.membro.id + '|' + x.programa.id] || 0) + Math.max(0, x.calc.saldo);
+      membros[x.membro.id] = x.membro; progs[x.programa.id] = x.programa;
+    });
+    var rs = (rotas || []).filter(vivo);
+    var destinos = {};
+    rs.forEach(function (r) { destinos[r.destino_id] = 1; });
+    var out = [];
+    Object.keys(destinos).forEach(function (did) {
+      var item = { programa_id: did, proprio: 0, transferido: 0, bonus: 0, total: 0, origens: [] };
+      Object.keys(membros).forEach(function (mid) {
+        item.proprio += saldo[mid + '|' + did] || 0;
+        rs.filter(function (r) { return r.destino_id === did; }).forEach(function (r) {
+          var de = saldo[mid + '|' + r.origem_id] || 0;
+          if (!de) return;
+          var prop = num(r.proporcao) > 0 ? num(r.proporcao) : 1;
+          var b = bonusRota(r, cenario, hoje);
+          var t = Math.floor(de * prop), bo = Math.floor(de * prop * b / 100);
+          item.transferido += t; item.bonus += bo;
+          item.origens.push({ membro_id: mid, origem_id: r.origem_id, saldo: de, proporcao: prop, bonusPct: b, recebe: t + bo });
+        });
+      });
+      item.total = item.proprio + item.transferido + item.bonus;
+      if (item.total > 0) out.push(item);
+    });
+    return out.sort(function (a, b) { return b.total - a.total; });
+  }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -175,6 +296,8 @@
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
     regra: regra, explicar: explicar, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
+    niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
+    inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

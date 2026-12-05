@@ -39,8 +39,15 @@ a{color:var(--roxo)}
   .nav .mais{order:-1;width:auto;height:46px;margin:0 0 12px;border-radius:14px;color:#fff;justify-content:center;box-shadow:none}
   .nav .mais::after{content:"Lançar pontos";font-weight:700}
   .tela{margin-left:calc(232px + max(0px, (100vw - 232px - 760px)/2));max-width:760px;padding:36px 40px 48px}
-  .folha{left:232px}
+  .nav .so-desk{display:flex !important}
+  .nav{overflow-y:auto}
+  /* janelas no computador: centralizadas, sem colar no rodapé */
+  #app .folha{top:50%;bottom:auto;left:calc(50% + 116px);right:auto;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 300px));max-height:90vh;border-radius:24px;padding:18px 24px 24px;margin:0}
+  #app .folha .alca{display:none}
 }
+.so-desk{display:none !important}
+details summary{list-style:none} details summary::-webkit-details-marker{display:none}
+details summary::before{content:"▸ ";color:var(--cinza)} details[open] summary::before{content:"▾ "}
 
 /* peças */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -106,7 +113,7 @@ a{color:var(--roxo)}
 .folha .cab{display:flex;justify-content:space-between;align-items:center}
 .folha .cab h2{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em}
 .folha .fechar{background:none;border:none;font-size:14px;font-weight:600;color:var(--cinza);padding:12px 0}
-@media (min-width:700px){ .folha{max-width:560px;margin:0 auto} }
+@media (min-width:700px) and (max-width:959px){ .folha{max-width:560px;margin:0 auto} }
 
 .grade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .prog{height:56px;border-radius:14px;border:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CFG = window.MM_CONFIG || {};
-  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config'];
+  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre'];
   var MARGEM_PULL_MS = 10 * 60 * 1000; // tolera relógios diferentes entre aparelhos
 
   function configurado() { return /^https:\/\//.test(CFG.API_URL || '') && /\.apps\.googleusercontent\.com$/.test(CFG.CLIENT_ID || ''); }
@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------- estado
   var Store = {
-    db: { membros: [], programas: [], contas: [], movimentos: [], config: [] },
+    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [] },
     fila: [],
     meta: { ultimoPull: '', modo: '', email: '', ultimaSync: '' },
     status: 'ok',          // ok | sincronizando | offline | erro | login | local
@@ -54,6 +54,7 @@
   Store.iniciar = function () {
     return abrirIDB().then(function () { return Promise.all([ler('db'), ler('fila'), ler('meta')]); }).then(function (r) {
       if (r[0]) TABELAS.forEach(function (t) { Store.db[t] = r[0][t] || []; });
+      if (r[2] && !r[2].leva2) { r[2].ultimoPull = ''; r[2].leva2 = true; } // puxa tudo de novo para trazer as abas novas
       Store.fila = r[1] || [];
       if (r[2]) Store.meta = Object.assign(Store.meta, r[2]);
       if (Store.meta.modo === 'local') Store.status = 'local';
@@ -105,9 +106,13 @@
       { id: 'p_smiles', codigo: 'SM', nome: 'Smiles', tipo: 'aereo', cor: '#F76707', ordem: 3 },
       { id: 'p_latam', codigo: 'LP', nome: 'LATAM Pass', tipo: 'aereo', cor: '#7048E8', regra_status: true, ordem: 4 },
       { id: 'p_azul', codigo: 'AZ', nome: 'TudoAzul', tipo: 'aereo', cor: '#1C7ED6', ordem: 5 },
-      { id: 'p_accor', codigo: 'ALL', nome: 'Accor ALL', tipo: 'hotel', cor: '#F59F00', regra_renova: true, regra_meses_renova: 12, ordem: 6 }
+      { id: 'p_accor', codigo: 'ALL', nome: 'Accor ALL', tipo: 'hotel', cor: '#F59F00', regra_renova: true, regra_meses_renova: 12, ordem: 6, ganho_moeda: 'EUR', ganho_pts: 25,
+        niveis: JSON.stringify([{ nome: 'Classic', bonus: 0, min: 0 }, { nome: 'Silver', bonus: 24, min: 2000 }, { nome: 'Gold', bonus: 48, min: 7000 }, { nome: 'Platinum', bonus: 76, min: 14000 }, { nome: 'Diamond', bonus: 100, min: 26000 }]) }
     ].map(function (p) { p.atualizado_em = a; return p; });
     Store.db.config = [{ id: 'meses_padrao', valor: '24', atualizado_em: a }];
+    Store.db.rotas = [['livelo', 'smiles'], ['livelo', 'latam'], ['livelo', 'azul'], ['esfera', 'smiles'], ['esfera', 'latam'], ['esfera', 'azul']].map(function (r) {
+      return { id: 'r_' + r[0] + '_' + r[1], origem_id: 'p_' + r[0], destino_id: 'p_' + r[1], proporcao: 1, bonus_atual: 0, bonus_max: 0, atualizado_em: a };
+    });
   }
   Store.sairDoLocal = function () {
     // leva os dados criados no modo local para a nuvem
