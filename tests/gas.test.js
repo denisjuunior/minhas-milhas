@@ -1,0 +1,148 @@
+// Testa o Code.gs no Node com imitações simples dos serviços do Google.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+
+function criarAmbiente(opts = {}) {
+  const props = Object.assign({ CLIENT_ID: 'cid.apps.googleusercontent.com', EMAILS_PERMITIDOS: 'denilson@exemplo.com, outro@exemplo.com' }, opts.props || {});
+  const cacheMem = {};
+  const fetches = [];
+  class Range {
+    constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); }
+    getValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const v = (this.sh.data[this.r - 1 + i] || [])[this.c - 1 + j]; row.push(v === undefined ? '' : v); } out.push(row); } return out; }
+    setValues(v) { v.forEach((row, i) => { const ri = this.r - 1 + i; this.sh.data[ri] = this.sh.data[ri] || []; row.forEach((x, j) => { this.sh.data[ri][this.c - 1 + j] = x; }); }); this.sh.writes++; return this; }
+    setFontWeight() { return this; } setBackground() { return this; } setNumberFormat() { return this; }
+  }
+  class Sheet {
+    constructor(name) { this.name = name; this.data = []; this.writes = 0; }
+    getLastRow() { let n = 0; this.data.forEach((r, i) => { if (r && r.some(x => x !== '' && x !== undefined)) n = i + 1; }); return n; }
+    getMaxRows() { return 1000; }
+    getRange(r, c, nr = 1, nc = 1) { return new Range(this, r, c, nr, nc); }
+    setFrozenRows() {}
+  }
+  const sheets = {};
+  const ss = {
+    getId: () => 'ss1', getUrl: () => 'https://docs.google.com/ss1',
+    getSheetByName: n => sheets[n] || null,
+    insertSheet: n => (sheets[n] = new Sheet(n)),
+    getSheets: () => Object.values(sheets), deleteSheet: s => delete sheets[s.name]
+  };
+  const ctx = {
+    console,
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => cacheMem[k] || null, put: (k, v) => { cacheMem[k] = v; } }) },
+    Utilities: {
+      base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
+      computeDigest: (_, s) => require('crypto').createHash('sha256').update(s).digest(),
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10)
+    },
+    UrlFetchApp: { fetch: (url) => { fetches.push(url); const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
+    SpreadsheetApp: { create: () => ss, openById: () => ss },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+    Logger: { log() {} }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
+  const futuro = Math.floor(Date.now() / 1000) + 3600;
+  ctx.__props = props; ctx.__sheets = sheets; ctx.__fetches = fetches; ctx.__futuro = futuro;
+  ctx.post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).s);
+  return ctx;
+}
+const tokOk = (fut) => ({ 'T-OK': { aud: 'cid.apps.googleusercontent.com', email: 'Denilson@exemplo.com', email_verified: 'true', exp: String(fut) },
+  'T-OUTRO-APP': { aud: 'outro', email: 'denilson@exemplo.com', email_verified: 'true', exp: String(fut) },
+  'T-ESTRANHO': { aud: 'cid.apps.googleusercontent.com', email: 'x@y.com', email_verified: 'true', exp: String(fut) } });
+
+function amb() { const fut = Math.floor(Date.now() / 1000) + 3600; return criarAmbiente({ tokens: tokOk(fut) }); }
+
+test('setup cria abas, cabeçalhos e dados iniciais', () => {
+  const g = amb();
+  g.setup();
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Config', 'Contas', 'Membros', 'Movimentos', 'Programas']);
+  assert.equal(g.__sheets.Membros.data[0][0], 'id');
+  const r = g.post({ token: 'T-OK', acao: 'pull' });
+  assert.equal(r.ok, true);
+  assert.equal(r.dados.membros.length, 2);
+  assert.equal(r.dados.programas.length, 6);
+  const accor = r.dados.programas.find(p => p.id === 'p_accor');
+  assert.equal(accor.regra_renova, true);
+  assert.equal(accor.regra_meses_renova, 12);
+  assert.equal(r.dados.programas.find(p => p.id === 'p_livelo').regra_clube, true);
+  assert.equal(r.dados.config[0].valor, '24');
+  g.setup(); // rodar de novo não duplica
+  assert.equal(g.post({ token: 'T-OK', acao: 'pull' }).dados.membros.length, 2);
+});
+
+test('login: sem token, outro app, e-mail não permitido', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.post({ acao: 'pull' }).erro, 'sem_login');
+  assert.equal(g.post({ token: 'T-RUIM', acao: 'pull' }).erro, 'login_invalido');
+  assert.equal(g.post({ token: 'T-OUTRO-APP', acao: 'pull' }).erro, 'login_invalido');
+  assert.equal(g.post({ token: 'T-ESTRANHO', acao: 'pull' }).erro, 'sem_permissao');
+  assert.equal(g.post({ token: 'T-OK', acao: 'ping' }).email, 'denilson@exemplo.com');
+});
+
+test('login fica em cache (não consulta o Google toda vez)', () => {
+  const g = amb(); g.setup();
+  g.post({ token: 'T-OK', acao: 'ping' }); g.post({ token: 'T-OK', acao: 'ping' }); g.post({ token: 'T-OK', acao: 'ping' });
+  assert.equal(g.__fetches.length, 1);
+});
+
+test('push grava, pull devolve só o que mudou depois de “desde”', () => {
+  const g = amb(); g.setup();
+  const desde = new Date(Date.now() + 1000).toISOString();
+  const t1 = new Date(Date.now() + 5000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'contas', registro: { id: 'c1', membro_id: 'm_eu', programa_id: 'p_livelo', clube_ativo: true, atualizado_em: t1 } },
+    { tabela: 'movimentos', registro: { id: 'mv1', conta_id: 'c1', data: '2026-12-04', tipo: 'credito', pontos: 2000, origem: 'cartao', atividade: true, criado_em: t1, atualizado_em: t1 } }
+  ] });
+  assert.equal(r.ok, true); assert.equal(r.gravados, 2);
+  const p = g.post({ token: 'T-OK', acao: 'pull', desde });
+  assert.equal(p.dados.contas.length, 1);
+  assert.equal(p.dados.contas[0].clube_ativo, true);
+  assert.equal(p.dados.movimentos[0].pontos, 2000);
+  assert.equal(p.dados.movimentos[0].data, '2026-12-04');
+  assert.equal(p.dados.membros.length, 0); // não mudou depois de "desde"
+});
+
+test('última alteração vence; versão antiga é ignorada', () => {
+  const g = amb(); g.setup();
+  const ins = (nome, ts) => g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'membros', registro: { id: 'm_x', nome, atualizado_em: ts } }] });
+  ins('Primeiro', '2026-12-04T10:00:00.000Z');
+  ins('Novo', '2026-12-04T12:00:00.000Z');
+  const velho = ins('Velho', '2026-12-04T11:00:00.000Z');
+  assert.equal(velho.ignorados, 1);
+  const m = g.post({ token: 'T-OK', acao: 'pull' }).dados.membros.filter(x => x.id === 'm_x');
+  assert.equal(m.length, 1);
+  assert.equal(m[0].nome, 'Novo');
+});
+
+test('mesmo id duas vezes no mesmo envio não duplica linha', () => {
+  const g = amb(); g.setup();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_y', nome: 'A', atualizado_em: '2026-12-04T10:00:00.000Z' } },
+    { tabela: 'membros', registro: { id: 'm_y', nome: 'B', atualizado_em: '2026-12-04T10:00:01.000Z' } }
+  ] });
+  const m = g.post({ token: 'T-OK', acao: 'pull' }).dados.membros.filter(x => x.id === 'm_y');
+  assert.equal(m.length, 1); assert.equal(m[0].nome, 'B');
+});
+
+test('validação recusa movimento inválido e não grava nada do lote', () => {
+  const g = amb(); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_z', nome: 'Z', atualizado_em: '2026-12-04T10:00:00.000Z' } },
+    { tabela: 'movimentos', registro: { id: 'mv9', conta_id: 'c1', data: '04/12/2026', tipo: 'credito', pontos: 10, atualizado_em: '2026-12-04T10:00:00.000Z' } }
+  ] });
+  assert.equal(r.ok, false); assert.equal(r.erro, 'registro_invalido');
+  assert.equal(g.post({ token: 'T-OK', acao: 'pull' }).dados.membros.filter(x => x.id === 'm_z').length, 0);
+  assert.equal(g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'senhas', registro: { id: 'a', atualizado_em: 'x' } }] }).erro, 'tabela_invalida');
+});
+
+test('ação desconhecida e doGet', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.post({ token: 'T-OK', acao: 'apagar_tudo' }).erro, 'acao_invalida');
+  assert.equal(JSON.parse(g.doGet().s).ok, true);
+});

@@ -1,0 +1,265 @@
+/**
+ * Minhas Milhas — API (Google Apps Script + Google Sheets)
+ * Leva 1: login Google por token, sincronização (pull/push) e criação da planilha.
+ *
+ * Propriedades do script (Configurações do projeto › Propriedades do script):
+ *   CLIENT_ID          ID do cliente OAuth (Google Cloud) usado pelo app
+ *   EMAILS_PERMITIDOS  e-mails que podem entrar, separados por vírgula
+ *   PLANILHA_ID        preenchido sozinho pelo setup()
+ */
+
+var VERSAO_API = '1.0.0';
+
+var TABELAS = {
+  membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido'],
+  programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido'],
+  contas:     ['id', 'membro_id', 'programa_id', 'status_ate', 'clube_ativo', 'ultima_atividade', 'obs', 'atualizado_em', 'excluido'],
+  movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido'],
+  config:     ['id', 'valor', 'atualizado_em', 'excluido']
+};
+var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config' };
+var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1 };
+var CAMPOS_NUM = { ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1 };
+var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
+
+// ---------------------------------------------------------------- entrada HTTP
+
+function doGet() {
+  return json_({ ok: true, app: 'Minhas Milhas', versao: VERSAO_API });
+}
+
+function doPost(e) {
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var email = verificarLogin_(req.token);
+    var r;
+    if (req.acao === 'ping') r = { email: email };
+    else if (req.acao === 'pull') r = pull_(req.desde || '');
+    else if (req.acao === 'push') r = push_(req.ops || []);
+    else throw erro_('acao_invalida', 'Ação desconhecida.');
+    r.ok = true;
+    r.agora = agoraISO_();
+    return json_(r);
+  } catch (err) {
+    return json_({ ok: false, erro: err.codigo || 'erro', mensagem: err.mensagem || String(err && err.message || err) });
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+function erro_(codigo, mensagem) { var e = new Error(mensagem); e.codigo = codigo; e.mensagem = mensagem; return e; }
+function agoraISO_() { return new Date().toISOString(); }
+
+// ---------------------------------------------------------------- login
+
+function verificarLogin_(token) {
+  if (!token) throw erro_('sem_login', 'Entre com a sua conta Google.');
+  var props = PropertiesService.getScriptProperties();
+  var cache = CacheService.getScriptCache();
+  var chave = 'tk_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token)).substring(0, 43);
+  var emCache = cache.get(chave);
+  if (emCache) return emCache;
+
+  var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw erro_('login_invalido', 'Login expirado. Entre de novo.');
+  var info = JSON.parse(resp.getContentText());
+  if (info.aud !== props.getProperty('CLIENT_ID')) throw erro_('login_invalido', 'Login de outro aplicativo.');
+  if (String(info.email_verified) !== 'true') throw erro_('login_invalido', 'E-mail não verificado.');
+  var email = String(info.email || '').toLowerCase();
+  if (permitidos_().indexOf(email) < 0) throw erro_('sem_permissao', 'Este e-mail não tem acesso ao Minhas Milhas.');
+
+  var restante = Number(info.exp) - Math.floor(Date.now() / 1000) - 60;
+  cache.put(chave, email, Math.max(60, Math.min(21600, restante)));
+  return email;
+}
+
+function permitidos_() {
+  return String(PropertiesService.getScriptProperties().getProperty('EMAILS_PERMITIDOS') || '')
+    .toLowerCase().split(/[\s,;]+/).filter(function (s) { return s; });
+}
+
+// ---------------------------------------------------------------- planilha
+
+function planilha_() {
+  var id = PropertiesService.getScriptProperties().getProperty('PLANILHA_ID');
+  if (!id) throw erro_('sem_planilha', 'Rode a função setup() no editor do Apps Script.');
+  return SpreadsheetApp.openById(id);
+}
+
+function aba_(ss, tabela) {
+  var sh = ss.getSheetByName(NOMES_ABAS[tabela]);
+  if (!sh) throw erro_('sem_aba', 'Aba ' + NOMES_ABAS[tabela] + ' não encontrada. Rode setup().');
+  return sh;
+}
+
+/** Lê a aba inteira uma vez: { cab, linhas, indice(id → nº da linha na planilha) } */
+function lerAba_(sh, tabela) {
+  var cols = TABELAS[tabela];
+  var ult = sh.getLastRow();
+  var linhas = ult > 1 ? sh.getRange(2, 1, ult - 1, cols.length).getValues() : [];
+  var indice = {};
+  linhas.forEach(function (l, i) { if (l[0] !== '' && l[0] !== null) indice[String(l[0])] = i + 2; });
+  return { cols: cols, linhas: linhas, indice: indice };
+}
+
+function linhaParaObj_(cols, linha) {
+  var o = {};
+  cols.forEach(function (c, i) {
+    var v = linha[i];
+    if (v instanceof Date) v = Utilities.formatDate(v, 'UTC', c === 'atualizado_em' || c === 'criado_em' ? "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'" : 'yyyy-MM-dd');
+    if (CAMPOS_BOOL[c]) v = (v === true || v === 'TRUE' || v === 'true' || v === 1);
+    else if (CAMPOS_NUM[c]) v = (v === '' || v === null) ? '' : Number(v);
+    else v = (v === null || v === undefined) ? '' : String(v);
+    o[c] = v;
+  });
+  return o;
+}
+
+function objParaLinha_(cols, o) {
+  return cols.map(function (c) {
+    var v = o[c];
+    if (v === undefined || v === null) return '';
+    if (CAMPOS_BOOL[c]) return v === true || v === 'true' || v === 'TRUE' || v === 1;
+    if (CAMPOS_NUM[c]) return (v === '' ? '' : Number(v));
+    return String(v);
+  });
+}
+
+// ---------------------------------------------------------------- sincronização
+
+function pull_(desde) {
+  var ss = planilha_();
+  var dados = {};
+  Object.keys(TABELAS).forEach(function (t) {
+    var a = lerAba_(aba_(ss, t), t);
+    dados[t] = a.linhas
+      .filter(function (l) { return l[0] !== '' && l[0] !== null; })
+      .map(function (l) { return linhaParaObj_(a.cols, l); })
+      .filter(function (o) { return !desde || String(o.atualizado_em) > desde; });
+  });
+  return { dados: dados };
+}
+
+function validar_(tabela, r) {
+  if (!TABELAS[tabela]) throw erro_('tabela_invalida', 'Tabela inválida: ' + tabela);
+  if (!r || !r.id || String(r.id).length > 64) throw erro_('registro_invalido', 'Registro sem id.');
+  if (!r.atualizado_em) throw erro_('registro_invalido', 'Registro sem data de atualização.');
+  if (tabela === 'movimentos' && !r.excluido) {
+    if (!TIPOS_MOV[r.tipo]) throw erro_('registro_invalido', 'Tipo de movimento inválido.');
+    if (!(Number(r.pontos) >= 0)) throw erro_('registro_invalido', 'Pontos inválidos.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.data))) throw erro_('registro_invalido', 'Data inválida.');
+  }
+}
+
+/** ops: [{ tabela, registro }]. Grava se for mais novo que o da planilha (última alteração vence). */
+function push_(ops) {
+  if (!ops.length) return { gravados: 0, ignorados: 0 };
+  ops.forEach(function (op) { validar_(op.tabela, op.registro); });
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = planilha_();
+    var porTabela = {};
+    ops.forEach(function (op) { (porTabela[op.tabela] = porTabela[op.tabela] || []).push(op.registro); });
+    var gravados = 0, ignorados = 0;
+
+    Object.keys(porTabela).forEach(function (t) {
+      var sh = aba_(ss, t);
+      var a = lerAba_(sh, t);
+      var novas = [], novasIdx = {};
+      var colAtual = a.cols.indexOf('atualizado_em');
+
+      porTabela[t].forEach(function (r) {
+        var linhaNova = objParaLinha_(a.cols, r);
+        var id = String(r.id);
+        var nLinha = a.indice[id];
+        if (nLinha) {
+          var atual = a.linhas[nLinha - 2];
+          var atualTs = atual[colAtual] instanceof Date ? atual[colAtual].toISOString() : String(atual[colAtual]);
+          if (String(r.atualizado_em) >= atualTs) {
+            sh.getRange(nLinha, 1, 1, a.cols.length).setValues([linhaNova]);
+            a.linhas[nLinha - 2] = linhaNova;
+            gravados++;
+          } else ignorados++;
+        } else if (novasIdx[id] !== undefined) {
+          if (String(r.atualizado_em) >= String(novas[novasIdx[id]][colAtual])) novas[novasIdx[id]] = linhaNova;
+          gravados++;
+        } else {
+          novasIdx[id] = novas.length;
+          novas.push(linhaNova);
+          gravados++;
+        }
+      });
+
+      if (novas.length) sh.getRange(sh.getLastRow() + 1, 1, novas.length, a.cols.length).setValues(novas);
+    });
+    return { gravados: gravados, ignorados: ignorados };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------- instalação
+
+/** Rode uma vez no editor: cria a planilha, as abas e os dados iniciais. */
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('PLANILHA_ID');
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Minhas Milhas — Banco de dados');
+  if (!id) props.setProperty('PLANILHA_ID', ss.getId());
+
+  Object.keys(TABELAS).forEach(function (t) {
+    var sh = ss.getSheetByName(NOMES_ABAS[t]) || ss.insertSheet(NOMES_ABAS[t]);
+    var cols = TABELAS[t];
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#EDE7FF');
+    sh.setFrozenRows(1);
+    // texto puro: evita o Sheets transformar datas e ids
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
+    cols.forEach(function (c, i) { if (CAMPOS_NUM[c]) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('0'); });
+  });
+  var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
+  if (padrao && ss.getSheets().length > 1) ss.deleteSheet(padrao);
+
+  semear_();
+  Logger.log('Planilha pronta: ' + ss.getUrl());
+  if (!props.getProperty('CLIENT_ID')) Logger.log('Falta a propriedade CLIENT_ID (veja o LEIA-ME).');
+  if (!permitidos_().length) Logger.log('Falta a propriedade EMAILS_PERMITIDOS (seu e-mail).');
+  return ss.getUrl();
+}
+
+/** Dados iniciais (só se as abas estiverem vazias). */
+function semear_() {
+  var ss = planilha_();
+  var agora = agoraISO_();
+  var ops = [];
+  if (lerAba_(aba_(ss, 'membros'), 'membros').linhas.length === 0) {
+    ops.push({ tabela: 'membros', registro: { id: 'm_eu', nome: 'Eu', cor: '#5F3DC4', ordem: 1, atualizado_em: agora } });
+    ops.push({ tabela: 'membros', registro: { id: 'm_mae', nome: 'Mãe', cor: '#D6336C', ordem: 2, atualizado_em: agora } });
+  }
+  if (lerAba_(aba_(ss, 'programas'), 'programas').linhas.length === 0) {
+    [
+      { id: 'p_livelo', codigo: 'LV', nome: 'Livelo', tipo: 'banco', cor: '#D6336C', regra_clube: true },
+      { id: 'p_esfera', codigo: 'ES', nome: 'Esfera', tipo: 'banco', cor: '#0CA678' },
+      { id: 'p_smiles', codigo: 'SM', nome: 'Smiles', tipo: 'aereo', cor: '#F76707' },
+      { id: 'p_latam', codigo: 'LP', nome: 'LATAM Pass', tipo: 'aereo', cor: '#7048E8', regra_status: true },
+      { id: 'p_azul', codigo: 'AZ', nome: 'TudoAzul', tipo: 'aereo', cor: '#1C7ED6' },
+      { id: 'p_accor', codigo: 'ALL', nome: 'Accor ALL', tipo: 'hotel', cor: '#F59F00', regra_renova: true, regra_meses_renova: 12 }
+    ].forEach(function (p, i) { p.ordem = i + 1; p.atualizado_em = agora; ops.push({ tabela: 'programas', registro: p }); });
+  }
+  if (lerAba_(aba_(ss, 'config'), 'config').linhas.length === 0) {
+    ops.push({ tabela: 'config', registro: { id: 'meses_padrao', valor: '24', atualizado_em: agora } });
+  }
+  if (ops.length) push_(ops);
+}
+
+/** Teste rápido no editor: confere planilha e propriedades. */
+function diagnostico() {
+  var props = PropertiesService.getScriptProperties();
+  Logger.log('PLANILHA_ID: ' + (props.getProperty('PLANILHA_ID') || '(falta — rode setup)'));
+  Logger.log('CLIENT_ID: ' + (props.getProperty('CLIENT_ID') ? 'ok' : '(falta)'));
+  Logger.log('EMAILS_PERMITIDOS: ' + (permitidos_().join(', ') || '(falta)'));
+  var p = pull_('');
+  Object.keys(p.dados).forEach(function (t) { Logger.log(t + ': ' + p.dados[t].length + ' registros'); });
+}
