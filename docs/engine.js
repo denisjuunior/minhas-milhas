@@ -281,7 +281,7 @@
           if (!de) return;
           var prop = num(r.proporcao) > 0 ? num(r.proporcao) : 1;
           var b = bonusRota(r, cenario, hoje);
-          var t = Math.floor(de * prop), bo = Math.floor(de * prop * b / 100);
+          var t = Math.floor(de * prop + 1e-6), bo = Math.floor(de * prop * b / 100 + 1e-6);
           item.transferido += t; item.bonus += bo;
           item.origens.push({ membro_id: mid, origem_id: r.origem_id, saldo: de, proporcao: prop, bonusPct: b, recebe: t + bo });
         });
@@ -349,7 +349,7 @@
       var p = k.split('|'), de = saldo[k], melhor = 0;
       (porOrigem[p[1]] || []).forEach(function (r) {
         var prop = num(r.proporcao) > 0 ? num(r.proporcao) : 1;
-        var chega = Math.floor(de * prop) + Math.floor(de * prop * bonusRota(r, cenario, hoje) / 100);
+        var chega = Math.floor(de * prop + 1e-6) + Math.floor(de * prop * bonusRota(r, cenario, hoje) / 100 + 1e-6);
         if (chega - de > melhor) melhor = chega - de;
       });
       ganho += melhor;
@@ -461,7 +461,7 @@
   /* Transferência: o que sai, o que chega e o bônus. */
   function calcularTransferencia(pontos, proporcao, bonusPct) {
     var p = num(proporcao) > 0 ? num(proporcao) : 1, q = Math.max(0, Math.floor(num(pontos)));
-    var base = Math.floor(q * p), bonus = Math.floor(base * num(bonusPct) / 100);
+    var base = Math.floor(q * p + 1e-6), bonus = Math.floor(base * num(bonusPct) / 100 + 1e-6);
     return { sai: q, base: base, bonus: bonus, total: base + bonus };
   }
 
@@ -633,6 +633,52 @@
     return { total: total, usado: usado, saldo: Math.max(0, Math.round((total - usado) * 100) / 100), usos: usos };
   }
 
+  /* Caminhos de transferência conhecidos no Brasil (paridade padrão, sem bônus) — conferidos em set–dez/2026
+     nas páginas dos programas e em guias (Livelo, Esfera, Uau CAIXA, ALL Accor). [origem, destino, pontos enviados para 1 recebido]. */
+  var CATALOGO_ROTAS = [
+    ['Livelo', 'Azul Fidelidade', 1], ['Livelo', 'LATAM Pass', 1], ['Livelo', 'Smiles', 1], ['Livelo', 'ALL Accor', 3.5], ['Livelo', 'MileagePlus', 4],
+    ['Livelo', 'Iberia Plus', 3.5], ['Livelo', 'British Airways Club', 3.5], ['Livelo', 'Flying Blue', 3.5], ['Livelo', 'ConnectMiles', 3], ['Livelo', 'Aeromexico Rewards', 3.5], ['Livelo', 'Etihad Guest', 4.5],
+    ['Esfera', 'Azul Fidelidade', 1], ['Esfera', 'LATAM Pass', 1], ['Esfera', 'Smiles', 1], ['Esfera', 'TAP Miles&Go', 2.7], ['Esfera', 'ALL Accor', 3.5],
+    ['Esfera', 'Iberia Plus', 2], ['Esfera', 'Flying Blue', 3.5], ['Esfera', 'ConnectMiles', 3], ['Esfera', 'Aeromexico Rewards', 3.5], ['Esfera', 'Turkish Miles&Smiles', 4.5],
+    ['Uau Caixa', 'Azul Fidelidade', 1], ['Uau Caixa', 'LATAM Pass', 1], ['Uau Caixa', 'Smiles', 1], ['Uau Caixa', 'TAP Miles&Go', 2],
+    ['ALL Accor', 'Azul Fidelidade', 2], ['ALL Accor', 'Smiles', 2], ['ALL Accor', 'TAP Miles&Go', 2], ['ALL Accor', 'MileagePlus', 2], ['ALL Accor', 'Qatar Privilege Club', 2000 / 1500],
+    ['ALL Accor', 'Flying Blue', 1], ['ALL Accor', 'Emirates Skywards', 2], ['ALL Accor', 'Iberia Plus', 2],
+    ['Azul Fidelidade', 'ALL Accor', 11.25], ['Smiles', 'ALL Accor', 8], ['LATAM Pass', 'ALL Accor', 6], ['Qatar Privilege Club', 'ALL Accor', 3.5]
+  ];
+  /* Como cada programa do catálogo pode estar cadastrado no app (nome ou companhia). */
+  var APELIDOS_CATALOGO = {
+    'Livelo': ['livelo'], 'Esfera': ['esfera'], 'Uau Caixa': ['uau', 'uau caixa', 'caixa'], 'Azul Fidelidade': ['azul fidelidade', 'tudoazul', 'tudo azul', 'azul'],
+    'LATAM Pass': ['latam pass', 'latam'], 'Smiles': ['smiles'], 'ALL Accor': ['accor all', 'all accor', 'accor', 'accor live limitless', 'all'],
+    'MileagePlus': ['mileageplus', 'mileage plus', 'united'], 'Qatar Privilege Club': ['qatar', 'qatar airways', 'privilege club', 'qatar privilege club'],
+    'TAP Miles&Go': ['tap miles go', 'tap milesgo', 'miles go', 'tap'], 'Iberia Plus': ['iberia', 'iberia plus', 'iberia club'], 'British Airways Club': ['british airways', 'executive club', 'british airways club'],
+    'Flying Blue': ['flying blue', 'air france klm'], 'ConnectMiles': ['connectmiles', 'copa'], 'Aeromexico Rewards': ['aeromexico', 'club premier'], 'Etihad Guest': ['etihad'],
+    'Turkish Miles&Smiles': ['turkish', 'miles smiles'], 'Emirates Skywards': ['emirates', 'skywards']
+  };
+  function programaDoCatalogo(nome, programas) {
+    var al = APELIDOS_CATALOGO[nome] || [semAcento(nome)];
+    var ps = (programas || []).filter(vivo);
+    for (var i = 0; i < ps.length; i++) {
+      var n = semAcento(ps[i].nome), e = semAcento(ps[i].empresa).split(' ')[0] === '' ? '' : semAcento(ps[i].empresa);
+      if (al.indexOf(n) >= 0 || al.some(function (a) { return a.length >= 5 && (n.indexOf(a) >= 0 || (e && e.split(' ').slice(0, 2).join(' ') === a)); })) return ps[i];
+    }
+    for (var j = 0; j < ps.length; j++) { var em = semAcento(ps[j].empresa); if (em && al.indexOf(em) >= 0) return ps[j]; }
+    return null;
+  }
+  /* Caminhos do catálogo entre programas que você tem cadastrados e que ainda não existem no app. */
+  function rotasSugeridas(programas, rotas) {
+    var rs = (rotas || []).filter(vivo), out = [], vistos = {};
+    CATALOGO_ROTAS.forEach(function (c) {
+      var o = programaDoCatalogo(c[0], programas), d = programaDoCatalogo(c[1], programas);
+      if (!o || !d || o.id === d.id) return;
+      var k = o.id + '>' + d.id; if (vistos[k]) return; vistos[k] = 1;
+      var existe = rs.some(function (r) { return r.origem_id === o.id && r.destino_id === d.id; });
+      out.push({ origem: o, destino: d, envia: c[2], proporcao: Math.round(1 / c[2] * 1e10) / 1e10, existe: existe });
+    });
+    return out;
+  }
+  /* 3,5 : 1 (envia 3,5 para receber 1) ou 1 : 1 */
+  function fmtProporcao(p) { p = num(p) || 1; var br = function (n) { return String(Math.round(n * 100) / 100).replace('.', ','); }; return p >= 1 ? '1 : ' + br(p) : br(1 / p) + ' : 1'; }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -648,7 +694,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

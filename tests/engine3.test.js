@@ -251,3 +251,19 @@ test('leva 6: voucher usado aos poucos e viabilidade de emissão', () => {
   assert.equal(b.falta, 70000);
   assert.equal(E.viabilidadeEmissao(20000, 'p_smiles', res, []).daSoComSaldo, true);
 });
+
+test('leva 6.2: catálogo de caminhos casa com os programas cadastrados', () => {
+  const progs = [['p_livelo', 'Livelo'], ['p_esfera', 'Esfera'], ['p_smiles', 'Smiles', 'GOL'], ['p_latam', 'LATAM Pass', 'LATAM'], ['p_azul', 'TudoAzul', 'Azul'], ['p_accor', 'Accor ALL', 'Accor'],
+    ['q', 'Qatar Airways', 'Qatar Airways · Privilege Club'], ['aa', 'Aadvantage', 'American Airlines'], ['u', 'Uau', 'Caixa Economica Federal'], ['mp', 'MileagePlus', 'United Airlines'], ['tap', 'TAP Miles&Go', 'TAP'], ['ac', 'Aeroplan', 'Air Canada']]
+    .map(x => ({ id: x[0], nome: x[1], empresa: x[2] || '' }));
+  const r = E.rotasSugeridas(progs, [{ id: 'x', origem_id: 'p_livelo', destino_id: 'p_smiles', proporcao: 1 }]);
+  const k = r.map(x => x.origem.id + '>' + x.destino.id);
+  assert.equal(r.length, 23);
+  assert.ok(k.includes('u>tap') && k.includes('p_accor>q') && k.includes('p_livelo>mp') && k.includes('p_esfera>tap'));
+  assert.ok(!k.some(x => x.split('>').some(i => i === 'aa' || i === 'ac')), 'Aadvantage/Aeroplan não têm parceiros no catálogo');
+  assert.equal(r.find(x => x.origem.id === 'p_livelo' && x.destino.id === 'p_smiles').existe, true);
+  assert.equal(E.fmtProporcao(r.find(x => x.destino.id === 'q').proporcao), '1,33 : 1');
+  assert.equal(E.fmtProporcao(1), '1 : 1'); assert.equal(E.fmtProporcao(1 / 3.5), '3,5 : 1');
+  const tr = E.calcularTransferencia ? E.calcularTransferencia(7000, 1 / 3.5, 0) : null;
+  if (tr) assert.equal(tr.base, 2000);
+});

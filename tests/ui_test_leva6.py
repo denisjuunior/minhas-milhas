@@ -34,18 +34,19 @@ try:
         def mais(nome): pg.click('.nav button:has-text("Mais")'); pg.click(f'.linha:has-text("{nome}")'); pg.wait_for_timeout(200)
         def data(sel, v): pg.locator(sel).fill(v); pg.locator(sel).dispatch_event('change'); pg.locator('.folha h2').click(); pg.wait_for_timeout(200)
 
-        # ---- Logo dançando quando ocupado
-        ok(pg.locator('#ocupado').count() == 1 and not pg.locator('#ocupado.on').count(), 'indicador escondido quando o app está parado')
-        pg.evaluate("void MMApp.H.ocupado('Lendo com IA…', new Promise(r=>setTimeout(r,1400)))")
-        pg.wait_for_timeout(600)
-        ok(pg.locator('#ocupado.on').count() == 1 and 'Lendo com IA' in pg.locator('#ocupado').inner_text(), 'aparece o logo dançando com o que está fazendo')
-        anim = pg.evaluate("getComputedStyle(document.querySelector('#ocupado .logo-danca i')).animationName")
-        ok(anim == 'mm-eq' and pg.locator('#ocupado .logo-danca i').count() == 5, 'as 5 barras do logo sobem e descem (%s)' % anim)
+        # ---- Logo dançando: grande só na abertura; depois, discreto no indicador de sincronização
+        ok(pg.evaluate("window.__mmAbertura === true"), 'logo grande aparece enquanto o app abre')
+        pg.wait_for_timeout(900)
+        ok(not pg.locator('#ocupado.on').count(), 'depois de aberto, o logo grande some')
+        pg.evaluate("window.__fim = null; void MMApp.H.ocupado('Lendo com IA…', new Promise(r=>{ window.__fim = r; }))")
+        pg.wait_for_timeout(500)
+        ok(not pg.locator('#ocupado.on').count(), 'trabalho depois de aberto não mostra o logo grande')
+        ok(pg.locator('.sync .logo-danca').count() >= 1 and 'Lendo com IA' in pg.locator('.sync').first.inner_text(), 'mostra o logo pequeno dançando no indicador "Sincronizado"')
+        anim = pg.evaluate("getComputedStyle(document.querySelector('.sync .logo-danca i')).animationName")
+        ok(anim == 'mm-eq', 'as barras sobem e descem (%s)' % anim)
         pg.screenshot(path=f'{OUT}/01-ocupado.png', clip={'x': 0, 'y': 0, 'width': 390, 'height': 120})
-        pg.wait_for_timeout(1200)
-        ok(not pg.locator('#ocupado.on').count(), 'some quando termina')
-        pg.evaluate("void MMApp.H.ocupado('rápido', Promise.resolve())"); pg.wait_for_timeout(400)
-        ok(not pg.locator('#ocupado.on').count(), 'tarefa rápida não pisca o indicador')
+        pg.evaluate("window.__fim()"); pg.wait_for_timeout(500)
+        ok(pg.locator('.sync .logo-danca').count() == 0, 'quando termina, volta ao normal')
 
         # ---- Compra na Centauro: prazo depois da entrega
         mais('Compras bonificadas'); pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
@@ -149,12 +150,29 @@ try:
         ok(pg.locator('main img[src^="data:image/"]').count() >= 1, 'lista de programas usa o logo colado')
 
 
+
+        # ---- Caminhos de transferência conhecidos (catálogo) entram sozinhos
+        rot = pg.evaluate("MMStore.db.rotas.filter(r=>!r.excluido).map(r=>r.origem_id+'>'+r.destino_id+':'+r.proporcao)")
+        ok(any(x.startswith('p_livelo>p_accor:0.2857') for x in rot), 'Livelo → Accor ALL (3,5 : 1) adicionado sozinho')
+        ok(any(x.startswith('p_accor>p_azul:0.5') for x in rot) and any(x.startswith('p_esfera>p_accor') for x in rot), 'Accor → Azul (2 : 1) e Esfera → Accor adicionados')
+        ok(len(rot) == len(set(x.split(':')[0] for x in rot)), 'sem caminhos duplicados')
+        mais('Transferências')
+        ok('3,5 : 1' in txt(pg), 'lista mostra a paridade 3,5 : 1')
+        pg.evaluate("""MMStore.ia = function (a, d) { window.__rotasReq = d; return Promise.resolve({ rotas: [
+            { origem: 'Smiles (GOL)', destino: 'TudoAzul (Azul)', envia: 1, recebe: 1, observacao: 'inventado para teste' },
+            { origem: 'Livelo', destino: 'Smiles', envia: 1, recebe: 1 }] }); }; true""")
+        pg.click('[data-a="rotasIA"]'); pg.wait_for_timeout(400)
+        ok('A IA encontrou' in txt(pg).replace('A IA ENCONTROU', 'A IA encontrou') or 'A IA ENCONTROU' in txt(pg).upper(), 'IA mostra caminhos novos (sem repetir os que já existem)')
+        ok(pg.locator('[data-a="rotaSugAdd"]').count() == 1, 'só 1 sugestão nova (Livelo → Smiles já existia)')
+        pg.click('[data-a="rotaSugAdd"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.rotas.some(r=>!r.excluido&&r.origem_id==='p_smiles'&&r.destino_id==='p_azul')"), 'adicionou o caminho sugerido')
+
         # ---- Promoções de transferência pela IA (IA simulada)
         pg.evaluate("""MMStore.ia = function (acao, d) { window.__promoReq = d; return Promise.resolve({ promocoes: [
             { origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2026-12-08', condicao: '100% para Clube Smiles', fonte: 'https://exemplo.com/a' },
             { origem: 'Esfera', destino: 'TudoAzul', bonus_pct: 90, inicio: '2026-12-10', fim: '2026-12-15', fonte: 'https://exemplo.com/b' },
             { origem: 'Livelo', destino: 'TudoAzul', bonus_pct: 120, inicio: '2026-06-01', fim: '2026-06-05' },
-            { origem: 'Livelo', destino: 'Accor ALL', bonus_pct: 30, inicio: '2026-12-02', fim: '2026-12-07' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
+            { origem: 'Smiles', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2026-12-07' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
         mais('Promoções (IA)')
         pg.click('[data-a="promoBuscar"]'); pg.wait_for_timeout(500)
         t = txt(pg)
@@ -164,9 +182,9 @@ try:
         ok(r1['bonus_atual'] == 100 and r1['bonus_ate'] == '2026-12-08', 'bônus em vigor aplicado no caminho Livelo → Smiles')
         r2 = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_livelo'&&r.destino_id==='p_azul')")
         ok(r2['bonus_max'] == 120, 'melhor bônus dos últimos 12 meses guardado (120%)')
-        ok(pg.locator('[data-a="promoCriarRota"]').count() == 1, 'oferece criar caminho que não existe (Livelo → Accor)')
+        ok(pg.locator('[data-a="promoCriarRota"]').count() == 1, 'oferece criar caminho que não existe (Smiles → LATAM)')
         pg.click('[data-a="promoCriarRota"]'); pg.wait_for_timeout(300)
-        r3 = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_livelo'&&r.destino_id==='p_accor')")
+        r3 = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_smiles'&&r.destino_id==='p_latam')")
         ok(r3 and r3['bonus_atual'] == 30, 'caminho criado já com o bônus em vigor')
         pg.screenshot(path=f'{OUT}/06-promocoes.png', full_page=True)
         pg.click('.nav button:has-text("Potencial")'); pg.wait_for_timeout(300)
@@ -214,6 +232,44 @@ try:
         pg.locator('#vuV').press_sequentially('17950'); pg.wait_for_timeout(700)
         pg.click('[data-a="voucherUsoSalvar"]'); pg.wait_for_timeout(300)
         ok(pg.evaluate("MMStore.db.vouchers.find(v=>v.id==='vc1').situacao") == 'usado', 'último uso marca o voucher como usado')
+
+
+        # ---- Cartão com sala VIP
+        mais('Cartões'); pg.click('text=+ Novo'); pg.wait_for_timeout(200)
+        pg.fill('#cn', 'Visa Infinite'); pg.fill('#cb', 'Itaú')
+        ok('SALA VIP DO CARTÃO' in folha(pg).upper(), 'cartão tem a seção Sala VIP')
+        pg.click('details[data-sanfona="cartaoVip"] > summary'); pg.wait_for_timeout(100)
+        pg.click('[data-a="cartaoVipProg"][data-v="Priority Pass"]'); pg.wait_for_timeout(200)
+        pg.fill('#cva', '4'); pg.fill('#cvr', '15/03')
+        pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
+        v = pg.evaluate("MMStore.db.vip.find(v=>v.nome==='Priority Pass · Visa Infinite')")
+        ok(v and v['acessos_ano'] == 4 and v['renova'] == '03-15' and v['cartao_id'], 'sala VIP criada com 4 acessos/ano renovando em 15/03')
+        pg.click('.nav button:has-text("Sala VIP")'); pg.wait_for_timeout(300)
+        ok('Priority Pass · Visa Infinite' in txt(pg), 'aparece na Sala VIP automaticamente')
+        mais('Cartões'); pg.click('section.cartao:has-text("Visa Infinite") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        ok(pg.locator('[data-a="cartaoVipProg"][data-v="Priority Pass"].on').count() == 1 and pg.locator('#cva').input_value() == '4', 'ao editar o cartão, a sala VIP vem preenchida')
+        pg.click('[data-a="cartaoVipProg"][data-v="__outro"]'); pg.wait_for_timeout(200)
+        pg.fill('#cvo', 'Dragon Pass'); pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.vip.filter(v=>!v.excluido&&v.cartao_id).map(v=>v.nome).join()") == 'Dragon Pass · Visa Infinite', 'outro programa: troca o nome sem duplicar')
+        pg.click('section.cartao:has-text("Visa Infinite") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        pg.click('[data-a="cartaoExcluir"]'); pg.wait_for_timeout(150); pg.click('[data-a="cartaoExcluir"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.vip.filter(v=>!v.excluido&&v.cartao_id).length") == 0, 'excluir o cartão remove a sala VIP dele')
+
+
+        # ---- Novidades das milhas (IA simulada)
+        pg.evaluate("""MMStore.ia = function () { return Promise.resolve({ itens: [
+            { tipo: 'resgate', titulo: 'Executiva para Lisboa por 80 mil pontos', resumo: 'Tarifa de R$ 10 mil saindo por 80 mil milhas Smiles.', programas: ['Smiles'], data: '2026-12-03', valor_reais: 10000, pontos: 80000, classe: 'executiva', fonte: 'https://exemplo.com/r' },
+            { tipo: 'status', titulo: 'Status match Diamante', resumo: 'Desafio de 90 dias.', programas: ['LATAM Pass'], data: '2026-12-02', validade: '2026-12-31', fonte: 'https://exemplo.com/s' },
+            { tipo: 'noticia', titulo: 'Programa X muda regra', programas: ['Outro'], data: '2026-12-04' }] }); }; true""")
+        mais('Novidades das milhas')
+        pg.click('[data-a="notBuscar"]'); pg.wait_for_timeout(400)
+        t = txt(pg)
+        ok('Executiva para Lisboa' in t and 'Status match Diamante' in t, 'mostra resgates e status match')
+        ok('cada 1.000 pts vale R$ 125,00' in t, 'calcula quanto vale cada 1.000 pontos no resgate (R$ 125)')
+        ok(t.index('Executiva para Lisboa') < t.index('Programa X'), 'o que envolve seus programas vem primeiro')
+        pg.click('[data-a="notFiltro"][data-v="status"]'); pg.wait_for_timeout(200)
+        ok('Status match' in txt(pg) and 'Lisboa' not in txt(pg), 'filtra por tipo')
+        pg.screenshot(path=f'{OUT}/08-novidades.png', full_page=True)
 
         # ---- Menu lateral organizado
         pg.set_viewport_size({'width': 1366, 'height': 860}); pg.wait_for_timeout(300)

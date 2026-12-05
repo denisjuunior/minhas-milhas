@@ -21,7 +21,7 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
   reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar'],
@@ -33,17 +33,19 @@ var TABELAS = {
   vinculos:   ['id', 'membro_id', 'programa_id', 'parceiro_id', 'pts_por_10', 'moeda', 'ativo', 'desde', 'obs', 'atualizado_em', 'excluido'],
   transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   // leva 4
-  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'pedido', 'data_entrega', 'dias_credito', 'pts_recebidos']
+  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'pedido', 'data_entrega', 'dias_credito', 'pts_recebidos'],
+  // leva 6.2 — histórico de promoções de transferência (IA ou anotadas à mão)
+  promocoes:  ['id', 'origem', 'destino', 'origem_id', 'destino_id', 'bonus_pct', 'bonus_min', 'condicao', 'inicio', 'fim', 'fonte', 'encontrada_em', 'origem_registro', 'obs', 'atualizado_em', 'excluido']
 };
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
-  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas' };
+  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes' };
 var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1 };
-var CAMPOS_NUM = { dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+var CAMPOS_NUM = { bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
-var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1 };
+var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -68,6 +70,8 @@ function doPost(e) {
     else if (req.acao === 'ia_promocoes') r = iaPromocoes_(req);
     else if (req.acao === 'ia_viagem') r = iaViagem_(req);
     else if (req.acao === 'ia_loja') r = iaLoja_(req);
+    else if (req.acao === 'ia_rotas') r = iaRotas_(req);
+    else if (req.acao === 'ia_noticias') r = iaNoticias_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
@@ -466,6 +470,45 @@ function iaLoja_(req) {
   return { regra: { loja: String(r.loja || loja).slice(0, 60), dias_credito: dias > 0 && dias < 400 ? dias : null, base: r.base === 'compra' ? 'compra' : 'entrega',
     pts_por_real: Number(r.pts_por_real) > 0 ? Number(r.pts_por_real) : null, condicoes: String(r.condicoes || '').slice(0, 200),
     fonte: /^https?:\/\//.test(String(r.fonte || '')) ? String(r.fonte) : ((FONTES_[0] || {}).url || '') } };
+}
+
+// ---------------------------------------------------------------- leva 6.2: descobrir caminhos de transferência entre os programas cadastrados
+
+function iaRotas_(req) {
+  var progs = (req.programas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 60); });
+  if (progs.length < 2) throw erro_('ia_rotas', 'Cadastre pelo menos dois programas.');
+  var texto = 'Hoje é ' + agoraISO_().slice(0, 10) + '. Pesquise nas páginas oficiais dos programas e em guias atualizados (Passageiro de Primeira, Melhores Destinos, Pontos pra Voar) ' +
+    'TODAS as transferências de pontos possíveis hoje, no Brasil, ENTRE estes programas (origem e destino precisam estar na lista): ' + progs.join('; ') + '. ' +
+    'Inclua bancos → aéreas/hotéis, hotéis → aéreas e aéreas → hotéis. Use a paridade padrão, sem bônus. ' +
+    'Responda SOMENTE com JSON: {"rotas": [{"origem": nome como na lista, "destino": nome como na lista, "envia": pontos enviados, "recebe": pontos recebidos (ex.: envia 3.5, recebe 1), "minimo": mínimo por transferência ou null, "observacao": texto curto, "fonte": URL}]}.';
+  FONTES_ = [];
+  var r = gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true }) || {};
+  return { rotas: (r.rotas || []).filter(function (x) { return x && x.origem && x.destino && Number(x.envia) > 0 && Number(x.recebe) > 0; }).slice(0, 80).map(function (x) {
+    return { origem: String(x.origem).slice(0, 60), destino: String(x.destino).slice(0, 60), envia: Number(x.envia), recebe: Number(x.recebe), minimo: Number(x.minimo) || '',
+      observacao: String(x.observacao || '').slice(0, 140), fonte: /^https?:\/\//.test(String(x.fonte || '')) ? String(x.fonte) : '' };
+  }), fontes: FONTES_.slice(0, 10) };
+}
+
+// ---------------------------------------------------------------- leva 6.2: novidades do mundo das milhas
+
+function iaNoticias_(req) {
+  var progs = (req.programas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 40); });
+  var hoje = agoraISO_().slice(0, 10);
+  var texto = 'Hoje é ' + hoje + '. Pesquise as NOVIDADES dos últimos 15 dias no mundo de milhas e pontos no Brasil (Passageiro de Primeira, Melhores Destinos, Pontos pra Voar, Mestre das Milhas, sites dos programas). ' +
+    'Priorize o que envolve estes programas: ' + progs.join(', ') + '. Traga: promoções (compra de pontos/milhas com desconto, clubes, compras bonificadas, transferências), ' +
+    'status match e status challenge, e principalmente RESGATES com ótimo custo-benefício (ex.: executiva que custa R$ 10 mil saindo por 80 mil pontos), além de mudanças de regras importantes. ' +
+    'Responda SOMENTE com JSON: {"itens": [{"tipo": "promocao"|"status"|"resgate"|"regra"|"noticia", "titulo": texto curto, "resumo": 1 a 2 frases, "programas": [nomes], ' +
+    '"data": data da notícia AAAA-MM-DD, "validade": até quando vale AAAA-MM-DD ou null, "valor_reais": preço em dinheiro da passagem/produto (só resgates) ou null, "pontos": pontos/milhas do resgate ou null, ' +
+    '"classe": "economica"|"executiva"|"primeira" ou null, "fonte": URL da notícia}]}. Até 20 itens, os mais úteis primeiro. Não invente: só o que encontrou em fonte.';
+  FONTES_ = [];
+  var r = gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true }) || {};
+  var d = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : ''; };
+  return { itens: (r.itens || []).filter(function (x) { return x && x.titulo; }).slice(0, 25).map(function (x) {
+    return { tipo: /^(promocao|status|resgate|regra|noticia)$/.test(x.tipo) ? x.tipo : 'noticia', titulo: String(x.titulo).slice(0, 120), resumo: String(x.resumo || '').slice(0, 300),
+      programas: (Array.isArray(x.programas) ? x.programas : []).slice(0, 6).map(function (p) { return String(p).slice(0, 40); }), data: d(x.data), validade: d(x.validade),
+      valor_reais: Number(x.valor_reais) > 0 ? Number(x.valor_reais) : '', pontos: Number(x.pontos) > 0 ? Math.round(Number(x.pontos)) : '', classe: /^(economica|executiva|primeira)$/.test(x.classe) ? x.classe : '',
+      fonte: /^https?:\/\//.test(String(x.fonte || '')) ? String(x.fonte) : '' };
+  }), fontes: FONTES_.slice(0, 10), data: hoje };
 }
 
 // ---------------------------------------------------------------- leva 6: cotação das moedas (AwesomeAPI), guardada 3 h

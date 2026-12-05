@@ -412,7 +412,7 @@
     h += '<div class="lista">' + lista.map(function (r) {
       var o = H.programa(r.origem_id), d = H.programa(r.destino_id); if (!o || !d) return '';
       var b = E.bonusRota(r, 'atual', hoje());
-      return '<button class="linha" data-a="rotaEditar" data-id="' + esc(r.id) + '">' + H.tile(o, 36, 10) + ic('seta', 16, '#ADB5BD') + H.tile(d, 36, 10) + '<span class="meio"><span class="n" style="font-size:14px">' + esc(o.nome) + ' → ' + esc(d.nome) + '</span><span class="s">1 : ' + String(E.num(r.proporcao) || 1).replace('.', ',') + (E.num(r.bonus_max) ? ' · melhor já visto ' + E.num(r.bonus_max) + '%' : '') + '</span></span>' +
+      return '<button class="linha" data-a="rotaEditar" data-id="' + esc(r.id) + '">' + H.tile(o, 36, 10) + ic('seta', 16, '#ADB5BD') + H.tile(d, 36, 10) + '<span class="meio"><span class="n" style="font-size:14px">' + esc(o.nome) + ' → ' + esc(d.nome) + '</span><span class="s">' + E.fmtProporcao(r.proporcao) + (E.num(r.bonus_max) ? ' · melhor já visto ' + E.num(r.bonus_max) + '%' : '') + '</span></span>' +
         (b ? '<span class="badge" style="background:#F59F00;color:#17151F">+' + b + '%' + (r.bonus_ate ? ' até ' + E.dataBR(r.bonus_ate).slice(0, 5) : '') + '</span>' : '<span class="s">sem promo</span>') + '</button>';
     }).join('') + '</div>';
     return h + '</main>';
@@ -421,7 +421,7 @@
     var f = st.f, novo = !f.id;
     var h = H.cab(novo ? 'Nova transferência' : 'Editar transferência');
     h += '<div class="lado">' + campo('to', 'De', sel('to', 'origem_id', opcoesProgramas(), f.origem_id)) + campo('td', 'Para', sel('td', 'destino_id', opcoesProgramas(), f.destino_id)) + '</div>';
-    h += campo('tp', 'Proporção (quantos pontos chegam para cada 1 enviado)', inp('tp', 'proporcao', f.proporcao, 'type="number" step="0.01" min="0" inputmode="decimal" placeholder="1"'));
+    h += campo('tp', 'Proporção (quantos pontos chegam para cada 1 enviado — 3,5 : 1 = 0,2857)', inp('tp', 'proporcao', f.proporcao, 'type="number" step="any" min="0" inputmode="decimal" placeholder="1"')) + '<span style="font-size:12px;color:var(--cinza);margin-top:-6px">Paridade: ' + E.fmtProporcao(f.proporcao) + '</span>';
     h += '<div class="lado">' + campo('tb', 'Bônus atual (%)', inp('tb', 'bonus_atual', f.bonus_atual, 'type="number" step="1" min="0" inputmode="numeric" placeholder="0"')) + campo('ta', 'Promoção válida até', inp('ta', 'bonus_ate', f.bonus_ate, 'type="date"')) + '</div>';
     h += campo('tm', 'Melhor bônus que você já viu (%)', inp('tm', 'bonus_max', f.bonus_max, 'type="number" step="1" min="0" inputmode="numeric" placeholder="ex.: 100"'));
     h += '<button class="btn lin" data-a="rotaSalvar">Salvar</button>';

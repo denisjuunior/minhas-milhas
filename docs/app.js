@@ -159,7 +159,7 @@
     return '<nav class="nav" aria-label="Navegação">' +
       b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP', 'so-mob') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
-      b('potencial', 'potencial', 'Potencial') + d('vencimentos', 'relogio', 'Vencimentos') + d('extrato', 'extrato', 'Extrato em PDF') +
+      b('potencial', 'potencial', 'Potencial') + d('vencimentos', 'relogio', 'Vencimentos') + d('extrato', 'extrato', 'Extrato em PDF') + d('novidades', 'ia', 'Novidades das milhas') +
       sec('Ganhar pontos') + d('clubes', 'clube', 'Clubes') + d('compras', 'sacola', 'Compras bonificadas') + d('cartoes', 'cartao', 'Cartões') +
       sec('Viagens') + d('viagens', 'aviao', 'Planejar viagem (IA)') + d('reservas', 'hotel', 'Reservas de hotel') + d('voos', 'aviao', 'Voos') + d('vip', 'vip', 'Sala VIP') + d('vouchers', 'voucher', 'Vouchers') + d('gmail', 'email', 'Reservas do Gmail') +
       sec('Usar e transferir') + d('rotas', 'transferir', 'Transferências') + d('promocoes', 'ia', 'Promoções (IA)') + d('custo', 'custo', 'Custo do milheiro') +

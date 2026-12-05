@@ -41,12 +41,13 @@
   function campoAnexo(rotulo, pasta) {
     st.f._pastaAnexo = pasta;
     var a = anexoObj(st.f.anexo);
-    var h = '<div class="campo"><span class="lbl">' + rotulo + '</span>';
+    var h = '';
     if (a && a.url) h += '<div class="aviso verde" style="padding:8px 12px">' + ic('anexo', 18) + '<a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="flex:1;color:inherit;font-weight:700;word-break:break-all">' + esc(a.nome || 'anexo') + '</a><button class="btn sec peq" style="height:32px;background:#fff" data-a="anexoTirar">Tirar</button></div>';
     else h += '<label style="position:relative;display:flex;align-items:center;gap:10px;border:1.5px dashed var(--roxo-borda);background:#F7F4FF;border-radius:14px;padding:12px;cursor:pointer;font-size:13px">' + ic('anexo', 20, '#5F3DC4') +
       '<span style="flex:1">' + (st.anexoEnviando ? '<b>Enviando para o Drive…</b>' : '<b>Cole aqui (Ctrl+V)</b> ou toque para escolher print/PDF') + '</span>' +
       '<input type="file" accept="image/*,application/pdf" data-anexo="' + esc(pasta) + '" style="position:absolute;width:1px;height:1px;opacity:0" aria-label="' + esc(rotulo) + '"></label>';
-    return h + '</div>';
+    var resumo = st.anexoEnviando ? 'enviando…' : a && a.url ? esc(a.nome || '1 arquivo') : 'nenhum · Ctrl+V cola aqui';
+    return H.sanfona ? H.sanfona('anexo', rotulo, resumo, h, !!st.anexoEnviando) : '<div class="campo"><span class="lbl">' + rotulo + '</span>' + h + '</div>';
   }
   A.anexoTirar = function () { st.f.anexo = ''; APP.render(); };
   function lerArquivo(file) {

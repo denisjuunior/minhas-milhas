@@ -81,7 +81,7 @@ function amb(extra) { const fut = Math.floor(Date.now() / 1000) + 3600; return c
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Promocoes', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -362,7 +362,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[cab.length - 1], 'foto');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.equal(cab[cab.length - 1], 'vip_renova');
   const cc = g.__sheets.Clubes.data[0]; assert.equal(cc[cc.length - 1], 'planos');
 });
 
@@ -418,4 +418,18 @@ test('leva 6: planejar viagem e regra da loja com pesquisa', () => {
   assert.equal(g.post({ token: 'T-OK', acao: 'ia_viagem', pedido: ' ' }).erro, 'ia_viagem');
   const l = g.post({ token: 'T-OK', acao: 'ia_loja', loja: 'Centauro', programa: 'Livelo' });
   assert.deepEqual(JSON.parse(JSON.stringify(l.regra)), { loja: 'Centauro', dias_credito: 30, base: 'entrega', pts_por_real: 6, condicoes: 'até 30 dias após a entrega', fonte: 'https://livelo.com.br/centauro' });
+});
+
+test('leva 6.2: novidades das milhas e caminhos de transferência pela IA', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k' }, gemini: (corpo) => /NOVIDADES/.test(corpo.contents[0].parts[0].text)
+    ? { itens: [{ tipo: 'resgate', titulo: 'Executiva para Lisboa por 80 mil', resumo: 'TAP', programas: ['TAP Miles&Go'], data: '2026-12-01', valor_reais: 10000, pontos: 80000, classe: 'executiva', fonte: 'https://x.com/a' },
+      { tipo: 'xyz', titulo: 'Outra', fonte: 'ftp://nao' }, { resumo: 'sem título' }] }
+    : { rotas: [{ origem: 'Livelo', destino: 'Smiles', envia: 1, recebe: 1 }, { origem: 'Livelo', destino: 'Accor', envia: 3.5, recebe: 1, minimo: 7000 }, { origem: 'A', destino: 'B', envia: 0, recebe: 1 }] } });
+  g.setup();
+  const n = g.post({ token: 'T-OK', acao: 'ia_noticias', programas: ['Livelo', 'TAP Miles&Go'] });
+  assert.equal(n.itens.length, 2); assert.equal(n.itens[0].pontos, 80000); assert.equal(n.itens[1].tipo, 'noticia'); assert.equal(n.itens[1].fonte, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(g.__gemini[0].corpo.tools)), [{ google_search: {} }]);
+  const r = g.post({ token: 'T-OK', acao: 'ia_rotas', programas: ['Livelo', 'Smiles', 'Accor ALL'] });
+  assert.equal(r.rotas.length, 2); assert.equal(r.rotas[1].minimo, 7000);
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_rotas', programas: ['Livelo'] }).erro, 'ia_rotas');
 });

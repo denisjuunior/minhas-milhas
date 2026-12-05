@@ -133,6 +133,7 @@ try:
         pg.evaluate("MMStore.salvar('clubes',{id:'kb1',nome:'Clube Livelo 10k',membro_id:MMStore.db.membros[0].id,programa_id:'p_livelo',pts_mes:10000,valor_mes:200,dia:15,inicio:'2026-10-01',assinado_em:'2025-06-15',ativo:true})")
         mais('Clubes'); pg.wait_for_timeout(300)
         pg.click('[data-a="clubeEditar"][data-id="kb1"]'); pg.wait_for_timeout(200)
+        pg.click('details[data-sanfona="clubePlanos"] > summary'); pg.wait_for_timeout(100)
         pg.click('[data-a="clubePlano"]'); pg.wait_for_timeout(200)
         pg.locator('#cpq').fill(''); pg.locator('#cpq').press_sequentially('20000'); pg.locator('#cpv').fill(''); pg.locator('#cpv').press_sequentially('39090')
         pg.locator('#cpd').fill('2026-11'); pg.locator('#cpn').fill('Clube Livelo 20k'); pg.wait_for_timeout(700)

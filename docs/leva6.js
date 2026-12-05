@@ -3,6 +3,7 @@
   'use strict';
   var APP = window.MMApp, S = window.MMStore, H = APP.H;
 
+  var esc = H.esc;
   var CORES = ['#D6336C', '#F76707', '#FFFFFF', '#0CA678', '#1C7ED6'];
   var ALTURAS = [0.62, 0.46, 0.86, 0.4, 0.58];
   /* O logo do app (fundo roxo + 5 barras) com as barras subindo e descendo. */
@@ -14,7 +15,20 @@
   }
   H.logoDancando = logoDancando;
 
-  var css = '.logo-danca{display:inline-flex;align-items:flex-end;justify-content:center;background:#5F3DC4;box-sizing:border-box;flex:none}' +
+  /* Sanfona: seções das janelas que abrem e fecham (o app lembra qual você deixou aberta). */
+  function sanfona(chave, titulo, resumo, conteudo, abertoPadrao) {
+    var st0 = APP.st; st0.sanfonas = st0.sanfonas || {};
+    var aberto = st0.sanfonas[chave] === undefined ? !!abertoPadrao : st0.sanfonas[chave];
+    return '<details class="sanfona" data-sanfona="' + esc(chave) + '"' + (aberto ? ' open' : '') + '><summary><span class="sf-t">' + titulo + '</span>' + (resumo ? '<span class="sf-r">' + resumo + '</span>' : '') + '</summary><div class="sf-c">' + conteudo + '</div></details>';
+  }
+  H.sanfona = sanfona;
+  document.getElementById('app').addEventListener('toggle', function (e) {
+    var d = e.target; if (!d.dataset || !d.dataset.sanfona) return;
+    APP.st.sanfonas = APP.st.sanfonas || {}; APP.st.sanfonas[d.dataset.sanfona] = d.open;
+  }, true);
+
+  var css = '.sanfona{background:var(--fundo2);border-radius:16px}.sanfona>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;font-size:14px;font-weight:700;color:var(--tinta,#17151F)}.sanfona>summary::-webkit-details-marker{display:none}.sanfona>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid #868E96;border-bottom:2px solid #868E96;transform:rotate(45deg);transition:transform .2s;flex:none}.sanfona[open]>summary::after{transform:rotate(-135deg)}.sanfona .sf-r{font-size:12px;font-weight:500;color:var(--cinza);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;text-align:right}.sanfona .sf-c{padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}' +
+    '.sync .logo-danca{margin-right:6px;vertical-align:middle}.logo-danca{display:inline-flex;align-items:flex-end;justify-content:center;background:#5F3DC4;box-sizing:border-box;flex:none}' +
     '.logo-danca i{display:block;border-radius:99px;transform-origin:50% 100%;animation:mm-eq .8s ease-in-out infinite alternate}' +
     '@keyframes mm-eq{0%{transform:scaleY(.28)}35%{transform:scaleY(1)}65%{transform:scaleY(.55)}100%{transform:scaleY(.9)}}' +
     '#ocupado{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translate(-50%,-140%);z-index:60;display:flex;align-items:center;gap:10px;background:#fff;border-radius:99px;padding:6px 16px 6px 6px;box-shadow:0 8px 28px rgba(35,20,90,.18);font:600 13px/1.2 Manrope,system-ui,sans-serif;color:#17151F;transition:transform .28s cubic-bezier(.2,.9,.3,1.2),opacity .2s;opacity:0;pointer-events:none}' +
@@ -28,16 +42,27 @@
   caixa.innerHTML = logoDancando(30) + '<span id="ocupadoTxt">Trabalhando…</span>';
   document.body.appendChild(caixa);
 
-  /* Contador de tarefas em andamento: IA, anexos e sincronização. Só aparece se passar de 300 ms. */
-  var tarefas = {}, seq = 0, timer = null;
+  /* O logo grande no topo aparece só enquanto o app abre (carregando e sincronizando a primeira vez).
+     Depois disso, qualquer trabalho (sincronizar, IA, Drive) aparece discreto no indicador "Sincronizado",
+     com o logo pequeno dançando no lugar da bolinha. */
+  var tarefas = {}, seq = 0, abrindo = true, inicio = Date.now();
+  caixa.classList.add('on'); document.getElementById('ocupadoTxt').textContent = 'Abrindo…'; window.__mmAbertura = true;
+  function pronto() { return (S.meta.modo === 'local' || S.meta.ultimaSync) && S.status !== 'sincronizando'; }
   function atualizar() {
+    if (abrindo) {
+      var naEntrada = !!document.querySelector('.entrada');   // tela de login: nada para carregar ainda
+      if ((pronto() && Date.now() - inicio > 700) || naEntrada || Date.now() - inicio > 12000) { abrindo = false; caixa.classList.remove('on'); }
+      else { document.getElementById('ocupadoTxt').textContent = S.status === 'sincronizando' ? 'Sincronizando…' : 'Abrindo…'; return; }
+    }
     var ks = Object.keys(tarefas);
     if (S.status === 'sincronizando' && S.meta.modo !== 'local') ks.push('sync');
     var txt = ks.length ? (tarefas[ks[ks.length - 1]] || 'Sincronizando…') : '';
-    document.getElementById('ocupadoTxt').textContent = txt;
-    if (ks.length) {
-      if (!caixa.classList.contains('on') && !timer) timer = setTimeout(function () { timer = null; if (ocupado()) caixa.classList.add('on'); }, 300);
-    } else { clearTimeout(timer); timer = null; caixa.classList.remove('on'); }
+    Array.prototype.forEach.call(document.querySelectorAll('.sync'), function (b) {
+      if (ks.length) {
+        if (b.dataset.orig === undefined) b.dataset.orig = b.innerHTML;
+        if (b.dataset.cur !== txt) { b.innerHTML = logoDancando(16) + '<span>' + esc(txt) + '</span>'; b.dataset.cur = txt; }
+      } else if (b.dataset.orig !== undefined) { b.innerHTML = b.dataset.orig; delete b.dataset.orig; delete b.dataset.cur; }
+    });
   }
   function ocupado() { return Object.keys(tarefas).length > 0 || (S.status === 'sincronizando' && S.meta.modo !== 'local'); }
   function acompanhar(texto, promessa) {
@@ -47,7 +72,7 @@
     return promessa;
   }
   H.ocupado = acompanhar;
-  var NOMES = { ia_ler: 'Lendo com IA…', ia_gmail: 'Procurando no Gmail…', ia_logos: 'Buscando logos…', cotacoes: 'Buscando cotação…', ia_promocoes: 'Procurando promoções…', ia_viagem: 'Pesquisando passagens com milhas…', ia_loja: 'Lendo o regulamento da loja…' };
+  var NOMES = { ia_ler: 'Lendo com IA…', ia_gmail: 'Procurando no Gmail…', ia_logos: 'Buscando logos…', cotacoes: 'Buscando cotação…', ia_promocoes: 'Procurando promoções…', ia_viagem: 'Pesquisando passagens com milhas…', ia_loja: 'Lendo o regulamento da loja…', ia_rotas: 'Procurando caminhos de transferência…', ia_noticias: 'Lendo as novidades das milhas…' };
   var iaOrig = S.ia;
   S.ia = function (acao) { var p = iaOrig.apply(S, arguments); return acompanhar(NOMES[acao] || 'Falando com a IA…', p); };
   var upOrig = S.upload;
@@ -149,10 +174,11 @@
   var folhaPrograma = F.programa;
   F.programa = function () {
     var f = st.f, h = folhaPrograma();
-    var bloco = '<div class="campo"><span class="lbl">Logo</span><div style="display:flex;gap:12px;align-items:center">' +
+    var bloco = '<div style="display:flex;gap:12px;align-items:center">' +
       (f.logo ? '<div class="tile" style="width:52px;height:52px;background:#fff;border:1px solid #EEECF3;position:relative;overflow:hidden;flex:none"><img src="' + f.logo + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:12%;box-sizing:border-box"></div>' : '') +
       '<label style="position:relative;flex:1;display:flex;align-items:center;gap:8px;border:1.5px dashed var(--roxo-borda);background:#F7F4FF;border-radius:14px;padding:10px 12px;cursor:pointer;font-size:13px">' + ic('anexo', 18, '#5F3DC4') + '<span>' + (f.logo ? 'Trocar: cole (Ctrl+V) ou escolha' : '<b>Logo errado ou faltando?</b> Cole a imagem (Ctrl+V) ou escolha') + '</span><input type="file" accept="image/*" data-logo="1" style="position:absolute;width:1px;height:1px;opacity:0" aria-label="Logo do programa"></label>' +
-      (f.logo ? '<button class="btn sec peq" data-a="logoTirar">Tirar</button>' : '') + '</div></div>';
+      (f.logo ? '<button class="btn sec peq" data-a="logoTirar">Tirar</button>' : '') + '</div>';
+    bloco = sanfona('progLogo', 'Logo', f.logo ? 'imagem própria' : 'automático pelo site', bloco, false);
     var alvo = '<button class="btn lin" data-a="salvarPrograma"';
     return h.indexOf(alvo) >= 0 ? h.replace(alvo, bloco + alvo) : h + bloco;
   };
@@ -172,11 +198,33 @@
   };
 
 
-  // ==================================================================== PROMOÇÕES DE TRANSFERÊNCIA (IA pesquisa na internet)
+  // ==================================================================== PROMOÇÕES DE TRANSFERÊNCIA (IA pesquisa na internet + histórico)
+  /* Cada promoção vira uma linha da aba "Promocoes" da planilha: o histórico fica guardado para sempre. */
   var T = APP.TELAS;
-  function promoGuardadas() { return cfgJSON('promocoes_ia') || { itens: [], fontes: [] }; }
+  function promoGuardadas() { return cfgJSON('promocoes_ia') || { itens: [], fontes: [] }; }   // última busca (fontes)
   function nomeRota(r) { var o = H.programa(r.origem_id), d = H.programa(r.destino_id); return o && d ? o.nome + ' → ' + d.nome : ''; }
-  function analisar() { var g = promoGuardadas(); return E.promocoesParaRotas(g.itens || [], S.db.rotas, H.programas(), hoje()); }
+  function chaveTxt(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ''); }
+  function promoId(p) {
+    var o = E.casarPrograma(p.origem, H.programas()), d = E.casarPrograma(p.destino, H.programas());
+    var k = (o ? o.id : chaveTxt(p.origem)) + '|' + (d ? d.id : chaveTxt(p.destino)) + '|' + (p.inicio || '') + '|' + (p.fim || '') + '|' + E.num(p.bonus_pct);
+    var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0;
+    return 'pm_' + (h >>> 0).toString(36);
+  }
+  function historico() { return (S.db.promocoes || []).filter(E.vivo); }
+  function analisar() { return E.promocoesParaRotas(historico(), S.db.rotas, H.programas(), hoje()); }
+  /* guarda (ou atualiza) promoções no histórico sem duplicar */
+  function registrarPromos(lista, origem) {
+    var n = 0;
+    (lista || []).forEach(function (p) {
+      if (!p || !p.origem || !p.destino || !(E.num(p.bonus_pct) > 0)) return;
+      var id = promoId(p), ja = porId('promocoes', id), o = E.casarPrograma(p.origem, H.programas()), d = E.casarPrograma(p.destino, H.programas());
+      var rec = { id: id, origem: o ? o.nome : p.origem, destino: d ? d.nome : p.destino, origem_id: o ? o.id : '', destino_id: d ? d.id : '', bonus_pct: E.num(p.bonus_pct), bonus_min: E.num(p.bonus_min) || '',
+        condicao: p.condicao || (ja && ja.condicao) || '', inicio: E.valida(p.inicio) ? p.inicio : '', fim: E.valida(p.fim) ? p.fim : '', fonte: p.fonte || (ja && ja.fonte) || '',
+        encontrada_em: (ja && ja.encontrada_em) || hoje(), origem_registro: (ja && ja.origem_registro) || origem || 'ia', excluido: false };
+      if (!ja || !E.vivo(ja) || ['condicao', 'fonte', 'bonus_min', 'origem_id', 'destino_id'].some(function (k) { return String(ja[k] || '') !== String(rec[k] || ''); })) { S.salvar('promocoes', Object.assign({}, ja || {}, rec)); n++; }
+    });
+    return n;
+  }
   /* Aplica nos caminhos: bônus atual/validade das promoções em vigor e o melhor bônus dos últimos 12 meses. */
   function aplicarPromocoes() {
     var a = analisar(), n = 0;
@@ -188,41 +236,101 @@
     st.promoBuscando = true; if (!silencioso) APP.render();
     return S.ia('ia_promocoes', { hoje: hoje(), rotas: rotas, programas: H.programas().map(function (p) { return p.nome; }) }).then(function (r) {
       st.promoBuscando = false;
-      S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: hoje(), itens: r.promocoes || [], fontes: r.fontes || [] }) });
+      S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: hoje(), fontes: r.fontes || [] }) });
+      var novas = registrarPromos(r.promocoes || [], 'ia');
       var n = aplicarPromocoes(), vig = analisar().vigentes.length;
       APP.render();
-      if (!silencioso || vig) H.toast(vig ? vig + ' promoção(ões) em vigor · ' + n + ' caminho(s) atualizados no Potencial' : 'Nenhuma promoção em vigor agora');
+      if (!silencioso || vig) H.toast((novas ? novas + ' nova(s) no histórico · ' : '') + (vig ? vig + ' em vigor · ' + n + ' caminho(s) atualizados' : 'nenhuma em vigor agora'));
     }).catch(function (e) { st.promoBuscando = false; APP.render(); if (!silencioso) H.toast(e.message || 'Falha ao buscar promoções'); });
   }
   A.promoBuscar = function () { buscarPromocoes(false); };
   A.promoCriarRota = function (d) {
-    var g = promoGuardadas(), p = (g.itens || [])[Number(d.i)]; if (!p) return;
+    var p = porId('promocoes', d.id); if (!p) return;
     var o = E.casarPrograma(p.origem, H.programas()), de = E.casarPrograma(p.destino, H.programas()); if (!o || !de) return;
     S.salvar('rotas', { id: S.novoId('r'), origem_id: o.id, destino_id: de.id, proporcao: 1, bonus_atual: 0, bonus_max: 0, obs: 'Criado pela promoção encontrada pela IA' });
     var n = aplicarPromocoes(); APP.render(); H.toast('Caminho criado (proporção 1:1 — confira)' + (n ? ' · bônus aplicado' : ''));
   };
   function cartaoPromo(x, tipo) {
-    var p = x.promo, g = promoGuardadas(), chave = JSON.stringify(p), i = (g.itens || []).findIndex(function (k) { return JSON.stringify(k) === chave; });
+    var p = x.promo;
     var cor = tipo === 'vig' ? '#F59F00' : tipo === 'prox' ? '#1C7ED6' : '#ADB5BD';
     var per = (p.inicio ? E.dataBR(p.inicio) : '?') + ' a ' + (p.fim ? E.dataBR(p.fim) : '?');
     var tiles = (x.origem ? H.tile(x.origem, 30, 9) : '') + ic('seta', 14, '#ADB5BD') + (x.destino ? H.tile(x.destino, 30, 9) : '');
     return '<section class="cartao" style="gap:6px"><div style="display:flex;align-items:center;gap:8px">' + tiles + '<span style="flex:1;font-size:14px;font-weight:800">' + esc((x.origem || {}).nome || p.origem) + ' → ' + esc((x.destino || {}).nome || p.destino) + '</span><span class="badge num" style="background:' + cor + ';color:' + (tipo === 'ant' ? '#fff' : '#17151F') + '">+' + p.bonus_pct + '%</span></div>' +
       '<div style="font-size:12px;color:var(--suave)">' + per + (p.condicao ? ' · ' + esc(p.condicao) : '') + '</div>' +
       '<div class="chips" style="align-items:center">' + (p.fonte ? '<a class="badge" style="background:var(--fundo2);color:var(--texto);text-decoration:none" href="' + esc(p.fonte) + '" target="_blank" rel="noopener">' + ic('abrir', 12) + ' fonte</a>' : '') +
-      (!x.rota && x.origem && x.destino && tipo !== 'ant' ? '<button class="btn sec peq" data-a="promoCriarRota" data-i="' + i + '">Criar este caminho</button>' : '') +
+      (!x.rota && x.origem && x.destino && tipo !== 'ant' ? '<button class="btn sec peq" data-a="promoCriarRota" data-id="' + esc(p.id) + '">Criar este caminho</button>' : '') +
       (!x.origem || !x.destino ? '<span style="font-size:11.5px;color:var(--cinza)">programa não cadastrado</span>' : '') + '</div></section>';
   }
+  /* Resumo por caminho: quantas promoções, melhor e média (ajuda a decidir se vale esperar a próxima). */
+  function resumoCaminhos(lista) {
+    var g = {};
+    lista.forEach(function (p) { var k = p.origem + ' → ' + p.destino; (g[k] = g[k] || []).push(E.num(p.bonus_pct)); });
+    return Object.keys(g).map(function (k) { var l = g[k]; return { nome: k, n: l.length, melhor: Math.max.apply(null, l), media: Math.round(l.reduce(function (a, b) { return a + b; }, 0) / l.length) }; })
+      .sort(function (a, b) { return b.n - a.n || b.melhor - a.melhor; });
+  }
   T.promocoes = function () {
-    var g = promoGuardadas(), a = analisar();
+    var g = promoGuardadas(), aba = st.promoAba || 'painel';
     var h = '<main class="tela">' + '<div class="topo"><h1>Promoções</h1><button class="btn peq" data-a="promoBuscar"' + (st.promoBuscando ? ' disabled' : '') + '>' + ic('ia', 16, '#fff') + (st.promoBuscando ? ' Buscando…' : ' Buscar agora') + '</button></div>';
-    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">A IA pesquisa na internet as transferências bonificadas entre os seus programas (em vigor, anunciadas e as dos últimos 12 meses). As que estão em vigor entram sozinhas no bônus dos caminhos — e o <b>Potencial</b> já calcula com elas.' + (g.data ? ' Última busca: ' + E.dataBR(g.data) + '.' : '') + '</p>';
-    if (!g.data) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>Toque em “Buscar agora”. Depois o app busca sozinho uma vez por dia.</span></div></main>';
+    h += '<div class="chips"><button class="chip ' + (aba === 'painel' ? 'on' : '') + '" data-a="promoAba" data-v="painel">Agora</button><button class="chip ' + (aba === 'hist' ? 'on' : '') + '" data-a="promoAba" data-v="hist">Histórico (' + historico().length + ')</button></div>';
+    if (aba === 'hist') return h + telaHistorico() + '</main>';
+    var a = analisar();
+    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">A IA pesquisa na internet as transferências bonificadas entre os seus programas. As que estão em vigor entram sozinhas no bônus dos caminhos — e o <b>Potencial</b> já calcula com elas. Tudo fica guardado no histórico (aba “Promocoes” da planilha).' + (g.data ? ' Última busca: ' + E.dataBR(g.data) + '.' : '') + '</p>';
+    if (!g.data && !historico().length) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>Toque em “Buscar agora”. Depois o app busca sozinho uma vez por dia.</span></div></main>';
     var bloco = function (tit, l, tipo) { return l.length ? '<h2 style="margin:8px 0 0;font-size:16px">' + tit + ' <span style="color:var(--cinza);font-weight:600">(' + l.length + ')</span></h2>' + l.map(function (x) { return cartaoPromo(x, tipo); }).join('') : ''; };
     h += bloco('Em vigor', a.vigentes, 'vig') + bloco('Anunciadas', a.proximas, 'prox') + bloco('Últimos 12 meses', a.anteriores, 'ant');
-    if (!a.vigentes.length && !a.proximas.length && !a.anteriores.length) h += '<div class="vazio"><span>A IA não encontrou promoções para os seus caminhos.</span></div>';
+    if (!a.vigentes.length && !a.proximas.length && !a.anteriores.length) h += '<div class="vazio"><span>Nenhuma promoção para os seus caminhos nos últimos 12 meses.</span></div>';
     if ((g.fontes || []).length) h += '<p style="margin:4px 0 0;font-size:11.5px;color:var(--cinza);line-height:1.6">Pesquisado em: ' + g.fontes.slice(0, 8).map(function (f) { return '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" style="color:inherit">' + esc(f.titulo || 'fonte') + '</a>'; }).join(' · ') + '</p>';
     return h + '</main>';
   };
+  function telaHistorico() {
+    var filtro = st.promoFiltro || '', l = historico().filter(function (p) { return !filtro || p.origem_id === filtro || p.destino_id === filtro; })
+      .sort(function (a, b) { return (b.inicio || b.fim || b.encontrada_em) < (a.inicio || a.fim || a.encontrada_em) ? -1 : 1; });
+    var progs = {}; historico().forEach(function (p) { if (p.origem_id) progs[p.origem_id] = 1; if (p.destino_id) progs[p.destino_id] = 1; });
+    var h = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="chips" style="flex:1"><button class="chip ' + (!filtro ? 'on' : '') + '" data-a="promoFiltro" data-id="">Todos</button>' +
+      Object.keys(progs).map(function (id) { var p = H.programa(id); return p ? '<button class="chip ' + (filtro === id ? 'on' : '') + '" data-a="promoFiltro" data-id="' + esc(id) + '">' + esc(p.nome) + '</button>' : ''; }).join('') + '</div>' +
+      '<button class="btn sec peq" data-a="promoEditar" data-id="">+ Anotar</button></div>';
+    if (!l.length) return h + '<div class="vazio"><span>Nenhuma promoção no histórico ainda. Busque com a IA ou anote uma que você viu.</span></div>';
+    var rs = resumoCaminhos(l).slice(0, 6);
+    h += '<section class="cartao" style="gap:6px"><span class="lbl">Por caminho</span>' + rs.map(function (r) { return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span>' + esc(r.nome) + ' <span style="color:var(--cinza)">· ' + r.n + 'x</span></span><span class="num">melhor <b>+' + r.melhor + '%</b> · média +' + r.media + '%</span></div>'; }).join('') + '</section>';
+    h += '<div style="overflow-x:auto;background:#fff;border:1px solid #EEECF3;border-radius:16px"><table class="dx-tab" style="min-width:560px"><thead><tr><th style="padding-left:12px">Período</th><th>De → Para</th><th class="n">Bônus</th><th>Condição</th><th></th></tr></thead><tbody>' +
+      l.map(function (p) {
+        var vig = E.valida(p.fim) && p.fim >= hoje() && (!p.inicio || p.inicio <= hoje());
+        return '<tr data-a="promoEditar" data-id="' + esc(p.id) + '" style="cursor:pointer"><td style="padding-left:12px;white-space:nowrap">' + (p.inicio ? E.dataBR(p.inicio) : '?') + ' a ' + (p.fim ? E.dataBR(p.fim) : '?') + (vig ? ' <span class="badge" style="background:#F59F00;color:#17151F">agora</span>' : '') + '</td>' +
+          '<td>' + esc(p.origem) + ' → ' + esc(p.destino) + '</td><td class="n num"><b>+' + p.bonus_pct + '%</b>' + (E.num(p.bonus_min) ? '<br><small>mín. ' + p.bonus_min + '%</small>' : '') + '</td><td style="max-width:220px">' + esc(p.condicao || '') + (p.origem_registro === 'manual' ? ' <small>(anotada)</small>' : '') + '</td>' +
+          '<td>' + (p.fonte ? '<a href="' + esc(p.fonte) + '" target="_blank" rel="noopener" style="color:var(--roxo)">' + ic('abrir', 13) + '</a>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    return h;
+  }
+  A.promoAba = function (d) { st.promoAba = d.v; APP.render(); };
+  A.promoFiltro = function (d) { st.promoFiltro = d.id; APP.render(); };
+  F.promo = function () {
+    var f = st.f, novo = !f.id, ops = H.programas().map(function (p) { return [p.id, p.nome]; });
+    var sel = function (id, k) { return '<select id="' + id + '" data-f="' + k + '">' + ops.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (f[k] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
+    var h = H.cab(novo ? 'Anotar promoção' : 'Promoção');
+    h += '<div class="lado"><div class="campo"><label class="lbl" for="pmO">De</label>' + sel('pmO', 'origem_id') + '</div><div class="campo"><label class="lbl" for="pmD">Para</label>' + sel('pmD', 'destino_id') + '</div></div>';
+    h += '<div class="lado"><div class="campo"><label class="lbl" for="pmB">Bônus máximo (%)</label><input id="pmB" data-f="bonus_pct" inputmode="numeric" maxlength="3" value="' + esc(f.bonus_pct) + '"></div><div class="campo"><label class="lbl" for="pmM">Bônus mínimo (%)</label><input id="pmM" data-f="bonus_min" inputmode="numeric" maxlength="3" value="' + esc(f.bonus_min) + '" placeholder="opcional"></div></div>';
+    h += '<div class="lado"><div class="campo"><label class="lbl" for="pmI">Início</label><input id="pmI" type="date" data-f="inicio" value="' + esc(f.inicio) + '"></div><div class="campo"><label class="lbl" for="pmF">Fim</label><input id="pmF" type="date" data-f="fim" value="' + esc(f.fim) + '"></div></div>';
+    h += '<div class="campo"><label class="lbl" for="pmC">Condição</label><input id="pmC" data-f="condicao" maxlength="160" value="' + esc(f.condicao) + '" placeholder="ex.: 100% para Clube Smiles, 70% demais"></div>';
+    h += '<div class="campo"><label class="lbl" for="pmL">Link da fonte</label><input id="pmL" data-f="fonte" type="url" value="' + esc(f.fonte) + '" placeholder="https://"></div>';
+    h += '<button class="btn lin" data-a="promoSalvar">Salvar</button>';
+    if (!novo) h += '<button class="btn perigo lin" data-a="promoExcluir">' + (st.confirmar === f.id ? 'Toque de novo para excluir' : 'Excluir do histórico') + '</button>';
+    return h;
+  };
+  A.promoEditar = function (d) {
+    var p = d.id ? porId('promocoes', d.id) : null, ps = H.programas();
+    H.abrirFolha('promo', p ? Object.assign({}, p, { bonus_min: p.bonus_min || '' }) : { origem_id: (ps[0] || {}).id, destino_id: (ps[1] || ps[0] || {}).id, bonus_pct: '', bonus_min: '', inicio: hoje(), fim: '', condicao: '', fonte: '' });
+  };
+  A.promoSalvar = function () {
+    var f = st.f, o = H.programa(f.origem_id), d = H.programa(f.destino_id), b = Number(H.soDigitos(f.bonus_pct));
+    if (!o || !d || o.id === d.id || !(b > 0)) { H.toast('Escolha os programas e o bônus'); return; }
+    var rec = { origem: o.nome, destino: d.nome, bonus_pct: b, bonus_min: Number(H.soDigitos(f.bonus_min)) || '', inicio: E.valida(f.inicio) ? f.inicio : '', fim: E.valida(f.fim) ? f.fim : '', condicao: String(f.condicao || '').trim(), fonte: /^https?:\/\//.test(String(f.fonte || '')) ? String(f.fonte).trim() : '' };
+    if (f.id) S.salvar('promocoes', Object.assign({}, porId('promocoes', f.id), rec, { origem_id: o.id, destino_id: d.id }));
+    else registrarPromos([rec], 'manual');
+    aplicarPromocoes(); H.fecharFolha(); H.toast('Promoção guardada no histórico');
+  };
+  A.promoExcluir = function () { if (st.confirmar !== st.f.id) { st.confirmar = st.f.id; APP.render(); return; } st.confirmar = null; S.excluir('promocoes', st.f.id); H.fecharFolha(); };
+  /* uma vez: promoções da busca anterior (guardadas só na configuração) passam para o histórico */
+  function migrarPromos() { var g = cfgJSON('promocoes_ia'); if (g && g.itens && g.itens.length) { registrarPromos(g.itens, 'ia'); S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: g.data, fontes: g.fontes || [] }) }); } }
   function faixaPromos() {
     var a = analisar(); if (!a.vigentes.length) return '';
     var top = a.vigentes[0].promo;
@@ -236,10 +344,9 @@
     return h.replace('<div class="lista">', f + '<div class="lista">');
   };
   APP.gancho('mais', function () {
-    return '<button class="linha" data-a="ir" data-t="promocoes"><div class="tile" style="width:40px;height:40px;background:var(--ambar-claro);color:var(--ambar)">' + ic('ia', 20) + '</div><span class="meio"><span class="n">Promoções (IA)</span><span class="s">transferências bonificadas em vigor e passadas</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
+    return '<button class="linha" data-a="ir" data-t="promocoes"><div class="tile" style="width:40px;height:40px;background:var(--ambar-claro);color:var(--ambar)">' + ic('ia', 20) + '</div><span class="meio"><span class="n">Promoções (IA)</span><span class="s">em vigor e histórico de transferências bonificadas</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
   });
   H.buscarPromocoes = buscarPromocoes;
-
 
   // ==================================================================== PLANEJAR VIAGEM COM MILHAS (IA)
   var CLASSES = [['economica', 'Econômica'], ['premium', 'Premium Economy'], ['executiva', 'Executiva'], ['primeira', 'Primeira classe']];
@@ -412,6 +519,155 @@
     S.salvar('vouchers', nv); APP.render();
   };
 
+
+  // ==================================================================== CARTÃO → SALA VIP (acessos gratuitos por ano)
+  var PROGRAMAS_VIP = ['LoungeKey', 'Priority Pass', 'Visa Airport Companion', 'Mastercard Airport Experiences', 'Dragon Pass'];
+  function vipDoCartao(id) { return (S.db.vip || []).filter(function (v) { return E.vivo(v) && v.cartao_id === id; })[0] || null; }
+  function mdParaBR(md) { return /^\d{2}-\d{2}$/.test(String(md || '')) ? md.slice(3, 5) + '/' + md.slice(0, 2) : '01/01'; }
+  function brParaMD(br) { var m = String(br || '').match(/^(\d{1,2})\/(\d{1,2})$/); if (!m) return '01-01'; var d = Math.min(31, Math.max(1, +m[1])), mm = Math.min(12, Math.max(1, +m[2])); return (mm < 10 ? '0' : '') + mm + '-' + (d < 10 ? '0' : '') + d; }
+  function prepararVipCartao(f) {
+    if (f._vipPronto) return; f._vipPronto = true;
+    var v = f.id ? vipDoCartao(f.id) : null;
+    if (f.vip_programa === undefined || f.vip_programa === '') f.vip_programa = v ? String(v.nome || '').split(' · ')[0] : '';
+    if (!f.vip_acessos && v) f.vip_acessos = v.acessos_ano === '' ? '' : String(v.acessos_ano);
+    f.vip_renova_br = mdParaBR(f.vip_renova || (v && v.renova) || '01-01');
+    f._vipOutro = f.vip_programa && PROGRAMAS_VIP.indexOf(f.vip_programa) < 0;
+  }
+  var folhaCartaoVip = F.cartao;
+  F.cartao = function () {
+    var f = st.f; prepararVipCartao(f);
+    var h = folhaCartaoVip(), tem = !!f.vip_programa || f._vipOutro;
+    var b = '<div class="chips"><button class="chip ' + (!tem ? 'on' : '') + '" data-a="cartaoVipProg" data-v="">Não tem</button>' + PROGRAMAS_VIP.slice(0, 3).map(function (n) { return '<button class="chip ' + (f.vip_programa === n ? 'on' : '') + '" data-a="cartaoVipProg" data-v="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') +
+      '<button class="chip ' + (f._vipOutro ? 'on' : '') + '" data-a="cartaoVipProg" data-v="__outro">Outro</button></div>';
+    if (f._vipOutro) b += '<div class="campo"><label class="lbl" for="cvo">Qual programa</label><input id="cvo" data-f="vip_programa" list="vipProgs" maxlength="40" value="' + esc(PROGRAMAS_VIP.slice(0, 3).indexOf(f.vip_programa) >= 0 ? '' : f.vip_programa) + '" placeholder="ex.: Mastercard Airport Experiences"><datalist id="vipProgs">' + PROGRAMAS_VIP.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>';
+    if (tem) b += '<div class="lado"><div class="campo"><label class="lbl" for="cva">Acessos grátis por ano</label><input id="cva" data-f="vip_acessos" inputmode="numeric" maxlength="3" value="' + esc(f.vip_acessos || '') + '" placeholder="vazio = ilimitado"></div>' +
+      '<div class="campo"><label class="lbl" for="cvr">Renovam todo ano em</label><input id="cvr" data-f="vip_renova_br" inputmode="numeric" maxlength="5" value="' + esc(f.vip_renova_br) + '" placeholder="dd/mm"></div></div>' +
+      '<span style="font-size:12px;color:var(--cinza);line-height:1.5">Entra sozinho na Sala VIP: cada uso que você registrar lá desconta destes acessos, que voltam a ' + (f.vip_acessos ? esc(f.vip_acessos) : 'ilimitados') + ' na data da renovação. Excluir o cartão remove a sala VIP dele.</span>';
+    b = sanfona('cartaoVip', 'Sala VIP do cartão', tem ? esc(f.vip_programa || 'outro') + (f.vip_acessos ? ' · ' + esc(f.vip_acessos) + '/ano' : ' · ilimitado') : 'não tem', b, false);
+    var alvo = '<button class="btn lin" data-a="cartaoSalvar"';
+    return h.indexOf(alvo) >= 0 ? h.replace(alvo, b + alvo) : h + b;
+  };
+  A.cartaoVipProg = function (d) {
+    var f = st.f;
+    if (d.v === '__outro') { f._vipOutro = true; if (PROGRAMAS_VIP.slice(0, 3).indexOf(f.vip_programa) >= 0) f.vip_programa = ''; }
+    else { f._vipOutro = false; f.vip_programa = d.v; }
+    APP.render();
+  };
+  var cartaoSalvarVip = A.cartaoSalvar;
+  A.cartaoSalvar = function () {
+    var f = st.f, id = f.id, antes = (S.db.cartoes || []).length;
+    var prog = String(f.vip_programa || '').trim(), acessos = H.soDigitos(f.vip_acessos), renova = brParaMD(f.vip_renova_br);
+    cartaoSalvarVip.apply(this, arguments);
+    var c = id ? porId('cartoes', id) : ((S.db.cartoes || []).length > antes ? S.db.cartoes[S.db.cartoes.length - 1] : null);
+    if (!c) return;
+    S.salvar('cartoes', Object.assign({}, c, { vip_programa: prog, vip_acessos: acessos ? Number(acessos) : '', vip_renova: prog ? renova : '' }));
+    var v = vipDoCartao(c.id);
+    if (!prog) { if (v) S.excluir('vip', v.id); return; }
+    S.salvar('vip', Object.assign({}, v || { id: S.novoId('v'), obs: '', convidados: 0, ordem: (S.db.vip || []).filter(E.vivo).length + 1 },
+      { nome: prog + ' · ' + c.nome, membro_id: c.membro_id, cartao_id: c.id, acessos_ano: acessos ? Number(acessos) : '', renova: renova }));
+  };
+  var cartaoExcluirVip = A.cartaoExcluir;
+  A.cartaoExcluir = function () {
+    var id = st.f.id, confirmando = st.confirmar === id;
+    cartaoExcluirVip.apply(this, arguments);
+    if (!confirmando) return;
+    var c = porId('cartoes', id);
+    if (c && !E.vivo(c)) (S.db.vip || []).filter(function (v) { return E.vivo(v) && v.cartao_id === id; }).forEach(function (v) { S.excluir('vip', v.id); });
+  };
+
+
+  // ==================================================================== CAMINHOS DE TRANSFERÊNCIA (catálogo + IA)
+  function faltando() { return E.rotasSugeridas(H.programas(), S.db.rotas).filter(function (x) { return !x.existe; }); }
+  function adicionarRotas(lista, obs) {
+    lista.forEach(function (x) { S.salvar('rotas', { id: S.novoId('r'), origem_id: x.origem.id, destino_id: x.destino.id, proporcao: x.proporcao, bonus_atual: 0, bonus_max: 0, obs: obs || 'Catálogo de parcerias (paridade padrão)' }); });
+    if (lista.length) aplicarPromocoes();
+    return lista.length;
+  }
+  /* uma vez: acrescenta os caminhos conhecidos entre os programas que você já tem */
+  function migrarRotas() {
+    if (cfgJSON('mig_rotas_catalogo')) return;
+    var n = adicionarRotas(faltando());
+    S.salvar('config', { id: 'mig_rotas_catalogo', valor: JSON.stringify({ data: hoje(), adicionados: n }) });
+    if (n) setTimeout(function () { H.toast(n + ' caminhos de transferência adicionados (Transferências)'); }, 1500);
+  }
+  H.migrarRotas = migrarRotas;
+  A.rotasCatalogo = function () { var n = adicionarRotas(faltando()); APP.render(); H.toast(n ? n + ' caminho(s) adicionados' : 'Nenhum caminho novo'); };
+  A.rotasIA = function () {
+    st.rotasBuscando = true; APP.render();
+    S.ia('ia_rotas', { programas: H.programas().map(function (p) { return p.nome + (p.empresa ? ' (' + p.empresa + ')' : ''); }) }).then(function (r) {
+      st.rotasBuscando = false;
+      var ps = H.programas(), rs = (S.db.rotas || []).filter(E.vivo), sug = [];
+      (r.rotas || []).forEach(function (x) {
+        var o = E.casarPrograma(String(x.origem).replace(/\s*\(.*\)$/, ''), ps), d = E.casarPrograma(String(x.destino).replace(/\s*\(.*\)$/, ''), ps);
+        if (!o || !d || o.id === d.id) return;
+        if (rs.some(function (k) { return k.origem_id === o.id && k.destino_id === d.id; }) || sug.some(function (k) { return k.origem.id === o.id && k.destino.id === d.id; })) return;
+        sug.push({ origem: o, destino: d, proporcao: Math.round(x.recebe / x.envia * 1e10) / 1e10, observacao: x.observacao, fonte: x.fonte, minimo: x.minimo });
+      });
+      st.rotasSugIA = sug; APP.render();
+      H.toast(sug.length ? sug.length + ' caminho(s) novo(s) encontrados — confira e adicione' : 'A IA não achou caminhos novos');
+    }).catch(function (e) { st.rotasBuscando = false; APP.render(); H.toast(e.message || 'Falha'); });
+  };
+  A.rotaSugAdd = function (d) { var l = st.rotasSugIA || [], x = l[Number(d.i)]; if (!x) return; adicionarRotas([x], 'Encontrado pela IA' + (x.observacao ? ' — ' + x.observacao : '')); l.splice(Number(d.i), 1); APP.render(); };
+  A.rotaSugTodas = function () { var n = adicionarRotas(st.rotasSugIA || [], 'Encontrado pela IA'); st.rotasSugIA = []; APP.render(); H.toast(n + ' caminho(s) adicionados'); };
+  var telaRotas2 = T.rotas;
+  T.rotas = function () {
+    var h = telaRotas2(), f = faltando(), b = '';
+    if (f.length) b += '<div class="aviso azul" style="padding:10px 12px;align-items:center"><span style="flex:1"><b>' + f.length + ' caminho(s) conhecidos</b> entre os seus programas ainda não estão aqui (ex.: ' + esc(f[0].origem.nome) + ' → ' + esc(f[0].destino.nome) + ' ' + E.fmtProporcao(f[0].proporcao) + ').</span><button class="btn peq" data-a="rotasCatalogo">Adicionar</button></div>';
+    b += '<button class="btn sec lin" data-a="rotasIA"' + (st.rotasBuscando ? ' disabled' : '') + '>' + ic('ia', 17) + (st.rotasBuscando ? ' Procurando…' : ' Buscar mais caminhos com IA') + '</button>';
+    var sug = st.rotasSugIA || [];
+    if (sug.length) b += '<section class="cartao" style="gap:6px"><div style="display:flex;justify-content:space-between;align-items:center"><span class="lbl">A IA encontrou</span><button class="btn peq" data-a="rotaSugTodas">Adicionar todos</button></div>' + sug.map(function (x, i) {
+      return '<div style="display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 0;border-top:1px solid #F1EFF5">' + H.tile(x.origem, 26, 8) + ic('seta', 12, '#ADB5BD') + H.tile(x.destino, 26, 8) + '<span style="flex:1"><b>' + esc(x.origem.nome) + ' → ' + esc(x.destino.nome) + '</b> ' + E.fmtProporcao(x.proporcao) + (x.observacao ? '<br><span style="color:var(--cinza);font-size:12px">' + esc(x.observacao) + '</span>' : '') + '</span>' +
+        (x.fonte ? '<a href="' + esc(x.fonte) + '" target="_blank" rel="noopener" style="color:var(--roxo)">' + ic('abrir', 14) + '</a>' : '') + '<button class="btn sec peq" data-a="rotaSugAdd" data-i="' + i + '">+</button></div>';
+    }).join('') + '</section>';
+    return h.replace('<div class="lista">', b + '<div class="lista">');
+  };
+
+
+  // ==================================================================== NOVIDADES DO MUNDO DAS MILHAS (IA)
+  var TIPOS_NOT = [['', 'Tudo'], ['promocao', 'Promoções'], ['status', 'Status match/challenge'], ['resgate', 'Resgates bons'], ['regra', 'Mudanças'], ['noticia', 'Notícias']];
+  function noticias() { return cfgJSON('noticias_ia') || { itens: [] }; }
+  function chaveNot(x) { return x.fonte || chaveTxt(x.titulo); }
+  function buscarNoticias(silencioso) {
+    st.notBuscando = true; if (!silencioso) APP.render();
+    return S.ia('ia_noticias', { programas: H.programas().map(function (p) { return p.nome; }) }).then(function (r) {
+      st.notBuscando = false;
+      var antes = noticias().itens || [], ja = {}; antes.forEach(function (x) { ja[chaveNot(x)] = 1; });
+      var novos = (r.itens || []).filter(function (x) { return !ja[chaveNot(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje() }, x); });
+      var lista = novos.concat(antes).filter(function (x) { return !x.data || E.diasEntre(x.data, hoje()) <= 60; }).slice(0, 60);
+      S.salvar('config', { id: 'noticias_ia', valor: JSON.stringify({ data: hoje(), itens: lista }) });
+      APP.render(); if (!silencioso) H.toast(novos.length ? novos.length + ' novidade(s)' : 'Nada novo desde a última busca');
+    }).catch(function (e) { st.notBuscando = false; APP.render(); if (!silencioso) H.toast(e.message || 'Falha'); });
+  }
+  H.buscarNoticias = buscarNoticias;
+  A.notBuscar = function () { buscarNoticias(false); };
+  A.notFiltro = function (d) { st.notFiltro = d.v; APP.render(); };
+  function meusProgramas(x) { return (x.programas || []).map(function (n) { return E.casarPrograma(n, H.programas()); }).filter(Boolean); }
+  T.novidades = function () {
+    var n = noticias(), f = st.notFiltro || '', custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
+    var h = '<main class="tela"><div class="topo"><h1>Novidades</h1><button class="btn peq" data-a="notBuscar"' + (st.notBuscando ? ' disabled' : '') + '>' + ic('ia', 16, '#fff') + (st.notBuscando ? ' Buscando…' : ' Atualizar') + '</button></div>';
+    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">A IA lê os sites de milhas e traz promoções, status match/challenge e resgates com ótimo custo-benefício — primeiro o que envolve os seus programas.' + (n.data ? ' Atualizado em ' + E.dataBR(n.data) + '.' : '') + '</p>';
+    h += '<div class="chips">' + TIPOS_NOT.map(function (t) { return '<button class="chip ' + (f === t[0] ? 'on' : '') + '" data-a="notFiltro" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    var l = (n.itens || []).filter(function (x) { return !f || x.tipo === f; }).map(function (x) { return { x: x, meus: meusProgramas(x) }; })
+      .sort(function (a, b) { return (b.meus.length ? 1 : 0) - (a.meus.length ? 1 : 0) || String(b.x.data || '').localeCompare(String(a.x.data || '')); });
+    if (!l.length) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>' + (n.data ? 'Nada nesta categoria.' : 'Toque em “Atualizar”. Depois o app busca sozinho uma vez por dia.') + '</span></div></main>';
+    var cores = { promocao: ['#F59F00', '#17151F', 'promoção'], status: ['#7048E8', '#fff', 'status'], resgate: ['#2B8A3E', '#fff', 'resgate'], regra: ['#C92A2A', '#fff', 'mudança'], noticia: ['#868E96', '#fff', 'notícia'] };
+    l.forEach(function (o) {
+      var x = o.x, c = cores[x.tipo] || cores.noticia, vencida = x.validade && x.validade < hoje();
+      var mil = x.valor_reais && x.pontos ? x.valor_reais / x.pontos * 1000 : null;
+      h += '<section class="cartao" style="gap:6px;' + (vencida ? 'opacity:.55' : '') + '"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="badge" style="background:' + c[0] + ';color:' + c[1] + '">' + c[2] + '</span>' +
+        o.meus.slice(0, 3).map(function (p) { return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700">' + H.tile(p, 20, 7) + esc(p.nome) + '</span>'; }).join('') +
+        '<span style="margin-left:auto;font-size:11.5px;color:var(--cinza)">' + (x.data ? E.dataBR(x.data) : '') + '</span></div>' +
+        '<b style="font-size:15px;line-height:1.3">' + esc(x.titulo) + '</b>' + (x.resumo ? '<div style="font-size:13px;line-height:1.5;color:var(--suave)">' + esc(x.resumo) + '</div>' : '');
+      if (mil) h += '<div class="aviso ' + (custo && mil > custo ? 'verde' : 'azul') + '" style="padding:8px 12px"><span>' + (x.classe ? esc({ economica: 'Econômica', executiva: 'Executiva', primeira: 'Primeira' }[x.classe]) + ': ' : '') + 'R$ ' + Number(x.valor_reais).toLocaleString('pt-BR') + ' em dinheiro ou ' + pts(x.pontos) + ' pts → <b>cada 1.000 pts vale R$ ' + mil.toFixed(2).replace('.', ',') + '</b>' + (custo ? (mil > custo ? ' (acima do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ' — ótimo uso)' : ' (abaixo do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ')') : '') + '</span></div>';
+      h += '<div style="display:flex;gap:10px;align-items:center;font-size:12px">' + (x.validade ? '<span style="color:' + (vencida ? '#C92A2A' : 'var(--cinza)') + '">' + (vencida ? 'encerrada em ' : 'vale até ') + E.dataBR(x.validade) + '</span>' : '') + (x.fonte ? '<a href="' + esc(x.fonte) + '" target="_blank" rel="noopener" style="margin-left:auto;color:var(--roxo)">' + ic('abrir', 13) + ' ler</a>' : '') + '</div></section>';
+    });
+    return h + '</main>';
+  };
+  APP.gancho('mais', function () {
+    var n = (noticias().itens || []).filter(function (x) { return x.visto_em === hoje(); }).length;
+    return '<button class="linha" data-a="ir" data-t="novidades"><div class="tile" style="width:40px;height:40px;background:var(--verde-claro);color:var(--verde)">' + ic('ia', 20) + '</div><span class="meio"><span class="n">Novidades das milhas</span><span class="s">' + (n ? n + ' nova(s) hoje · ' : '') + 'promoções, status match, resgates bons</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
+  });
+
   // ==================================================================== quando os dados chegarem
   var tentativas = 0;
   var esperar = setInterval(function () {
@@ -419,9 +675,12 @@
     if (!prontoParaMexer()) return;
     clearInterval(esperar);
     migrarResgates();
+    migrarPromos();
+    migrarRotas();
     atualizarCotacoes();
     // promoções: uma busca automática por dia (só com a nuvem ligada)
     var g = promoGuardadas();
     if (S.meta.modo !== 'local' && navigator.onLine && g.data !== hoje()) setTimeout(function () { buscarPromocoes(true); }, 4000);
+    if (S.meta.modo !== 'local' && navigator.onLine && noticias().data !== hoje()) setTimeout(function () { buscarNoticias(true); }, 9000);
   }, 500);
 })();

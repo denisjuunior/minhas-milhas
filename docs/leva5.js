@@ -310,6 +310,7 @@
       return '<div style="display:flex;justify-content:space-between;font-size:13px"><span>' + (i ? 'A partir de ' + mesBR(p.desde) : 'Desde ' + mesBR(p.desde)) + (p.nome ? ' · ' + esc(p.nome) : '') + '</span><b class="num">' + pts(p.pts_mes) + ' pts' + (E.num(p.valor_mes) ? ' · ' + brl(p.valor_mes) : '') + '</b></div>';
     }).join('') + '</section>';
     bloco += '<button class="btn sec lin" data-a="clubePlano">' + ic('transferir', 17) + ' Mudar de plano (upgrade / downgrade)</button>';
+    if (H.sanfona) bloco = H.sanfona('clubePlanos', 'Plano', (l.length > 1 ? l.length + ' planos · ' : '') + 'upgrade / downgrade', bloco, false);
     return antesDoSalvar(h, 'clubeSalvar', bloco);
   };
   A.clubePlano = function () {

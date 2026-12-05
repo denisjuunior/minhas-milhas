@@ -163,13 +163,14 @@
     h += '<div class="lado">' + campo('kv', 'Valor por mês (R$)', inp('kv', 'valor_mes', f.valor_mes, 'type="number" step="0.01" min="0" inputmode="decimal"')) + campo('ka', 'Assinado em', inp('ka', 'assinado_em', f.assinado_em, 'type="date" data-r="1"')) + '</div>';
     h += campo('ki', 'Começar a lançar no app a partir de', inp('ki', 'inicio', f.inicio, 'type="date"')) + '<span style="font-size:12px;color:var(--cinza);line-height:1.5;margin-top:-6px">Se você já informou o saldo atual do programa, use o próximo crédito (ex.: o dia do crédito do mês que vem) — assim os meses passados não entram em dobro.</span>';
     // bônus periódico
-    h += '<section style="background:var(--fundo2);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px"><span class="lbl">Bônus do clube (opcional)</span>' +
-      '<div class="lado">' + campo('kbp', 'Bônus (%)', inp('kbp', 'bonus_pct', f.bonus_pct, 'type="number" step="1" min="0" inputmode="numeric" data-live="1" placeholder="ex.: 100 = dobro"')) +
+    var hb = '<div class="lado">' + campo('kbp', 'Bônus (%)', inp('kbp', 'bonus_pct', f.bonus_pct, 'type="number" step="1" min="0" inputmode="numeric" data-live="1" placeholder="ex.: 100 = dobro"')) +
       campo('kbc', 'A cada', sel('kbc', 'bonus_cada', [['1', 'todo mês'], ['2', '2 meses'], ['3', '3 meses'], ['4', '4 meses'], ['6', '6 meses'], ['12', '12 meses']], f.bonus_cada || '1', 'data-r="1"')) + '</div>' +
       campo('kba', 'Promoção vale até (opcional)', inp('kba', 'bonus_ate', f.bonus_ate, 'type="date"'));
     var prev = E.creditosDeClube(Object.assign({}, f, { id: 'prev', ativo: true, inicio: E.valida(f.assinado_em) ? f.assinado_em : (E.valida(f.inicio) ? f.inicio : hoje()), pts_mes: H.soDigitos(f.pts_mes) }), E.addMeses(hoje(), 12)).filter(function (c) { return c.bonus > 0 && c.data >= hoje(); }).slice(0, 3);
-    if (E.num(f.bonus_pct) > 0) h += '<span style="font-size:12px;line-height:1.5;color:var(--suave)">' + (prev.length ? 'Próximos créditos com bônus: ' + prev.map(function (c) { return E.dataBR(c.data) + ' (' + pts(c.pontos) + ')'; }).join(', ') + '. Conta a partir do mês da assinatura.' : 'Informe pontos, dia e data da assinatura.') + '</span>';
-    h += '<span style="font-size:11px;color:var(--cinza);line-height:1.5">Ex.: Accor dá o dobro a cada quadrimestre → 100% a cada 4 meses. Azul dando 80% → 80% todo mês.</span></section>';
+    if (E.num(f.bonus_pct) > 0) hb += '<span style="font-size:12px;line-height:1.5;color:var(--suave)">' + (prev.length ? 'Próximos créditos com bônus: ' + prev.map(function (c) { return E.dataBR(c.data) + ' (' + pts(c.pontos) + ')'; }).join(', ') + '. Conta a partir do mês da assinatura.' : 'Informe pontos, dia e data da assinatura.') + '</span>';
+    hb += '<span style="font-size:11px;color:var(--cinza);line-height:1.5">Ex.: Accor dá o dobro a cada quadrimestre → 100% a cada 4 meses. Azul dando 80% → 80% todo mês.</span>';
+    var resB = E.num(f.bonus_pct) > 0 ? '+' + E.num(f.bonus_pct) + '% ' + (Number(f.bonus_cada) > 1 ? 'a cada ' + f.bonus_cada + ' meses' : 'todo mês') : 'sem bônus';
+    h += H.sanfona ? H.sanfona('clubeBonus', 'Bônus do clube', resB, hb, false) : hb;
     var outros = H.membros().filter(function (m) { return m.id !== f.membro_id; });
     if (outros.length) h += '<div class="lado">' + campo('kdv', 'Dividir pontos e custo com', sel('kdv', 'divide_com', [['', '— ninguém —']].concat(outros.map(function (m) { return [m.id, m.nome]; })), f.divide_com, 'data-r="1"')) +
       (f.divide_com ? campo('kdp', 'Parte dele(a) (%)', inp('kdp', 'divide_pct', f.divide_pct, 'inputmode="numeric" placeholder="50"')) : '<div></div>') + '</div>';
