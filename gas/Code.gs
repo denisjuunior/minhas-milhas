@@ -8,7 +8,8 @@
  *   PLANILHA_ID        preenchido sozinho pelo setup()
  */
 
-var VERSAO_API = '1.2.0';
+var VERSAO_API = '1.3.0';
+var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
   membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido'],
@@ -21,24 +22,26 @@ var TABELAS = {
   cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
-  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
-  rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido'],
+  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual'],
+  rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   cofre:      ['id', 'dados', 'atualizado_em', 'excluido'],
   // leva 3
-  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
-  vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido'],
+  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses'],
+  vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   vinculos:   ['id', 'membro_id', 'programa_id', 'parceiro_id', 'pts_por_10', 'moeda', 'ativo', 'desde', 'obs', 'atualizado_em', 'excluido'],
-  transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido']
+  transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido', 'anexo'],
+  // leva 4
+  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct']
 };
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
-  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos' };
+  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas' };
 var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1 };
-var CAMPOS_NUM = { ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+var CAMPOS_NUM = { bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
-  pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1 };
-var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1 };
+  pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
+var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -55,6 +58,7 @@ function doPost(e) {
     if (req.acao === 'ping') r = { email: email };
     else if (req.acao === 'pull') r = pull_(req.desde || '');
     else if (req.acao === 'push') r = push_(req.ops || []);
+    else if (req.acao === 'upload') r = upload_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
@@ -224,6 +228,36 @@ function push_(ops) {
   }
 }
 
+// ---------------------------------------------------------------- anexos no Drive
+
+var SUBPASTAS = { promocoes: 'Promoções e regulamentos', transferencias: 'Transferências', vouchers: 'Vouchers',
+  reservas: 'Reservas', compras: 'Compras bonificadas', extratos: 'Extratos', cartoes: 'Cartões', outros: 'Outros' };
+var TIPOS_ANEXO = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+
+function pastaPai_() {
+  var id = PropertiesService.getScriptProperties().getProperty('PASTA_DRIVE') || PASTA_PAI_PADRAO;
+  try { return DriveApp.getFolderById(id); } catch (e) { throw erro_('sem_pasta', 'Não achei a pasta do Drive. Confira a propriedade PASTA_DRIVE.'); }
+}
+function subpasta_(chave) {
+  var nome = SUBPASTAS[chave] || SUBPASTAS.outros, pai = pastaPai_();
+  var it = pai.getFoldersByName('Minhas Milhas');
+  var raiz = it.hasNext() ? it.next() : pai.createFolder('Minhas Milhas');
+  var it2 = raiz.getFoldersByName(nome);
+  return it2.hasNext() ? it2.next() : raiz.createFolder(nome);
+}
+/** req: { pasta, nome, mime, base64 } → { id, url, nome } (arquivo privado, só o dono abre) */
+function upload_(req) {
+  var ext = TIPOS_ANEXO[req.mime];
+  if (!ext) throw erro_('anexo_invalido', 'Envie imagem (JPG, PNG, WEBP) ou PDF.');
+  var b64 = String(req.base64 || '');
+  if (!b64 || b64.length > 14000000) throw erro_('anexo_invalido', 'Arquivo vazio ou maior que 10 MB.');
+  var nome = String(req.nome || 'anexo').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80);
+  if (!/\.[a-z0-9]{2,4}$/i.test(nome)) nome += '.' + ext;
+  var blob = Utilities.newBlob(Utilities.base64Decode(b64), req.mime, nome);
+  var arq = subpasta_(req.pasta).createFile(blob);
+  return { anexo: { id: arq.getId(), url: arq.getUrl(), nome: arq.getName() } };
+}
+
 // ---------------------------------------------------------------- instalação
 
 /** Rode uma vez no editor: cria a planilha, as abas e os dados iniciais. */
@@ -249,6 +283,7 @@ function setup() {
   if (padrao && ss.getSheets().length > 1) ss.deleteSheet(padrao);
 
   semear_();
+  try { subpasta_('outros'); Logger.log('Pasta de anexos ok: ' + pastaPai_().getName() + ' › Minhas Milhas'); } catch (e) { Logger.log('Atenção: ' + e.mensagem); }
   Logger.log('Planilha pronta: ' + ss.getUrl());
   if (!props.getProperty('CLIENT_ID')) Logger.log('Falta a propriedade CLIENT_ID (veja o LEIA-ME).');
   if (!permitidos_().length) Logger.log('Falta a propriedade EMAILS_PERMITIDOS (seu e-mail).');

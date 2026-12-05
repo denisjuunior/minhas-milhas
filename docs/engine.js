@@ -208,7 +208,8 @@
      cambio = quanto 1 unidade da moeda do programa vale na moeda da reserva (ex.: 1 EUR = 6,30 BRL). */
   function valorNaMoedaDoPrograma(reserva, prog) {
     var moedaProg = (prog && prog.ganho_moeda) || 'EUR';
-    var valor = num(reserva.valor);
+    // pontua só sobre o que foi pago em dinheiro (parte paga com pontos não pontua)
+    var valor = Math.max(0, num(reserva.valor) - num(reserva.valor_pontos));
     if (!valor) return 0;
     if ((reserva.moeda || moedaProg) === moedaProg) return valor;
     var c = num(reserva.cambio);
@@ -369,18 +370,44 @@
   }
 
   /* Clubes: lista os créditos mensais que já deveriam existir (id fixo por clube e mês, sem duplicar). */
+  /* Créditos mensais de um clube, de "inicio" até hoje (ou até o cancelamento).
+     Bônus periódico: bonus_pct a cada bonus_cada meses contados da assinatura (ex.: Accor dobra a cada 4 meses = 100% a cada 4;
+     Azul 80% todo mês = 80% a cada 1), opcionalmente só até bonus_ate. */
   function creditosDeClube(clube, hoje) {
-    if (!vivo(clube) || !bool(clube.ativo)) return [];
+    if (!vivo(clube)) return [];
+    var cancel = valida(clube.cancelado_em) ? clube.cancelado_em : '';
+    if (!bool(clube.ativo) && !cancel) return [];
+    var limite = cancel && cancel < hoje ? cancel : hoje;
     var dia = Math.min(28, Math.max(1, num(clube.dia) || 1));
     var ini = valida(clube.inicio) ? clube.inicio : hoje;
+    var ref = valida(clube.assinado_em) ? clube.assinado_em : ini;
+    var refMes = +ref.slice(0, 4) * 12 + (+ref.slice(5, 7) - 1);
+    var pct = num(clube.bonus_pct), cada = Math.max(1, Math.floor(num(clube.bonus_cada) || 1));
     var y = +ini.slice(0, 4), m = +ini.slice(5, 7), out = [], guard = 0;
-    while (guard++ < 120) {
+    while (guard++ < 240) {
       var data = y + '-' + pad(m) + '-' + pad(dia);
-      if (data > hoje) break;
-      if (data >= ini) out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: num(clube.pts_mes), valor: num(clube.valor_mes) });
+      if (data > limite) break;
+      if (data >= ini) {
+        var base = num(clube.pts_mes), k = y * 12 + (m - 1) - refMes + 1, bonus = 0;
+        if (pct > 0 && k >= 1 && k % cada === 0 && (!valida(clube.bonus_ate) || data <= clube.bonus_ate)) bonus = Math.floor(base * pct / 100);
+        out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: base + bonus, base: base, bonus: bonus, mes: k, valor: num(clube.valor_mes) });
+      }
       m++; if (m > 12) { m = 1; y++; }
     }
     return out;
+  }
+  /* Tempo de clube: desde a assinatura até hoje (ou o cancelamento) e quando pode voltar com promoção de retorno. */
+  function tempoClube(clube, hoje) {
+    hoje = hoje || hojeISO();
+    var ini = valida(clube.assinado_em) ? clube.assinado_em : (valida(clube.inicio) ? clube.inicio : '');
+    var cancel = valida(clube.cancelado_em) ? clube.cancelado_em : '';
+    var fim = cancel && cancel < hoje ? cancel : hoje;
+    var meses = 0;
+    if (ini && ini <= fim) { meses = (+fim.slice(0, 4) - +ini.slice(0, 4)) * 12 + (+fim.slice(5, 7) - +ini.slice(5, 7)); if (+fim.slice(8, 10) < +ini.slice(8, 10)) meses--; meses = Math.max(0, meses); }
+    var a = Math.floor(meses / 12), r = meses % 12;
+    var texto = !ini ? '' : (a ? a + (a === 1 ? ' ano' : ' anos') : '') + (a && r ? ' e ' : '') + (r || !a ? r + (r === 1 ? ' mês' : ' meses') : '');
+    var volta = cancel ? addMeses(cancel, num(clube.volta_meses) || 12) : '';
+    return { inicio: ini, fim: fim, cancelado: cancel, meses: meses, texto: texto, voltaEm: volta, podeVoltar: !!volta && volta <= hoje };
   }
 
   /* Custo do milheiro nos últimos 12 meses. Saldo inicial e transferências (parte sem bônus) não contam como pontos ganhos. */
@@ -415,6 +442,50 @@
     return { sai: q, base: base, bonus: bonus, total: base + bonus };
   }
 
+
+  // =====================================================================
+  // LEVA 4 — compras bonificadas, pagamento com pontos
+  // =====================================================================
+  /* Quanto valeu cada 1.000 pontos usados para pagar parte de uma reserva (na moeda da reserva). */
+  function valorDoMilheiroUsado(reserva) {
+    var p = num(reserva.pts_usados), v = num(reserva.valor_pontos);
+    return p > 0 && v > 0 ? v / p * 1000 : null;
+  }
+  function situacaoCompra(c, hoje) {
+    hoje = hoje || hojeISO();
+    if (c.situacao === 'creditada' || c.situacao === 'cancelada') return c.situacao;
+    if (valida(c.prazo) && c.prazo < hoje) return 'atrasada';
+    return 'pendente';
+  }
+  function ptsCompra(c) { return num(c.pts_previstos) || Math.floor(num(c.valor) * num(c.pts_por_real)); }
+
+  /* Extrato de pontos por conta num período: saldo anterior, lançamentos com saldo corrente, totais e o que vence em seguida. */
+  function extrato(db, filtro, hoje) {
+    hoje = hoje || hojeISO(); filtro = filtro || {};
+    var de = valida(filtro.de) ? filtro.de : '1900-01-01', ate = valida(filtro.ate) ? filtro.ate : hoje;
+    var progs = indexar(db.programas), membros = indexar(db.membros), cfg = configObj(db.config), porConta = {};
+    (db.movimentos || []).filter(vivo).forEach(function (m) { (porConta[m.conta_id] = porConta[m.conta_id] || []).push(m); });
+    var contas = (db.contas || []).filter(vivo).filter(function (c) {
+      return progs[c.programa_id] && membros[c.membro_id] && (!filtro.membro || c.membro_id === filtro.membro) && (!filtro.programa || c.programa_id === filtro.programa);
+    }).map(function (c) {
+      var movs = ordenarMovs(porConta[c.id] || []), anterior = 0, entradas = 0, saidas = 0, linhas = [];
+      movs.forEach(function (m) {
+        var v = Math.abs(num(m.pontos)) * sinal(m);
+        if (m.data < de) { anterior += v; return; }
+        if (m.data > ate) return;
+        if (v >= 0) entradas += v; else saidas -= v;
+        linhas.push({ data: m.data, tipo: m.tipo, origem: m.origem || '', descricao: m.descricao || '', pontos: Math.abs(num(m.pontos)), entrada: v >= 0 ? v : 0, saida: v < 0 ? -v : 0, saldo: 0, divide_com: m.divide_com || '', divide_pct: num(m.divide_pct), valor_pago: num(m.valor_pago) });
+      });
+      var corr = anterior; linhas.forEach(function (l) { corr += l.entrada - l.saida; l.saldo = corr; });
+      var calc = conta((porConta[c.id] || []).filter(function (m) { return m.data <= ate; }), c, progs[c.programa_id], cfg, ate);
+      var limite = addDias(ate, 90);
+      var aVencer = calc.lotes.filter(function (l) { return l.venc && !l.vencido && l.venc <= limite; }).map(function (l) { return { venc: l.venc, pontos: l.restante }; });
+      return { conta: c, programa: progs[c.programa_id], membro: membros[c.membro_id], anterior: anterior, entradas: entradas, saidas: saidas, final: corr, linhas: linhas, aVencer: aVencer, vencidos: calc.vencidos, protegido: calc.protegido };
+    }).filter(function (x) { return x.linhas.length || x.anterior || x.final; });
+    contas.sort(function (a, b) { return String(a.membro.nome).localeCompare(String(b.membro.nome)) || String(a.programa.nome).localeCompare(String(b.programa.nome)); });
+    return { de: de, ate: ate, contas: contas, total: contas.reduce(function (s, x) { return s + x.final; }, 0), entradas: contas.reduce(function (s, x) { return s + x.entradas; }, 0), saidas: contas.reduce(function (s, x) { return s + x.saidas; }, 0) };
+  }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -430,7 +501,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

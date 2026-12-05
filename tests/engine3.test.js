@@ -116,3 +116,49 @@ test('vínculo Accor → Qatar: previsão no parceiro e só enquanto ativo', () 
   assert.equal(E.vinculosAtivos(vs, 'eu', 'all', '2026-11-01').length, 0);
   assert.equal(E.previsaoParceiro({ valor: 1260, moeda: 'BRL', cambio: 6.3 }, { ganho_moeda: 'EUR' }, vs[0]), 100);
 });
+
+test('leva 4: reserva de R$ 500 com R$ 242 pagos com 2.000 pontos pontua só sobre R$ 258', () => {
+  const ACC = { ganho_moeda: 'EUR', ganho_pts: 25, niveis: JSON.stringify([{ nome: 'Classic', bonus: 0, min: 0 }]) };
+  const r = { valor: 500, valor_pontos: 242, pts_usados: 2000, moeda: 'BRL', cambio: 6 };
+  const p = E.previsaoReserva(r, ACC, {});
+  assert.equal(Math.round(p.valorConvertido * 100) / 100, 43);
+  assert.equal(p.total, 107);
+  assert.equal(E.valorDoMilheiroUsado(r), 121);
+  assert.equal(E.previsaoParceiro(r, ACC, { pts_por_10: 10, moeda: 'EUR' }), 43);
+});
+test('leva 4: compra bonificada pendente, atrasada e creditada', () => {
+  assert.equal(E.situacaoCompra({ prazo: '2027-01-27' }, '2026-12-05'), 'pendente');
+  assert.equal(E.situacaoCompra({ prazo: '2026-12-01' }, '2026-12-05'), 'atrasada');
+  assert.equal(E.situacaoCompra({ prazo: '2026-12-01', situacao: 'creditada' }, '2026-12-05'), 'creditada');
+  assert.equal(E.ptsCompra({ valor: 420, pts_por_real: 30 }), 12600);
+});
+
+test('clube: bônus a cada quadrimestre (Accor dobra) e 80% todo mês (Azul)', () => {
+  const accor = { id: 'a', ativo: true, pts_mes: 1000, dia: 15, inicio: '2026-01-01', assinado_em: '2025-10-10', bonus_pct: 100, bonus_cada: 4 };
+  const cr = E.creditosDeClube(accor, '2026-12-20');
+  assert.deepEqual(cr.filter(c => c.bonus).map(c => c.data), ['2026-01-15', '2026-05-15', '2026-09-15']);
+  assert.equal(cr.find(c => c.data === '2026-05-15').pontos, 2000);
+  const azul = { id: 'z', ativo: true, pts_mes: 10000, dia: 5, inicio: '2026-10-01', bonus_pct: 80, bonus_cada: 1, bonus_ate: '2026-11-30' };
+  assert.deepEqual(E.creditosDeClube(azul, '2026-12-20').map(c => c.pontos), [18000, 18000, 10000]);
+});
+test('clube cancelado: lança só até o cancelamento e calcula a volta em 12 meses', () => {
+  const c = { id: 'c', ativo: false, cancelado_em: '2026-08-20', pts_mes: 2000, dia: 10, inicio: '2026-06-01', assinado_em: '2025-03-10' };
+  assert.deepEqual(E.creditosDeClube(c, '2026-12-05').map(x => x.data), ['2026-06-10', '2026-07-10', '2026-08-10']);
+  const t = E.tempoClube(c, '2026-12-05');
+  assert.equal(t.texto, '1 ano e 5 meses');
+  assert.equal(t.voltaEm, '2027-08-20');
+  assert.equal(t.podeVoltar, false);
+  assert.equal(E.tempoClube({ ativo: true, assinado_em: '2026-11-01' }, '2026-12-05').texto, '1 mês');
+  assert.deepEqual(E.creditosDeClube({ id: 'p', ativo: false, pts_mes: 1, dia: 1, inicio: '2026-01-01' }, '2026-12-05'), []);
+});
+test('extrato: saldo anterior, saldo corrente e totais do período', () => {
+  const db = { programas: [{ id: 'p', nome: 'Livelo' }], membros: [{ id: 'm', nome: 'Eu' }, { id: 'n', nome: 'Mãe' }], config: [],
+    contas: [{ id: 'c', membro_id: 'm', programa_id: 'p' }, { id: 'd', membro_id: 'n', programa_id: 'p' }],
+    movimentos: [mov('1', 'c', 1000, { data: '2025-01-01', tipo: 'saldo_inicial' }), mov('2', 'c', 500, { data: '2026-03-01' }), mov('3', 'c', 200, { data: '2026-04-01', tipo: 'debito' }), mov('4', 'c', 9, { data: '2027-01-01' }), mov('5', 'd', 70, { data: '2026-05-01' })] };
+  const x = E.extrato(db, { de: '2026-01-01', ate: '2026-12-31' }, '2026-12-05');
+  assert.equal(x.contas.length, 2);
+  const eu = x.contas.find(c => c.membro.id === 'm');
+  assert.equal(eu.anterior, 1000); assert.deepEqual(eu.linhas.map(l => l.saldo), [1500, 1300]);
+  assert.equal(eu.entradas, 500); assert.equal(eu.saidas, 200); assert.equal(x.total, 1370);
+  assert.equal(E.extrato(db, { membro: 'n', de: '2026-01-01', ate: '2026-12-31' }, '2026-12-05').total, 70);
+});

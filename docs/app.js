@@ -36,6 +36,10 @@
     voucher: '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H5a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
     clube: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z"/>',
     custo: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5V8M12 16v1.5"/>',
+    anexo: '<path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9"/>',
+    aviao: '<path d="M10.5 13.5L3 11l1.5-1.5 7 1 4-4.5c1-1 2.5-1.5 3.5-.5s.5 2.5-.5 3.5l-4.5 4 1 7L13.5 21l-2.5-7.5-3.5 3.5V20l-1.5 1-1-3-3-1 1-1.5h3z"/>',
+    sacola: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 016 0v2"/>',
+    extrato: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 15.5h7M9 19h4"/>',
     conferir: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9"/>'
   };
   function ic(n, t, cor, sw) {
@@ -53,11 +57,21 @@
   function textoSobre(h) { var c = hexRgb(h); return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 160 ? '#17151F' : '#FFFFFF'; }
   function siteLimpo(x) { return String(x || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/[^a-z0-9.-]/g, ''); }
   function nomeProg(p) { return esc(p.nome) + (p.empresa ? ' <span style="font-weight:500;color:var(--cinza);font-size:.86em">· ' + esc(p.empresa) + '</span>' : ''); }
+  /* Logo: tenta Google (site e www.site) e depois DuckDuckGo. O Google devolve um globo de 16 px quando
+     não acha o ícone (caso do voeazul.com.br) — isso também conta como "não achou". */
+  window.MMLogo = function (img, erro) {
+    var t = Number(img.getAttribute('data-t') || 0);
+    if (!erro && (img.naturalWidth > 16 || t >= 3)) return;
+    var site = img.getAttribute('data-site') || '', n = t + 1;
+    var fontes = ['https://www.google.com/s2/favicons?domain=www.' + site.replace(/^www\./, '') + '&sz=128', 'https://icons.duckduckgo.com/ip3/' + site.replace(/^www\./, '') + '.ico', 'https://icon.horse/icon/' + site.replace(/^www\./, '')];
+    if (n > fontes.length) { img.remove(); return; }
+    img.setAttribute('data-t', n); img.src = fontes[n - 1];
+  };
   function tile(p, t, fs) {
     t = t || 40;
     var site = siteLimpo(p.site);
     if (site) return '<div class="tile" style="position:relative;overflow:hidden;width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) +
-      '<img src="https://www.google.com/s2/favicons?domain=' + site + '&amp;sz=128" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:18%;box-sizing:border-box;background:#fff;border:1px solid #EEECF3;border-radius:inherit"></div>';
+      '<img src="https://www.google.com/s2/favicons?domain=' + site + '&amp;sz=128" data-site="' + site + '" alt="" loading="lazy" referrerpolicy="no-referrer" onload="MMLogo(this)" onerror="MMLogo(this,1)" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:18%;box-sizing:border-box;background:#fff;border:1px solid #EEECF3;border-radius:inherit"></div>';
     return '<div class="tile" style="width:' + t + 'px;height:' + t + 'px;background:' + claro(p.cor) + ';color:' + escuro(p.cor) + ';font-size:' + (fs || 12) + 'px">' + esc(p.codigo || (p.nome || '?').slice(0, 2).toUpperCase()) + '</div>';
   }
 
@@ -136,7 +150,7 @@
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
       b('potencial', 'potencial', 'Potencial') +
       b('vencimentos', 'relogio', 'Vencimentos', 1) + b('reservas', 'hotel', 'Reservas de hotel', 1) + b('cartoes', 'cartao', 'Cartões', 1) +
-      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('programas', 'programas', 'Programas', 1) +
+      b('cofre', 'cofre', 'Cofre de senhas', 1) + b('vouchers', 'voucher', 'Vouchers', 1) + b('compras', 'sacola', 'Compras bonificadas', 1) + b('voos', 'aviao', 'Voos', 1) + b('rotas', 'transferir', 'Transferências', 1) + b('clubes', 'clube', 'Clubes', 1) + b('custo', 'custo', 'Custo do milheiro', 1) + b('extrato', 'extrato', 'Extrato em PDF', 1) + b('programas', 'programas', 'Programas', 1) +
       b('mais', 'config', 'Mais') + '</nav>';
   }
 
@@ -352,7 +366,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 3</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 4</p>';
     return h + '</main>';
   }
 
@@ -381,11 +395,32 @@
   function gradeProgramas(sel, acao) {
     var uso = {};
     S.db.movimentos.forEach(function (m) { var c = S.db.contas.find(function (x) { return x.id === m.conta_id; }); if (c && (!uso[c.programa_id] || m.criado_em > uso[c.programa_id])) uso[c.programa_id] = m.criado_em || ''; });
-    var ps = programas().slice().sort(function (a, b) { var ua = uso[a.id] || '', ub = uso[b.id] || ''; return ua === ub ? porOrdem(a, b) : (ua < ub ? 1 : -1); });
-    return '<div class="grade">' + ps.map(function (p) {
+    var todos = programas().slice().sort(function (a, b) { var ua = uso[a.id] || '', ub = uso[b.id] || ''; return ua === ub ? porOrdem(a, b) : (ua < ub ? 1 : -1); });
+    // favoritos primeiro (na ordem escolhida); os outros atrás de "+ outros"
+    var fav = favoritos(), ps = todos;
+    if (fav.length) {
+      var favProgs = fav.map(programa).filter(function (p) { return p && E.vivo(p); });
+      var resto = todos.filter(function (p) { return fav.indexOf(p.id) < 0; });
+      ps = favProgs.concat(st.verTodosProgs ? resto : resto.filter(function (p) { return p.id === sel; }));
+      var mais = resto.filter(function (p) { return p.id !== sel; }).length;
+      return '<div class="grade">' + ps.map(botaoProg).join('') + '</div>' + (mais && !st.verTodosProgs ? '<button class="btn sec peq" style="align-self:flex-start" data-a="verTodosProgs">+ outros (' + mais + ')</button>' : '');
+    }
+    return '<div class="grade">' + ps.map(botaoProg).join('') + '</div>';
+    function botaoProg(p) {
       var on = sel === p.id;
       return '<button class="prog" data-a="' + acao + '" data-id="' + esc(p.id) + '" style="background:' + (on ? p.cor : claro(p.cor)) + ';color:' + (on ? textoSobre(p.cor) : escuro(p.cor)) + '" aria-pressed="' + on + '"><b>' + esc(p.codigo || p.nome.slice(0, 2)) + '</b><span>' + esc(p.nome) + '</span></button>';
-    }).join('') + '</div>';
+    }
+  }
+
+  /* Programas que aparecem primeiro no Lançar. Guardados em Config ("favoritos"); se nunca foi definido,
+     usa a lista do Denilson: Livelo, Uau (Caixa), Accor, Azul, Esfera, LATAM e Smiles. */
+  var FAV_PADRAO = [/^livelo$/, /^uau/, /^accor|^all /, /^tudoazul$|^azul/, /^esfera$/, /^latam/, /^smiles$/];
+  function favoritos() {
+    var c = cfg().favoritos;
+    if (c !== undefined && c !== null && c !== '') return String(c).split(',').filter(function (id) { var p = programa(id); return p && E.vivo(p); });
+    var ps = programas(), out = [];
+    FAV_PADRAO.forEach(function (re) { var p = ps.find(function (x) { return re.test(String(x.nome).toLowerCase()) && out.indexOf(x.id) < 0; }); if (p) out.push(p.id); });
+    return out;
   }
 
   // lançar
@@ -394,7 +429,7 @@
     var ms = membros(), ps = programas();
     return {
       sentido: 'entrada', membro: d.m || (membro(ultimo.m) ? ultimo.m : (ms[0] && ms[0].id)), programa: d.p || (programa(ultimo.p) ? ultimo.p : (ps[0] && ps[0].id)),
-      qtd: '', origem: 'cartao', data: hoje(), validade: '', alterarValidade: false, descricao: ''
+      qtd: '', origem: 'cartao', data: hoje(), validade: '', alterarValidade: false, descricao: '', divide_com: '', divide_pct: 50
     };
   }
   function folhaLancar() {
@@ -411,6 +446,12 @@
     h += '<div class="campo"><label class="lbl" for="qtd">Quantos pontos</label><div class="valor"><input id="qtd" inputmode="numeric" autocomplete="off" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '" placeholder="0"><span style="font-size:13px;color:var(--cinza)">pts</span></div></div>';
     var origens = ent ? ORIGENS_ENT : ORIGENS_SAI;
     h += '<div class="chips">' + origens.map(function (o) { return '<button class="chip peq ' + (f.origem === o[0] ? 'on' : '') + '" data-a="fOrigem" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    var outrasPessoas = ms.filter(function (m) { return m.id !== f.membro; });
+    if (ent && outrasPessoas.length) {
+      h += '<div class="lado"><div class="campo"><label class="lbl" for="ldv">Dividir com</label><select id="ldv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outrasPessoas.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
+        (f.divide_com ? '<div class="campo"><label class="lbl" for="ldp">Parte dele(a) (%)</label><input id="ldp" inputmode="numeric" data-f="divide_pct" data-live="1" value="' + esc(f.divide_pct) + '"></div>' : '<div></div>') + '</div>';
+      if (f.divide_com && qtd > 0) { var parte = Math.floor(qtd * Math.max(0, Math.min(100, E.num(f.divide_pct))) / 100); h += '<p style="margin:0;font-size:12px;color:var(--suave)">Os pontos entram na conta de ' + esc((membro(f.membro) || {}).nome || '') + '; ' + pts(parte) + ' ficam marcados como de ' + esc((membro(f.divide_com) || {}).nome || '') + '.</p>'; }
+    }
     if (ent && exp) {
       h += '<div class="regra" style="background:' + (exp.venc ? 'var(--fundo2)' : claro(p.cor)) + '">' + ic('relogio', 16) + '<span>' + esc(f.alterarValidade && E.valida(f.validade) ? 'Vence em ' + E.dataBR(f.validade) + ' (data informada).' : exp.texto) + ' <button data-a="alterarValidade" style="border:none;background:none;color:var(--roxo);font-weight:700;padding:0;font-size:12px">' + (f.alterarValidade ? 'usar a regra' : 'alterar') + '</button></span></div>';
       if (f.alterarValidade) h += '<div class="campo"><label class="lbl" for="validade">Vence em</label><input type="date" id="validade" data-f="validade" data-r="1" value="' + esc(f.validade) + '"></div>';
@@ -457,7 +498,7 @@
   function folhaPrograma() {
     var f = st.f, novo = !f.id;
     var h = cab(novo ? 'Novo programa' : 'Editar programa');
-    h += '<div class="lado"><div class="campo"><label class="lbl" for="pn">Nome</label><input type="text" id="pn" data-f="nome" value="' + esc(f.nome) + '" maxlength="40" placeholder="ex.: Smiles"></div><div class="campo"><label class="lbl" for="pc">Sigla</label><input type="text" id="pc" data-f="codigo" data-up="1" value="' + esc(f.codigo) + '" maxlength="3" placeholder="SM"></div></div>';
+    h += '<div class="lado"><div class="campo"><label class="lbl" for="pn">Nome</label><input type="text" id="pn" data-f="nome" data-r="1" value="' + esc(f.nome) + '" maxlength="40" placeholder="ex.: Smiles"></div><div class="campo"><label class="lbl" for="pc">Sigla</label><input type="text" id="pc" data-f="codigo" data-up="1" value="' + esc(f.codigo) + '" maxlength="3" placeholder="SM"></div></div>';
     h += '<div class="campo"><label class="lbl" for="pt">Tipo</label><select id="pt" data-f="tipo"><option value="banco"' + (f.tipo === 'banco' ? ' selected' : '') + '>Banco / cartão (Livelo, Esfera…)</option><option value="aereo"' + (f.tipo === 'aereo' ? ' selected' : '') + '>Companhia aérea</option><option value="hotel"' + (f.tipo === 'hotel' ? ' selected' : '') + '>Hotel</option><option value="outro"' + (f.tipo === 'outro' ? ' selected' : '') + '>Outro</option></select></div>';
     h += '<div class="campo"><span class="lbl">Cor</span><div class="cores">' + PALETA.map(function (c) { return '<button class="cor ' + (f.cor === c ? 'on' : '') + '" style="background:' + c + '" data-a="fCor" data-c="' + c + '" aria-label="Cor ' + c + '"></button>'; }).join('') + '</div></div>';
     var padrao = E.num(cfg().meses_padrao) || 24;
@@ -490,7 +531,8 @@
     paraNuvem: function () { if (!S.auth.token()) { S.auth.pedir(); toast('Entre com o Google para enviar'); return; } S.sairDoLocal(); toast('Enviando seus dados para a nuvem…'); },
     fechar: function () { fecharFolha(); },
 
-    lancar: function (d) { abrirFolha('lancar', novoLancar(d || {})); },
+    lancar: function (d) { st.verTodosProgs = false; abrirFolha('lancar', novoLancar(d || {})); },
+    verTodosProgs: function () { st.verTodosProgs = true; render(); },
     sentido: function (d) { st.f.sentido = d.v; st.f.origem = d.v === 'entrada' ? 'cartao' : 'resgate'; render(); },
     fMembro: function (d) { st.f.membro = d.id; render(); },
     fPrograma: function (d) { st.f.programa = d.id; render(); },
@@ -509,7 +551,8 @@
       S.salvar('movimentos', {
         id: S.novoId('mv'), conta_id: c.id, data: f.data, tipo: tipo, pontos: q, origem: f.origem,
         descricao: String(f.descricao || '').trim(), validade: ent && f.alterarValidade && E.valida(f.validade) ? f.validade : '',
-        atividade: ent ? true : f.origem === 'resgate', valor_pago: ent && E.num(f.valor_pago) > 0 ? E.num(f.valor_pago) : ''
+        atividade: ent ? true : (f.origem === 'resgate' || f.origem === 'transferencia'), valor_pago: ent && E.num(f.valor_pago) > 0 ? E.num(f.valor_pago) : '',
+        divide_com: ent && f.divide_com && f.divide_com !== f.membro ? f.divide_com : '', divide_pct: ent && f.divide_com && f.divide_com !== f.membro ? (Math.max(1, Math.min(100, E.num(f.divide_pct))) || 50) : ''
       });
       try { localStorage.setItem('mm_ultimo', JSON.stringify({ m: f.membro, p: f.programa })); } catch (e) {}
       var p = programa(f.programa);
@@ -675,7 +718,7 @@
     gancho: function (nome, f) { (GANCHOS[nome] = GANCHOS[nome] || []).push(f); },
     H: { ic: ic, I: I, esc: esc, tile: tile, claro: claro, escuro: escuro, textoSobre: textoSobre, misturar: misturar, PALETA: PALETA, cfg: cfg, porOrdem: porOrdem,
       membros: membros, programas: programas, membro: membro, programa: programa, contaDe: contaDe, garantirConta: garantirConta, hoje: hoje, pts: pts, quando: quando,
-      ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos, nomeProg: nomeProg, siteLimpo: siteLimpo, descricaoRegra: descricaoRegra }
+      ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos, favoritos: favoritos, nomeProg: nomeProg, siteLimpo: siteLimpo, descricaoRegra: descricaoRegra }
   };
 
   // ------------------------------------------------------------ início

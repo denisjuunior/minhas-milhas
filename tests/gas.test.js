@@ -23,6 +23,13 @@ function criarAmbiente(opts = {}) {
     setFrozenRows() {}
   }
   const sheets = {};
+  const ctxDrive = { arquivos: [], pastas: {} };
+  function pastaFake(nome) {
+    return { getName: () => nome,
+      getFoldersByName: (n) => { const k = nome + '/' + n; const ex = ctxDrive.pastas[k]; return { hasNext: () => !!ex, next: () => ex }; },
+      createFolder: (n) => { const f = pastaFake(nome + '/' + n); ctxDrive.pastas[nome + '/' + n] = f; return f; },
+      createFile: (blob) => { const a = { id: 'f' + ctxDrive.arquivos.length, pasta: nome, nome: blob.nome, mime: blob.mime, bytes: blob.bytes }; ctxDrive.arquivos.push(a); return { getId: () => a.id, getUrl: () => 'https://drive.google.com/file/d/' + a.id + '/view', getName: () => a.nome }; } };
+  }
   const ss = {
     getId: () => 'ss1', getUrl: () => 'https://docs.google.com/ss1',
     getSheetByName: n => sheets[n] || null,
@@ -37,10 +44,13 @@ function criarAmbiente(opts = {}) {
       base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
       computeDigest: (_, s) => require('crypto').createHash('sha256').update(s).digest(),
       DigestAlgorithm: { SHA_256: 'sha256' },
-      formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10)
+      formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10),
+      base64Decode: (b) => Buffer.from(b, 'base64'),
+      newBlob: (bytes, mime, nome) => ({ bytes, mime, nome })
     },
     UrlFetchApp: { fetch: (url) => { fetches.push(url); const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
     SpreadsheetApp: { create: () => ss, openById: () => ss },
+    DriveApp: { getFolderById: (id) => { ctxDrive.pai = id; return pastaFake('PAI'); } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     Logger: { log() {} }
@@ -48,7 +58,7 @@ function criarAmbiente(opts = {}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
   const futuro = Math.floor(Date.now() / 1000) + 3600;
-  ctx.__props = props; ctx.__sheets = sheets; ctx.__fetches = fetches; ctx.__futuro = futuro;
+  ctx.__props = props; ctx.__sheets = sheets; ctx.__drive = ctxDrive; ctx.__fetches = fetches; ctx.__futuro = futuro;
   ctx.post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).s);
   return ctx;
 }
@@ -61,7 +71,7 @@ function amb() { const fut = Math.floor(Date.now() / 1000) + 3600; return criarA
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -252,4 +262,36 @@ test('leva 3: vínculo Accor → Qatar', () => {
   assert.equal(r.ok, true, r.mensagem);
   const v = g.post({ token: 'T-OK', acao: 'pull' }).dados.vinculos[0];
   assert.equal(v.pts_por_10, 5); assert.equal(v.ativo, true);
+});
+
+// ---------------------------------------------------------------- leva 4
+test('leva 4: upload de print vai para Minhas Milhas › subpasta na pasta PAI', () => {
+  const g = amb(); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'upload', pasta: 'promocoes', nome: 'Promo Livelo Azul 100%', mime: 'image/png', base64: Buffer.from('PNGDATA').toString('base64') });
+  assert.equal(r.ok, true, r.mensagem);
+  assert.match(r.anexo.url, /drive.google.com/);
+  assert.equal(g.__drive.pai, '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y');
+  const a = g.__drive.arquivos[0];
+  assert.equal(a.pasta, 'PAI/Minhas Milhas/Promoções e regulamentos');
+  assert.equal(a.nome, 'Promo Livelo Azul 100%.png');
+  g.post({ token: 'T-OK', acao: 'upload', pasta: 'promocoes', nome: 'x', mime: 'application/pdf', base64: 'QQ==' });
+  assert.equal(Object.keys(g.__drive.pastas).filter(k => k.endsWith('Promoções e regulamentos')).length, 1); // não duplica pasta
+});
+test('leva 4: upload recusa tipo estranho e exige login', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.post({ token: 'T-OK', acao: 'upload', pasta: 'x', nome: 'a.exe', mime: 'application/x-msdownload', base64: 'QQ==' }).erro, 'anexo_invalido');
+  assert.equal(g.post({ acao: 'upload', pasta: 'x', nome: 'a.png', mime: 'image/png', base64: 'QQ==' }).erro, 'sem_login');
+});
+test('leva 4: compra bonificada e reserva paga com pontos', () => {
+  const g = amb(); g.setup();
+  const t = new Date(Date.now() + 1000).toISOString();
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'compras', registro: { id: 'b1', membro_id: 'm_eu', programa_id: 'p_livelo', loja: 'Netshoes', data: '2026-11-28', valor: 420, pts_por_real: 30, pts_previstos: 12600, prazo: '2027-01-27', situacao: 'pendente', anexo: '{"url":"x"}', atualizado_em: t } },
+    { tabela: 'reservas', registro: { id: 'h9', tipo: 'hotel', membro_id: 'm_eu', programa_id: 'p_accor', checkin: '2027-01-10', checkout: '2027-01-11', valor: 500, moeda: 'BRL', cambio: 6.3, pts_usados: 2000, valor_pontos: 242, atualizado_em: t } }
+  ] });
+  assert.equal(r.ok, true, r.mensagem);
+  const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.equal(d.compras[0].pts_por_real, 30);
+  assert.equal(d.compras[0].prazo, '2027-01-27');
+  assert.equal(d.reservas[0].valor_pontos, 242);
 });

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CFG = window.MM_CONFIG || {};
-  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos'];
+  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos', 'compras'];
   var MARGEM_PULL_MS = 10 * 60 * 1000; // tolera relógios diferentes entre aparelhos
 
   function configurado() { return /^https:\/\//.test(CFG.API_URL || '') && /\.apps\.googleusercontent\.com$/.test(CFG.CLIENT_ID || ''); }
@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------- estado
   var Store = {
-    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [] },
+    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [], compras: [] },
     fila: [],
     meta: { ultimoPull: '', modo: '', email: '', ultimaSync: '' },
     status: 'ok',          // ok | sincronizando | offline | erro | login | local
@@ -54,7 +54,7 @@
   Store.iniciar = function () {
     return abrirIDB().then(function () { return Promise.all([ler('db'), ler('fila'), ler('meta')]); }).then(function (r) {
       if (r[0]) TABELAS.forEach(function (t) { Store.db[t] = r[0][t] || []; });
-      if (r[2] && !r[2].leva3) { r[2].ultimoPull = ''; r[2].leva2 = true; r[2].leva3 = true; } // puxa tudo de novo para trazer as abas novas
+      if (r[2] && !r[2].leva4) { r[2].ultimoPull = ''; r[2].leva2 = true; r[2].leva3 = true; r[2].leva4 = true; } // puxa tudo de novo para trazer as abas novas
       Store.fila = r[1] || [];
       if (r[2]) Store.meta = Object.assign(Store.meta, r[2]);
       if (Store.meta.modo === 'local') Store.status = 'local';
@@ -228,6 +228,14 @@
       });
     });
   }
+
+  /** Envia um arquivo (base64) para a pasta do Drive. Devolve { id, url, nome }. */
+  Store.upload = function (pasta, nome, mime, base64) {
+    if (Store.meta.modo === 'local' || !configurado()) return Promise.reject(new Error('Anexos precisam da nuvem ligada (Drive).'));
+    if (!navigator.onLine) return Promise.reject(new Error('Sem internet agora — tente anexar de novo depois.'));
+    if (!Auth.token()) { Auth.pedir(); return Promise.reject(new Error('Entre com o Google para anexar.')); }
+    return api('upload', { pasta: pasta, nome: nome, mime: mime, base64: base64 }).then(function (j) { return j.anexo; });
+  };
 
   window.addEventListener('online', function () { Store.sync(); });
   window.addEventListener('offline', function () { if (Store.meta.modo !== 'local') { Store.status = 'offline'; avisar(); } });

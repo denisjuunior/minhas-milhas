@@ -295,12 +295,12 @@
     return p ? E.previsaoReserva(r, p, c) : { total: 0, base: 0, bonus: 0, statusPts: 0, bonusPct: 0, nivel: '' };
   }
   function aReceberReservas(mid) {
-    return vivos('reservas').filter(function (r) { return (r.situacao === 'prevista' || r.situacao === 'hospedado' || !r.situacao) && (!mid || r.membro_id === mid); })
+    return vivos('reservas').filter(function (r) { return r.tipo !== 'voo' && (r.situacao === 'prevista' || r.situacao === 'hospedado' || !r.situacao) && (!mid || r.membro_id === mid); })
       .reduce(function (s, r) { return s + (E.num(r.pts_previstos) || previsao(r).total); }, 0);
   }
   T.reservas = function () {
     var f = filtroAtual(), hj = hoje();
-    var lista = vivos('reservas').filter(function (r) { return !f || r.membro_id === f; }).sort(function (a, b) { return a.checkin < b.checkin ? 1 : -1; });
+    var lista = vivos('reservas').filter(function (r) { return r.tipo !== 'voo' && (!f || r.membro_id === f); }).sort(function (a, b) { return a.checkin < b.checkin ? 1 : -1; });
     var futuras = lista.filter(function (r) { return r.situacao !== 'creditada' && r.situacao !== 'cancelada'; });
     var antigas = lista.filter(function (r) { return r.situacao === 'creditada' || r.situacao === 'cancelada'; });
     var h = '<main class="tela">' + topo('Reservas de hotel', '<button class="btn peq" data-a="reservaEditar" data-id="">+ Nova</button>') + chipsMembroFiltro();

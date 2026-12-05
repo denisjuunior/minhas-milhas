@@ -37,7 +37,7 @@
     'krisflyer': ['Singapore Airlines', 'singaporeair.com'], 'emirates skywards': ['Emirates', 'emirates.com'], 'skywards': ['Emirates', 'emirates.com'], 'etihad guest': ['Etihad', 'etihad.com'],
     'marriott bonvoy': ['Marriott', 'marriott.com'], 'hilton honors': ['Hilton', 'hilton.com'], 'world of hyatt': ['Hyatt', 'hyatt.com'], 'ihg one rewards': ['IHG', 'ihg.com'],
     'wyndham rewards': ['Wyndham', 'wyndhamhotels.com'], 'meliá rewards': ['Meliá', 'melia.com'], 'melia rewards': ['Meliá', 'melia.com'], 'atmos': ['Alaska e Hawaiian', 'alaskaair.com'],
-    'pontos multiplus': ['LATAM', 'latamairlines.com'], 'átomos': ['C6 Bank', 'c6bank.com.br'], 'atomos': ['C6 Bank', 'c6bank.com.br'], 'inter loop': ['Banco Inter', 'bancointer.com.br']
+    'pontos multiplus': ['LATAM', 'latamairlines.com'], 'uau': ['Caixa', 'caixa.gov.br'], 'uau caixa': ['Caixa', 'caixa.gov.br'], 'átomos': ['C6 Bank', 'c6bank.com.br'], 'atomos': ['C6 Bank', 'c6bank.com.br'], 'inter loop': ['Banco Inter', 'bancointer.com.br']
   };
   function chaveNome(n) { return String(n || '').toLowerCase().trim().replace(/\s+/g, ' '); }
   function sugestao(nome) { return CONHECIDOS[chaveNome(nome)] || null; }
@@ -48,12 +48,16 @@
     var extra = '<div class="lado">' + campo('pe', 'Companhia / empresa', inp('pe', 'empresa', f.empresa, 'type="text" maxlength="50" placeholder="' + esc(sug ? sug[0] : 'ex.: Air Canada') + '"')) +
       campo('ps', 'Site (para a logo)', inp('ps', 'site', f.site, 'type="text" maxlength="60" placeholder="' + esc(sug ? sug[1] : 'ex.: aircanada.com') + '" autocapitalize="off"')) + '</div>' +
       (sug && (!f.empresa || !f.site) ? '<button class="btn sec peq" style="align-self:flex-start" data-a="progSugestao">Usar ' + esc(sug[0]) + ' · ' + esc(sug[1]) + '</button>' : '');
+    var favs = H.favoritos(), ehFav = f.id ? favs.indexOf(f.id) >= 0 : !!f.favorito;
+    if (f.favorito === undefined) f.favorito = ehFav;
+    extra += '<div class="trava"><span>Mostrar primeiro no Lançar<small>Seus programas do dia a dia ficam na frente; os outros atrás de “+ outros”</small></span>' + sw('progFavorito', !!f.favorito, 'Mostrar primeiro') + '</div>';
     var nunca = '<div class="trava"><span>Pontos nunca vencem<small>Ex.: MileagePlus (United) — ignora prazos, clube e status</small></span>' + sw('progNunca', E.bool(f.regra_nunca), 'Pontos nunca vencem') + '</div>';
     html = html.replace('<div class="campo"><label class="lbl" for="pt">Tipo</label>', extra + '<div class="campo"><label class="lbl" for="pt">Tipo</label>');
     html = html.replace('<span class="lbl">Regra de vencimento</span>', '<span class="lbl">Regra de vencimento</span>' + nunca);
     return html;
   };
   A.progSugestao = function () { var s = sugestao(st.f.nome); if (s) { if (!st.f.empresa) st.f.empresa = s[0]; if (!st.f.site) st.f.site = s[1]; } APP.render(); };
+  A.progFavorito = function () { st.f.favorito = !st.f.favorito; APP.render(); };
   A.progNunca = function () { st.f.regra_nunca = !E.bool(st.f.regra_nunca); APP.render(); };
   var salvarProgAnterior = A.salvarPrograma;
   A.salvarPrograma = function () {
@@ -63,9 +67,15 @@
     var sug = sugestao(f.nome);
     if (sug && !extra.empresa) extra.empresa = sug[0];
     if (sug && !extra.site) extra.site = sug[1];
+    var querFav = f.favorito;
     salvarProgAnterior();
     var alvo = id ? H.programa(id) : S.db.programas[S.db.programas.length - 1];
     if (alvo) S.salvar('programas', Object.assign({}, alvo, extra));
+    if (alvo && querFav !== undefined) {
+      var favs = H.favoritos().filter(function (x) { return x !== alvo.id; });
+      if (querFav) favs.push(alvo.id);
+      S.salvar('config', { id: 'favoritos', valor: favs.join(',') });
+    }
   };
   var telaProgsAnterior = T.programas;
   T.programas = function () {
@@ -137,8 +147,8 @@
       if (at) mensal += E.num(c.valor_mes);
       var ultimo = S.db.movimentos.filter(function (x) { return E.vivo(x) && String(x.id).indexOf('clb_' + c.id + '_') === 0; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; })[0];
       h += '<button class="linha" data-a="clubeEditar" data-id="' + esc(c.id) + '">' + (p ? H.tile(p, 40) : '') + '<span class="meio"><span class="n">' + esc(c.nome || (p ? 'Clube ' + p.nome : 'Clube')) + ' · ' + esc(m ? m.nome : '') + '</span>' +
-        '<span class="s">+' + pts(c.pts_mes) + ' pts todo dia ' + E.num(c.dia) + (ultimo ? ' · último ' + E.dataBR(ultimo.data) : '') + (c.divide_com && H.membro(c.divide_com) ? ' · ' + E.num(c.divide_pct) + '% de ' + esc(H.membro(c.divide_com).nome) : '') + '</span>' +
-        '<span class="badge" style="align-self:flex-start;margin-top:3px;background:' + (at ? 'var(--verde-claro);color:var(--verde)' : '#F1F3F5;color:#868E96') + '">' + (at ? 'CRÉDITO AUTOMÁTICO' : 'PAUSADO') + '</span></span>' +
+        '<span class="s">+' + pts(c.pts_mes) + ' pts todo dia ' + E.num(c.dia) + (E.num(c.bonus_pct) ? ' · +' + E.num(c.bonus_pct) + '% ' + (E.num(c.bonus_cada) > 1 ? 'a cada ' + E.num(c.bonus_cada) + ' meses' : 'todo mês') : '') + (ultimo ? ' · último ' + E.dataBR(ultimo.data) : '') + (function () { var tc = E.tempoClube(c, hoje()); return tc.texto ? (tc.cancelado ? ' · cancelado ' + E.dataBR(tc.cancelado) + ' (ficou ' + tc.texto + ') · retorno ' + (tc.podeVoltar ? 'liberado' : 'a partir de ' + E.dataBR(tc.voltaEm)) : ' · há ' + tc.texto) : ''; })() + (c.divide_com && H.membro(c.divide_com) ? ' · ' + E.num(c.divide_pct) + '% de ' + esc(H.membro(c.divide_com).nome) : '') + '</span>' +
+        '<span class="badge" style="align-self:flex-start;margin-top:3px;background:' + (at ? 'var(--verde-claro);color:var(--verde)' : '#F1F3F5;color:#868E96') + '">' + (at ? 'CRÉDITO AUTOMÁTICO' : (c.cancelado_em ? 'CANCELADO' : 'PAUSADO')) + '</span></span>' +
         '<span class="v num" style="font-size:14px">' + (E.num(c.valor_mes) ? brl(c.valor_mes) : '') + '</span></button>';
     });
     if (mensal) h += '<div class="cinza" style="display:flex;justify-content:space-between"><span style="font-size:13px">Total dos clubes ativos</span><b class="num">' + brl(mensal) + '/mês</b></div>';
@@ -149,13 +159,24 @@
     var h = H.cab(novo ? 'Novo clube' : 'Editar clube');
     h += '<div class="lado">' + campo('kp', 'Programa', sel('kp', 'programa_id', opProgs(), f.programa_id)) + campo('km', 'De quem', sel('km', 'membro_id', opMembros(), f.membro_id)) + '</div>';
     h += campo('kn', 'Nome do plano (opcional)', inp('kn', 'nome', f.nome, 'type="text" maxlength="40" placeholder="ex.: Clube Livelo 2.000"'));
-    h += '<div class="lado">' + campo('kq', 'Pontos por mês', inp('kq', 'pts_mes', f.pts_mes, 'inputmode="numeric" placeholder="2000"')) + campo('kd', 'Dia do crédito', inp('kd', 'dia', f.dia, 'inputmode="numeric" maxlength="2" placeholder="12"')) + '</div>';
-    h += '<div class="lado">' + campo('kv', 'Valor por mês (R$)', inp('kv', 'valor_mes', f.valor_mes, 'type="number" step="0.01" min="0" inputmode="decimal"')) + campo('ki', 'Lançar a partir de', inp('ki', 'inicio', f.inicio, 'type="date"')) + '</div>';
+    h += '<div class="lado">' + campo('kq', 'Pontos por mês', inp('kq', 'pts_mes', f.pts_mes, 'inputmode="numeric" data-live="1" placeholder="2.000"')) + campo('kd', 'Dia do crédito', inp('kd', 'dia', f.dia, 'inputmode="numeric" maxlength="2" placeholder="12"')) + '</div>';
+    h += '<div class="lado">' + campo('kv', 'Valor por mês (R$)', inp('kv', 'valor_mes', f.valor_mes, 'type="number" step="0.01" min="0" inputmode="decimal"')) + campo('ka', 'Assinado em', inp('ka', 'assinado_em', f.assinado_em, 'type="date" data-r="1"')) + '</div>';
+    h += campo('ki', 'Começar a lançar no app a partir de', inp('ki', 'inicio', f.inicio, 'type="date"')) + '<span style="font-size:12px;color:var(--cinza);line-height:1.5;margin-top:-6px">Se você já informou o saldo atual do programa, use o próximo crédito (ex.: o dia do crédito do mês que vem) — assim os meses passados não entram em dobro.</span>';
+    // bônus periódico
+    h += '<section style="background:var(--fundo2);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px"><span class="lbl">Bônus do clube (opcional)</span>' +
+      '<div class="lado">' + campo('kbp', 'Bônus (%)', inp('kbp', 'bonus_pct', f.bonus_pct, 'type="number" step="1" min="0" inputmode="numeric" data-live="1" placeholder="ex.: 100 = dobro"')) +
+      campo('kbc', 'A cada', sel('kbc', 'bonus_cada', [['1', 'todo mês'], ['2', '2 meses'], ['3', '3 meses'], ['4', '4 meses'], ['6', '6 meses'], ['12', '12 meses']], f.bonus_cada || '1', 'data-r="1"')) + '</div>' +
+      campo('kba', 'Promoção vale até (opcional)', inp('kba', 'bonus_ate', f.bonus_ate, 'type="date"'));
+    var prev = E.creditosDeClube(Object.assign({}, f, { id: 'prev', ativo: true, inicio: E.valida(f.assinado_em) ? f.assinado_em : (E.valida(f.inicio) ? f.inicio : hoje()), pts_mes: H.soDigitos(f.pts_mes) }), E.addMeses(hoje(), 12)).filter(function (c) { return c.bonus > 0 && c.data >= hoje(); }).slice(0, 3);
+    if (E.num(f.bonus_pct) > 0) h += '<span style="font-size:12px;line-height:1.5;color:var(--suave)">' + (prev.length ? 'Próximos créditos com bônus: ' + prev.map(function (c) { return E.dataBR(c.data) + ' (' + pts(c.pontos) + ')'; }).join(', ') + '. Conta a partir do mês da assinatura.' : 'Informe pontos, dia e data da assinatura.') + '</span>';
+    h += '<span style="font-size:11px;color:var(--cinza);line-height:1.5">Ex.: Accor dá o dobro a cada quadrimestre → 100% a cada 4 meses. Azul dando 80% → 80% todo mês.</span></section>';
     var outros = H.membros().filter(function (m) { return m.id !== f.membro_id; });
     if (outros.length) h += '<div class="lado">' + campo('kdv', 'Dividir pontos e custo com', sel('kdv', 'divide_com', [['', '— ninguém —']].concat(outros.map(function (m) { return [m.id, m.nome]; })), f.divide_com, 'data-r="1"')) +
       (f.divide_com ? campo('kdp', 'Parte dele(a) (%)', inp('kdp', 'divide_pct', f.divide_pct, 'inputmode="numeric" placeholder="50"')) : '<div></div>') + '</div>';
     h += '<div class="trava"><span>Ativo<small>Desligue quando cancelar o clube</small></span>' + sw('clubeAtivo', E.bool(f.ativo), 'Clube ativo') + '</div>';
-    h += '<p style="margin:0;font-size:12px;color:var(--cinza);line-height:1.5">Os meses entre “lançar a partir de” e hoje entram de uma vez. Se já lançou algum à mão, comece pelo mês seguinte.</p>';
+    if (!E.bool(f.ativo)) h += '<div class="lado">' + campo('kc', 'Cancelado em', inp('kc', 'cancelado_em', f.cancelado_em, 'type="date" data-r="1"')) + campo('kvm', 'Promoção de retorno após (meses)', inp('kvm', 'volta_meses', f.volta_meses || 12, 'inputmode="numeric" maxlength="2" data-live="1"')) + '</div>';
+    var tc = E.tempoClube(Object.assign({}, f, { cancelado_em: E.bool(f.ativo) ? '' : f.cancelado_em }), hoje());
+    if (tc.texto) h += '<div class="aviso ' + (tc.cancelado ? (tc.podeVoltar ? 'verde' : 'ambar') : 'azul') + '" style="padding:8px 12px"><span>' + (tc.cancelado ? 'Ficou <b>' + tc.texto + '</b> no clube (' + E.dataBR(tc.inicio) + ' a ' + E.dataBR(tc.cancelado) + '). ' + (tc.podeVoltar ? 'Já pode voltar aproveitando promoção de retorno.' : 'Promoção de retorno a partir de <b>' + E.dataBR(tc.voltaEm) + '</b>.') : 'Assinante há <b>' + tc.texto + '</b> (desde ' + E.dataBR(tc.inicio) + ').') + '</span></div>';
     h += '<button class="btn lin" data-a="clubeSalvar">Salvar clube</button>';
     if (!novo) h += '<button class="btn perigo lin" data-a="clubeExcluir">' + (st.confirmar === f.id ? 'Toque de novo para excluir' : 'Excluir clube (os créditos já lançados ficam)') + '</button>';
     return h;
@@ -163,14 +184,14 @@
   A.clubeEditar = function (d) {
     var c = d.id ? porId('clubes', d.id) : null;
     var lv = H.programas().filter(function (p) { return E.bool(p.regra_clube); })[0] || H.programas()[0] || {};
-    H.abrirFolha('clube', c ? Object.assign({}, c) : { programa_id: lv.id, membro_id: filtroAtual() || (H.membros()[0] || {}).id, nome: '', pts_mes: '', dia: '', valor_mes: '', inicio: hoje().slice(0, 8) + '01', ativo: true });
+    H.abrirFolha('clube', c ? Object.assign({}, c) : { programa_id: lv.id, membro_id: filtroAtual() || (H.membros()[0] || {}).id, nome: '', pts_mes: '', dia: '', valor_mes: '', inicio: hoje(), assinado_em: hoje(), bonus_pct: '', bonus_cada: '1', bonus_ate: '', cancelado_em: '', volta_meses: 12, ativo: true });
   };
-  A.clubeAtivo = function () { st.f.ativo = !E.bool(st.f.ativo); APP.render(); };
+  A.clubeAtivo = function () { st.f.ativo = !E.bool(st.f.ativo); if (!st.f.ativo && !E.valida(st.f.cancelado_em)) st.f.cancelado_em = hoje(); if (st.f.ativo) st.f.cancelado_em = ''; APP.render(); };
   A.clubeSalvar = function () {
     var f = st.f, q = Number(H.soDigitos(f.pts_mes)), dia = Number(H.soDigitos(f.dia));
     if (!(q > 0) || !(dia >= 1 && dia <= 31) || !E.valida(f.inicio)) { H.toast('Confira pontos, dia e data'); return; }
     var p = H.programa(f.programa_id);
-    var rec = S.salvar('clubes', { id: f.id || S.novoId('kb'), nome: String(f.nome || '').trim() || ('Clube ' + (p ? p.nome : '')), membro_id: f.membro_id, programa_id: f.programa_id, pts_mes: q, dia: dia, valor_mes: E.num(f.valor_mes) || '', inicio: f.inicio, ativo: E.bool(f.ativo), obs: f.obs || '', divide_com: f.divide_com || '', divide_pct: f.divide_com ? (Math.max(0, Math.min(100, E.num(f.divide_pct))) || 50) : '' });
+    var rec = S.salvar('clubes', { id: f.id || S.novoId('kb'), nome: String(f.nome || '').trim() || ('Clube ' + (p ? p.nome : '')), membro_id: f.membro_id, programa_id: f.programa_id, pts_mes: q, dia: dia, valor_mes: E.num(f.valor_mes) || '', inicio: f.inicio, ativo: E.bool(f.ativo), obs: f.obs || '', assinado_em: E.valida(f.assinado_em) ? f.assinado_em : '', cancelado_em: !E.bool(f.ativo) && E.valida(f.cancelado_em) ? f.cancelado_em : '', bonus_pct: E.num(f.bonus_pct) || '', bonus_cada: E.num(f.bonus_pct) ? (Number(f.bonus_cada) || 1) : '', bonus_ate: E.num(f.bonus_pct) && E.valida(f.bonus_ate) ? f.bonus_ate : '', volta_meses: Number(H.soDigitos(f.volta_meses)) || 12, divide_com: f.divide_com || '', divide_pct: f.divide_com ? (Math.max(0, Math.min(100, E.num(f.divide_pct))) || 50) : '' });
     sincronizarConta(rec);
     H.fecharFolha();
     var n = lancarClubes();
@@ -257,7 +278,7 @@
     var calc = E.calcularTransferencia(f.qtd, r.proporcao, f.bonus); if (!calc.sai) return;
     var de = H.garantirConta(f.membro_id, r.origem_id), para = H.garantirConta(f.membro_id, r.destino_id);
     var po = H.programa(r.origem_id), pd = H.programa(r.destino_id), desc = (po ? po.nome : '') + ' → ' + (pd ? pd.nome : '');
-    var ms = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: de.id, data: f.data, tipo: 'debito', pontos: calc.sai, origem: 'transferencia', descricao: 'Para ' + (pd ? pd.nome : ''), atividade: false });
+    var ms = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: de.id, data: f.data, tipo: 'debito', pontos: calc.sai, origem: 'transferencia', descricao: 'Para ' + (pd ? pd.nome : ''), atividade: true });
     var mb = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: para.id, data: f.data, tipo: 'credito', pontos: calc.base, origem: 'transferencia', descricao: 'De ' + (po ? po.nome : ''), atividade: true });
     var mbo = null;
     if (calc.bonus && f.caiu) mbo = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: para.id, data: f.data, tipo: 'credito', pontos: calc.bonus, origem: 'bonus_transf', descricao: 'Bônus ' + E.num(f.bonus) + '% ' + desc, atividade: true });

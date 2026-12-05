@@ -20,6 +20,8 @@ try:
         ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='pt-BR', timezone_id='America/Sao_Paulo')
         ctx.route('**/fonts.g*/**', lambda r: r.abort())
         ctx.route('**/s2/favicons**', lambda r: r.abort())
+        ctx.route('**/icons.duckduckgo.com/**', lambda r: r.abort())
+        ctx.route('**/icon.horse/**', lambda r: r.abort())
         pg = ctx.new_page()
         pg.on('console', lambda m: erros.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: erros.append(str(e)))
@@ -29,7 +31,9 @@ try:
         def mais(nome): pg.click('.nav button:has-text("Mais")'); pg.click(f'.linha:has-text("{nome}")')
         def saldo(prog, membro, valor):
             pg.click('.nav button:has-text("Carteira")'); pg.click('[data-a="inicial"] >> nth=0')
-            pg.click(f'.folha .chip:has-text("{membro}")'); pg.click(f'.folha .prog:has-text("{prog}")')
+            pg.click(f'.folha .chip:has-text("{membro}")')
+            if not pg.locator(f'.folha .prog:has-text("{prog}")').count(): pg.click('[data-a="verTodosProgs"]')
+            pg.click(f'.folha .prog:has-text("{prog}")')
             pg.fill('#saldo', valor); pg.wait_for_timeout(600); pg.click('text=Salvar saldo'); pg.wait_for_timeout(300)
         saldo('Livelo', 'Eu', '240000'); saldo('TudoAzul', 'Eu', '10000')
 
@@ -153,6 +157,26 @@ try:
         pg.click('[data-a="creditarSalvar"]'); pg.wait_for_timeout(400)
         qs = pg.evaluate("MMEngine.resumo(MMStore.db, MMEngine.hojeISO()).contas.filter(x=>x.programa.nome==='Qatar Airways').reduce((s,x)=>s+x.calc.saldo,0)")
         ok(qs == 200, 'Qatar recebeu 200 pela estadia (%s)' % qs)
+
+
+        # ---- Leva 3.1: favoritos no Lançar, dividir ao lançar, Uau = Caixa
+        mais('Programas e regras'); pg.click('text=+ Novo'); pg.fill('#pn', 'Uau'); pg.locator('#pn').dispatch_event('change')
+        ok('Usar Caixa' in pg.locator('.folha').inner_text(), 'Uau é reconhecida como Caixa')
+        pg.click('[data-a="progSugestao"]'); pg.click('[data-a="progFavorito"]'); pg.click('[data-a="salvarPrograma"]'); pg.wait_for_timeout(300)
+        pg.click('.nav .mais'); pg.wait_for_timeout(200)
+        nomes = pg.locator('.folha .grade .prog span').all_inner_texts()
+        ok(nomes[:7] == ['Livelo', 'Accor ALL', 'TudoAzul', 'Esfera', 'LATAM Pass', 'Smiles', 'Uau'] or nomes[:6] == ['Livelo', 'Accor ALL', 'TudoAzul', 'Esfera', 'LATAM Pass', 'Smiles'], 'favoritos primeiro: %s' % nomes)
+        ok('Aeroplan' not in nomes and pg.locator('[data-a="verTodosProgs"]').count() == 1, 'outros programas ficam atrás de "+ outros"')
+        pg.click('.folha .chip:has-text("Eu")'); pg.click('.folha .prog:has-text("Accor ALL")')
+        pg.click('.folha [data-v="atividade"]'); pg.fill('#qtd', '2000'); pg.select_option('#ldv', acacio); pg.wait_for_timeout(300)
+        ok('1.000 ficam marcados como de Acácio' in pg.locator('.folha').inner_text(), 'dividir ao lançar mostra a parte do Acácio')
+        pg.screenshot(path=f'{OUT}/10-lancar-dividir.png', full_page=True)
+        pg.click('#btnLancar'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.movimentos.some(m=>m.pontos===2000 && m.divide_com && m.divide_pct===50)"), 'lançamento gravado com divisão 50%')
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(200)
+        pg.click('.chip:has-text("Acácio")'); pg.wait_for_timeout(200)
+        ok('5.500' in txt(pg), 'Acácio: 4.500 do clube + 1.000 da estadia = 5.500')
+        pg.click('.chip:has-text("Família")')
 
         # ---- Desktop
         pg.set_viewport_size({'width': 1366, 'height': 860}); pg.wait_for_timeout(300)
