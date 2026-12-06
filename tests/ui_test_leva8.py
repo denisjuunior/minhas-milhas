@@ -11,6 +11,7 @@ os.makedirs(OUT, exist_ok=True)
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8772', '-d', DOCS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1)
 erros, falhas = [], []
+def etapa(pg, n): pg.click(f'.passos [data-p="{n}"]'); pg.wait_for_timeout(200)
 def ok(c, msg):
     print(('ok - ' if c else 'FALHOU: ') + msg)
     if not c: falhas.append(msg)
@@ -40,6 +41,7 @@ try:
         # ---- Cartão com sala própria (Amex Platinum → Centurion) + Priority Pass
         mais('Cartões'); pg.click('text=+ Novo'); pg.wait_for_timeout(200)
         pg.fill('#cn', 'Amex Platinum'); pg.fill('#cb', 'Bradesco')
+        etapa(pg, 2)
         ok('SALAS PRÓPRIAS E AEROPORTOS' in folha(pg).upper(), 'cartão tem a seção Salas próprias e aeroportos')
         pg.click('details[data-sanfona="cartaoVip"] > summary'); pg.wait_for_timeout(100)
         pg.click('[data-a="cartaoVipProg"][data-v="Priority Pass"]'); pg.wait_for_timeout(200)
@@ -94,6 +96,7 @@ try:
 
         # ---- Tirar uma sala própria e excluir o cartão
         mais('Cartões'); pg.click('section.cartao:has-text("Amex Platinum") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        etapa(pg, 2)
         pg.click('details[data-sanfona="cartaoSalas"] > summary') if not pg.locator('details[data-sanfona="cartaoSalas"][open]').count() else None
         pg.click('[data-a="cartaoSalaTirar"][data-i="1"]'); pg.wait_for_timeout(150)
         pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
@@ -107,6 +110,7 @@ try:
         # ---- Erro da IA não trava
         mais('Cartões'); pg.click('text=+ Novo'); pg.wait_for_timeout(200)
         pg.fill('#cn', 'LATAM Pass Black')
+        etapa(pg, 2)
         pg.evaluate("MMStore.ia = function(){ var e=new Error('Limite da IA'); e.codigo='ia_limite'; return Promise.reject(e); }; true")
         pg.click('details[data-sanfona="cartaoSalas"] > summary') if not pg.locator('details[data-sanfona="cartaoSalas"][open]').count() else None
         pg.click('[data-a="cartaoSalasIA"]'); pg.wait_for_timeout(300)

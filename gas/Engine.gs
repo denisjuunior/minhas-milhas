@@ -406,6 +406,15 @@
   /* Créditos mensais de um clube, de "inicio" até hoje (ou até o cancelamento).
      Bônus periódico: bonus_pct a cada bonus_cada meses contados da assinatura (ex.: Accor dobra a cada 4 meses = 100% a cada 4;
      Azul 80% todo mês = 80% a cada 1), opcionalmente só até bonus_ate. */
+  /* Anuidade que você paga de fato: cheia, com desconto (%) ou isenta — desconto/isenção valem até anuidade_ate (vazio = sem prazo). */
+  function anuidadeEfetiva(c, hoje) {
+    var cheia = num(c && c.anuidade), tipo = c && c.anuidade_tipo;
+    if (!cheia || !tipo || tipo === 'cheia') return cheia;
+    if (valida(c.anuidade_ate) && c.anuidade_ate < (hoje || hojeISO())) return cheia;
+    if (tipo === 'isenta') return 0;
+    if (tipo === 'desconto') return Math.max(0, Math.round(cheia * (1 - Math.min(100, num(c.anuidade_desc)) / 100) * 100) / 100);
+    return cheia;
+  }
   /* Ciclo do clube: mês (índice ano*12+mês) do 1º bônus / 1ª liberação de benefício.
      ciclo_ref "AAAA-MM" informado manda; senão, completa `cada` meses depois da assinatura (ex.: assinou em out → fev, jun, out).
      Bônus todo mês (cada = 1) começa no próprio mês da assinatura. */
@@ -483,9 +492,25 @@
     hoje = hoje || hojeISO();
     var ini = addMeses(hoje, -12);
     var contas = indexar(db.contas);
-    var anuidades = 0, clubes = 0, compras = 0, pontos = 0;
-    (db.cartoes || []).filter(vivo).forEach(function (c) { if (!filtroMembro || c.membro_id === filtroMembro) anuidades += num(c.anuidade); });
-    (db.movimentos || []).filter(vivo).forEach(function (m) {
+    var anuidades = 0, clubes = 0, compras = 0, pontos = 0, detalhe = [];
+    // leva 9.7: anuidade entra mês a mês (1/12 do valor pago naquele mês), só nos meses em que o cartão existiu e já era acompanhado no app
+    var movsVivos = (db.movimentos || []).filter(vivo), cortes = cortesSaldoInicial(movsVivos);
+    var inicioApp = {};   // por pessoa: o primeiro saldo inicial (início do acompanhamento)
+    Object.keys(cortes).forEach(function (cid) { var ct = contas[cid]; if (ct && (!inicioApp[ct.membro_id] || cortes[cid] < inicioApp[ct.membro_id])) inicioApp[ct.membro_id] = cortes[cid]; });
+    (db.cartoes || []).filter(vivo).forEach(function (c) {
+      if (filtroMembro && c.membro_id !== filtroMembro) return;
+      var de = [ini, valida(c.anuidade_inicio) ? c.anuidade_inicio : '', inicioApp[c.membro_id] || ''].filter(Boolean).sort().pop();
+      var ate = valida(c.cancelado_em) && c.cancelado_em < hoje ? c.cancelado_em : hoje;
+      var valor = 0, meses = 0;
+      // do mês mais recente para trás, no máximo 12 meses
+      for (var m = ate.slice(0, 7); m >= de.slice(0, 7) && meses < 12; m = addMeses(m + '-01', -1).slice(0, 7)) {
+        valor += anuidadeEfetiva(c, m === de.slice(0, 7) ? de : m + '-01') / 12; meses++;
+      }
+      valor = Math.round(valor * 100) / 100;
+      anuidades += valor;
+      if (num(c.anuidade)) detalhe.push({ id: c.id, nome: c.nome, meses: meses, valor: valor, mensal: Math.round(anuidadeEfetiva(c, hoje) / 12 * 100) / 100, cancelado: valida(c.cancelado_em) && c.cancelado_em <= hoje });
+    });
+    semAntigos(movsVivos).forEach(function (m) {
       var c = contas[m.conta_id]; if (!c) return;
       if (m.data < ini || m.data > hoje || m.tipo !== 'credito') return;
       var fator = 1, pct = (m.divide_com && num(m.divide_pct) > 0) ? num(m.divide_pct) / 100 : 0;
@@ -500,7 +525,7 @@
       if (m.origem === 'clube') clubes += num(m.valor_pago) * fator; else compras += num(m.valor_pago) * fator;
     });
     var total = anuidades + clubes + compras;
-    return { inicio: ini, anuidades: anuidades, clubes: clubes, compras: compras, total: total, pontos: pontos, porMilheiro: pontos > 0 ? total / (pontos / 1000) : null };
+    return { inicio: ini, anuidades: Math.round(anuidades * 100) / 100, cartoes: detalhe, clubes: clubes, compras: compras, total: total, pontos: pontos, porMilheiro: pontos > 0 ? total / (pontos / 1000) : null };
   }
 
   /* Transferência: o que sai, o que chega e o bônus. */
@@ -830,7 +855,7 @@
 
   return {
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
-    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
+    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, anuidadeEfetiva: anuidadeEfetiva, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,

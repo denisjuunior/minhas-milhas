@@ -14,6 +14,7 @@ def ok(c, msg):
     print(('ok - ' if c else 'FALHOU: ') + msg)
     if not c: falhas.append(msg)
 def txt(pg): return pg.locator('main').inner_text()
+def etapa(pg, n): pg.click(f'.passos [data-p="{n}"]'); pg.wait_for_timeout(200)
 def folha(pg): return pg.locator('.folha').inner_text()
 try:
     with sync_playwright() as p:
@@ -64,13 +65,15 @@ try:
         # ---- Reserva paga em parte com pontos
         pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Reservas")'); pg.wait_for_timeout(200)
         pg.click('[data-a="reservaEditar"] >> nth=0'); pg.wait_for_timeout(200)
-        pg.fill('#rh', 'Novotel'); pg.select_option('#rmo', 'EUR'); pg.wait_for_timeout(200)
+        pg.fill('#rh', 'Novotel'); etapa(pg, 1); pg.select_option('#rmo', 'EUR'); pg.wait_for_timeout(200)
         pg.locator('#rv').press_sequentially('50000'); pg.wait_for_timeout(700)
         pg.click('[data-a="reservaComPontos"]'); pg.wait_for_timeout(200)
         pg.locator('#rpu').press_sequentially('2000'); pg.locator('#rpv').press_sequentially('24200'); pg.wait_for_timeout(800)
         ok(pg.locator('#rpu').input_value() == '2.000', 'pontos usados com máscara 2.000')
         f = folha(pg)
         ok('Pontua sobre' in f and '258' in f, 'mostra que pontua só sobre os 258 pagos')
+        ok('saem do saldo' in f, 'reserva nova: os pontos saem do saldo na data da reserva')
+        etapa(pg, 2); f = folha(pg)
         ok('645 pts' in f, 'previsão 645 pts (258 € × 25/10)')
         pg.screenshot(path=f'{OUT}/03-reserva-pontos.png', full_page=True)
         pg.click('[data-a="reservaSalvar"]'); pg.wait_for_timeout(300)
@@ -116,7 +119,7 @@ try:
         k = pg.evaluate("MMStore.db.clubes[0]")
         ok(k['pts_mes'] == 18000 and abs(k['valor_mes'] - 309.6) < 0.001 and k['bonus_pct'] == 100 and k['bonus_cada'] == 4 and k['assinado_em'] == '2026-03-15', 'clube gravado com bônus e assinatura')
         pg.click('[data-a="clubeEditar"] >> nth=1'); pg.wait_for_timeout(200)
-        pg.click('[data-a="clubePasso"][data-p="1"]'); pg.wait_for_timeout(150)
+        pg.click('.passos [data-p="1"]'); pg.wait_for_timeout(150)
         pg.click('[data-a="clubeAtivo"]'); pg.wait_for_timeout(200)
         ok('CANCELADO EM' in folha(pg).upper() and 'Promoção de retorno a partir de' in folha(pg), 'ao desligar pede cancelamento e mostra quando pode voltar')
         pg.click('[data-a="clubeSalvar"]'); pg.wait_for_timeout(300)

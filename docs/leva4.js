@@ -420,8 +420,14 @@
       bloco += '<div class="lado">' + campo('rpu', 'Pontos usados', inp('rpu', 'pts_usados', f.pts_usados, 'inputmode="numeric" data-live="1" placeholder="2000"')) + campo('rpv', 'Valor abatido (' + esc(moeda) + ')', inp('rpv', 'valor_pontos', f.valor_pontos, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1" placeholder="242"')) + '</div>';
       var vm = E.valorDoMilheiroUsado(f), custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
       if (vm) bloco += '<div class="aviso ' + (custo && vm < custo ? 'ambar' : 'verde') + '" style="padding:8px 12px"><span>Cada 1.000 pts valeram <b>' + dinheiro(vm, moeda) + '</b>' + (custo && moeda === 'BRL' ? (vm >= custo ? ' — acima do seu custo (' + brl(custo) + '), bom uso.' : ' — abaixo do seu custo (' + brl(custo) + ').') : '.') + ' Pontua sobre ' + dinheiro(Math.max(0, E.num(f.valor) - E.num(f.valor_pontos)), moeda) + ' pagos em dinheiro.</span></div>';
-      if (f.descontar === undefined || f.descontar === '') f.descontar = f.descontar === '' ? false : !f.id;
-      if (p) bloco += '<div class="trava"><span>Descontar ' + (E.num(f.pts_usados) ? pts(f.pts_usados) + ' pts' : 'os pontos') + ' do saldo de ' + esc(p.nome) + '<small>' + (f.descontar ? 'Saem de ' + esc((H.membro(f.membro_id) || {}).nome || '') + ' como resgate ao salvar.' : 'Desligado: os pontos já tinham saído do saldo que você informou (reserva antiga).') + '</small></span>' + sw('reservaDescontar', f.descontar, 'Descontar do saldo') + '</div>';
+      // leva 9.5: a data em que a reserva foi feita decide se os pontos saem agora
+      if (p && E.num(f.pts_usados)) {
+        var cIni = H.contaDe(f.membro_id, f.programa_id), corte = cIni ? E.cortesSaldoInicial(S.db.movimentos.filter(function (m) { return m.conta_id === cIni.id; }))[cIni.id] : '';
+        var quem = esc((H.membro(f.membro_id) || {}).nome || '');
+        if (!E.valida(f.reservado_em)) bloco += '<div class="aviso ambar" style="padding:8px 12px"><span>Informe <b>quando você fez a reserva</b> (na primeira etapa): é isso que decide se os ' + pts(f.pts_usados) + ' pts saem do saldo agora.</span></div>';
+        else if (corte && f.reservado_em < corte) bloco += '<div class="aviso verde" style="padding:8px 12px"><span>Reserva feita em ' + E.dataBR(f.reservado_em) + ', antes do saldo inicial de ' + E.dataBR(corte) + ': os pontos já tinham saído — <b>não desconta de novo</b>.</span></div>';
+        else bloco += '<div class="aviso azul" style="padding:8px 12px"><span>Os <b>' + pts(f.pts_usados) + ' pts</b> saem do saldo de ' + quem + ' no ' + esc(p.nome) + ' em ' + E.dataBR(f.reservado_em) + ' (data da reserva).</span></div>';
+      }
     }
     var alvo = '<div class="campo"><span class="lbl">Categoria do hotel';
     return html.indexOf(alvo) >= 0 ? html.replace(alvo, bloco + alvo) : antesDoSalvar(html, 'reservaSalvar', bloco);
@@ -432,19 +438,22 @@
   A.reservaSalvar = function () {
     var f = st.f, id = f.id, antes = S.db.reservas.length;
     var usados = f.comPontos ? Math.floor(E.num(f.pts_usados)) : 0, abatido = f.comPontos ? E.num(f.valor_pontos) : 0;
-    var descontar = usados > 0 && (f.descontar === undefined ? !id : !!f.descontar);
+    // com a data da reserva, o desconto é sempre registrado nessa data (se for antes do saldo inicial, o app não soma de novo);
+    // reservas antigas sem data mantêm o que estava (descontar ligado ou não)
+    var quando = E.valida(f.reservado_em) ? f.reservado_em : '';
+    var descontar = usados > 0 && (quando ? true : (f.descontar === undefined ? !id : !!f.descontar));
     reservaSalvar.apply(this, arguments);
     var r = id ? porId('reservas', id) : (S.db.reservas.length > antes ? S.db.reservas[S.db.reservas.length - 1] : null);
     if (!r) return;
     var p = H.programa(r.programa_id), conta = H.contaDe(r.membro_id, r.programa_id) || {};
-    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '', descontar: descontar });
+    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '', descontar: descontar, reservado_em: quando });
     var pv = E.previsaoReserva(novo, p, conta);
     novo.pts_previstos = pv.total; novo.status_pts_previstos = pv.statusPts;
     // resgate dos pontos usados na reserva
     var mov = r.mov_resgate && porId('movimentos', r.mov_resgate);
     if (descontar) {
       var c = H.garantirConta(r.membro_id, r.programa_id);
-      var m = S.salvar('movimentos', Object.assign({}, mov || { id: S.novoId('mv'), data: hoje() }, { conta_id: c.id, tipo: 'debito', pontos: usados, origem: 'resgate', descricao: 'Reserva ' + (r.hotel || '') + ' (pago com pontos)', atividade: true, excluido: false }));
+      var m = S.salvar('movimentos', Object.assign({}, mov || { id: S.novoId('mv'), data: hoje() }, quando ? { data: quando } : {}, { conta_id: c.id, tipo: 'debito', pontos: usados, origem: 'resgate', descricao: 'Reserva ' + (r.hotel || '') + ' (pago com pontos)', atividade: true, excluido: false }));
       novo.mov_resgate = m.id;
     } else if (mov && E.vivo(mov)) { S.excluir('movimentos', mov.id); novo.mov_resgate = ''; }
     S.salvar('reservas', novo);
@@ -610,6 +619,7 @@
     if (nome === 'tudo') return { de: '', ate: hj };
     return null;
   }
+  A.verExtrato = function (d) { ext().programa = d.id || ''; H.ir('extrato'); };
   function ext() { if (!st.ext) st.ext = Object.assign({ preset: '12m', programa: '' }, periodoPreset('12m')); return st.ext; }
   var NOME_ORIGEM = { cartao: 'Cartão', clube: 'Clube', compra: 'Compra de pontos', bonus: 'Bônus', transferencia: 'Transferência', atividade: 'Estadia / voo', resgate: 'Resgate', parceiro: 'Parceiro', ajuste: 'Ajuste' };
   function rotuloMov(l) {

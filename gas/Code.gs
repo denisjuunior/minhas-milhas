@@ -25,10 +25,10 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido', 'cartao_item'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
-  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar', 'promo_tipo', 'promo_valor', 'promo_obs'],
+  reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar', 'promo_tipo', 'promo_valor', 'promo_obs', 'reservado_em'],
   rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   cofre:      ['id', 'dados', 'atualizado_em', 'excluido'],
   // leva 3
@@ -49,11 +49,11 @@ var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
   clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas', planos: 'Planos_Viagem' };
 var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1 };
-var CAMPOS_NUM = { milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+var CAMPOS_NUM = { anuidade_desc: 1, milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
-var CAMPOS_DATA = { rec_em: 1, rec_prazo: 1, data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
+var CAMPOS_DATA = { anuidade_inicio: 1, anuidade_ate: 1, reservado_em: 1, rec_em: 1, rec_prazo: 1, data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -85,6 +85,7 @@ function doPost(e) {
     else if (req.acao === 'noticias_rss') r = noticiasRss_(req);
     else if (req.acao === 'ia_salas') r = iaSalas_(req);
     else if (req.acao === 'ia_uso') r = iaUso_();
+    else if (req.acao === 'ia_cartao') r = iaCartao_(req);
     else if (req.acao === 'award_busca') r = awardBusca_(req);
     else if (req.acao === 'award_plano') r = awardPlano_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
@@ -705,6 +706,60 @@ function iaNoticias_(req) {
 // ---------------------------------------------------------------- leva 8.2: em quais aeroportos o cartão dá sala VIP
 
 /** req: { cartao, banco, bandeira, acessos: ['Priority Pass', 'The Centurion Lounge', ...], amplo } */
+// ---------------------------------------------------------------- leva 9.6: cartão a partir do link da página do banco
+/** Lê a página do cartão (texto + imagem principal) e a IA tira nome, banco, pontos, anuidade, isenção e salas VIP.
+    Se o site do banco bloquear a leitura, pesquisa o cartão na internet (sem foto). */
+function iaCartao_(req) {
+  var url = String(req.url || '').trim();
+  if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(url)) throw erro_('ia_cartao', 'Cole o link da página do cartão (começando com https://).');
+  var html = '', bloqueado = false;
+  try {
+    var resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
+    if (resp.getResponseCode() === 200) html = String(resp.getContentText() || '').slice(0, 600000); else bloqueado = true;
+  } catch (e) { bloqueado = true; }
+  var base = url.match(/^https?:\/\/[^\/]+/i)[0];
+  var abs = function (u) { u = String(u || '').trim().replace(/&amp;/g, '&'); if (!u || /^data:/i.test(u)) return ''; if (/^\/\//.test(u)) return 'https:' + u; if (/^https?:/i.test(u)) return u; return u.charAt(0) === '/' ? base + u : url.replace(/[^\/]*$/, '') + u; };
+  var imagens = [], vistas = {};
+  var add = function (u, porque) { u = abs(u); if (u && !vistas[u] && !/\.svg(\?|$)/i.test(u) && !/logo|icon|sprite|favicon/i.test(u)) { vistas[u] = 1; imagens.push({ url: u, porque: porque }); } };
+  var m, re1 = /<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/gi;
+  while ((m = re1.exec(html))) add(m[1], 'og');
+  var re2 = /<img[^>]+(?:src|data-src)=["']([^"']+)["'][^>]*>/gi;
+  while ((m = re2.exec(html)) && imagens.length < 25) { var tag = m[0]; if (/cart[aã]o|card|visa|master|elo|amex|infinite|black|platinum|signature|nanquim/i.test(tag)) add(m[1], 'img'); }
+  var texto = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 18000);
+  var pedido = 'Página de um cartão de crédito brasileiro' + (req.nome ? ' (o usuário chama de "' + String(req.nome).slice(0, 60) + '")' : '') + '. Link: ' + url + '.\n' +
+    'Extraia o máximo de informações úteis para quem acumula milhas. Responda SÓ com JSON: {"nome": nome comercial do cartão, "banco": emissor, "bandeira": Visa/Mastercard/Elo/Amex, "categoria": ex. Infinite/Black/Platinum, ' +
+    '"programa": programa de pontos para onde os pontos vão (ex.: Livelo, Esfera, Átomos, Smiles, LATAM Pass, TudoAzul) ou null se for cashback, "pts_por_dolar": pontos por dólar gasto (número) ou null, "cobranded": true se for cartão de uma companhia/programa, ' +
+    '"anuidade": valor anual cheio em reais (número) ou null, "anuidade_tipo": "isenta" se há isenção (condicional ou não), "desconto" se há desconto, ou "cheia", "anuidade_desc": % de desconto (número) ou null, "anuidade_cond": condição da isenção/desconto em até 80 caracteres (ex.: "gasto de R$ 5 mil/mês" ou "investimento de R$ 50 mil"), ' +
+    '"sala_vip": {"programa": "LoungeKey" | "Priority Pass" | "Visa Airport Companion" | outro | null, "acessos_ano": número ou null (null = ilimitado)}, "salas_proprias": [ex.: "The Centurion Lounge (Amex)", "Salas VIP LATAM"], ' +
+    '"beneficios": [até 6 benefícios curtos], "imagem": a URL da lista abaixo que mais parece a FOTO DO CARTÃO (frente do cartão) ou null}. Não invente: se não estiver na página, use null.\n' +
+    'Imagens da página: ' + JSON.stringify(imagens.slice(0, 20).map(function (i) { return i.url; })) + '\nTexto da página:\n' + texto;
+  var r, viaPesquisa = false;
+  if (!bloqueado && texto.length > 300) { r = gemini_([{ text: pedido }], { sistema: IA_SISTEMA }); PROVEDOR_ = 'gemini'; registrarIA_('gemini', true, ''); }
+  else {   // site bloqueou: pesquisa o cartão na internet
+    viaPesquisa = true;
+    r = pesquisar_('Pesquise o cartão de crédito desta página: ' + url + (req.nome ? ' ("' + String(req.nome).slice(0, 60) + '")' : '') + '. ' + pedido.split('\nImagens da página:')[0], req.amplo !== false);
+  }
+  r = r || {};
+  var foto = null, img = r.imagem && vistas[abs(r.imagem)] ? abs(r.imagem) : (imagens[0] && imagens[0].porque === 'og' ? imagens[0].url : null);
+  if (img) {
+    try {
+      var ri = UrlFetchApp.fetch(img, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+      var b = ri.getBlob(), tipo = String(b.getContentType() || '');
+      if (ri.getResponseCode() === 200 && /^image\/(jpeg|png|webp|gif)/.test(tipo) && b.getBytes().length < 2500000) foto = 'data:' + tipo + ';base64,' + Utilities.base64Encode(b.getBytes());
+    } catch (e) { Logger.log('Foto do cartão: ' + e); }
+  }
+  var n = function (x) { var v = Number(String(x == null ? '' : x).replace(',', '.').replace(/[^\d.]/g, '')); return isFinite(v) && v > 0 ? v : null; };
+  var vip = r.sala_vip || {};
+  return {
+    dados: { nome: String(r.nome || '').slice(0, 40), banco: String(r.banco || '').slice(0, 30), bandeira: String(r.bandeira || '').slice(0, 20), categoria: String(r.categoria || '').slice(0, 20),
+      programa: String(r.programa || '').slice(0, 40), pts_por_dolar: n(r.pts_por_dolar), cobranded: r.cobranded === true, anuidade: n(r.anuidade),
+      anuidade_tipo: /^(isenta|desconto|cheia)$/.test(r.anuidade_tipo) ? r.anuidade_tipo : '', anuidade_desc: n(r.anuidade_desc), anuidade_cond: String(r.anuidade_cond || '').slice(0, 80),
+      vip_programa: String(vip.programa || '').slice(0, 40), vip_acessos: n(vip.acessos_ano), salas_proprias: (Array.isArray(r.salas_proprias) ? r.salas_proprias : []).slice(0, 4).map(function (x) { return String(x).slice(0, 40); }),
+      beneficios: (Array.isArray(r.beneficios) ? r.beneficios : []).slice(0, 6).map(function (x) { return String(x).slice(0, 120); }) },
+    foto: foto, via_pesquisa: viaPesquisa, provedor: PROVEDOR_, fontes: viaPesquisa ? FONTES_.slice(0, 5) : [{ url: url }]
+  };
+}
+
 function iaSalas_(req) {
   var cartao = String(req.cartao || '').slice(0, 60);
   if (!cartao) throw erro_('ia_salas', 'Informe o cartão.');
@@ -727,13 +782,13 @@ function iaSalas_(req) {
 // ---------------------------------------------------------------- leva 6: cotação das moedas (AwesomeAPI), guardada 3 h
 
 function cotacoes_() {
-  var cache = CacheService.getScriptCache(), c = cache.get('cotacoes');
+  var cache = CacheService.getScriptCache(), c = cache.get('cotacoes2');
   if (c) return { cotacoes: JSON.parse(c) };
-  var r = UrlFetchApp.fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL,USD-BRL,CAD-BRL,GBP-BRL', { muteHttpExceptions: true });
+  var r = UrlFetchApp.fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL,USD-BRL,CAD-BRL,GBP-BRL,ARS-BRL,CLP-BRL,JPY-BRL,CNY-BRL,CHF-BRL,AUD-BRL,MXN-BRL', { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw erro_('cotacao', 'Não consegui buscar a cotação agora.');
   var j = JSON.parse(r.getContentText()), out = { data: agoraISO_().slice(0, 10), fonte: 'AwesomeAPI' };
-  ['EUR', 'USD', 'CAD', 'GBP'].forEach(function (m) { var x = j[m + 'BRL']; if (x && Number(x.bid) > 0) out[m] = Number(x.bid); });
-  cache.put('cotacoes', JSON.stringify(out), 10800);
+  ['EUR', 'USD', 'CAD', 'GBP', 'ARS', 'CLP', 'JPY', 'CNY', 'CHF', 'AUD', 'MXN'].forEach(function (m) { var x = j[m + 'BRL']; if (x && Number(x.bid) > 0) out[m] = Number(x.bid); });
+  cache.put('cotacoes2', JSON.stringify(out), 10800);
   return { cotacoes: out };
 }
 

@@ -266,7 +266,9 @@
     } else {
       h += '<div class="lista">' + lista.map(function (g) {
         var sub = ms.length > 1 && !filtro ? g.partes.sort(function (a, b) { return porOrdem(a.membro, b.membro); }).map(function (x) { return esc(x.membro.nome) + ' ' + pts(x.calc.saldo); }).join(' · ') : (g.partes[0].naContaDe ? 'parte dividida, na conta de ' + esc(g.partes[0].naContaDe.nome) : regraCurta(g.partes[0]) + (g.partes[0].partesOutros ? ' · ' + pts(g.partes[0].partesOutros) + ' são de outra pessoa' : ''));
-        return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(g.p.id) + '">' + tile(g.p) + '<span class="meio"><span class="n">' + nomeProg(g.p) + '</span><span class="s">' + sub + atualizado(g) + '</span></span><span class="v num">' + pts(g.total) + '</span></button>';
+        // tocar no saldo abre o extrato; o lápis discreto leva aos ajustes do programa
+        return '<div class="linha linha-prog"><button class="linha-abrir" data-a="verExtrato" data-id="' + esc(g.p.id) + '" aria-label="Extrato de ' + esc(g.p.nome) + '">' + tile(g.p) + '<span class="meio"><span class="n">' + nomeProg(g.p) + '</span><span class="s">' + sub + atualizado(g) + '</span></span><span class="v num">' + pts(g.total) + '</span></button>' +
+          '<button class="lapis" data-a="ir" data-t="programa" data-id="' + esc(g.p.id) + '" aria-label="Ajustes de ' + esc(g.p.nome) + '" title="Ajustes do programa">' + ic('editar', 15) + '</button></div>';
       }).join('') + '</div>';
       h += '<button class="btn sec peq" data-a="inicial" style="align-self:flex-start">+ Saldo de outro programa</button>';
     }

@@ -224,47 +224,49 @@
     return '<button class="linha" data-a="ir" data-t="award"><div class="tile" style="width:40px;height:40px;background:var(--azul-claro);color:var(--azul)">' + ic('busca', 20) + '</div><span class="meio"><span class="n">Assentos com milhas</span><span class="s">disponibilidade por data, programa e classe</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
   });
 
-  // ==================================================================== 9.1 — JANELA DO CLUBE EM ETAPAS
-  // Novo clube: passo a passo (Plano → Assinatura → Bônus e benefícios). Editar: as mesmas 3 abas, com Salvar sempre à mão.
-  var PASSOS_CLUBE = ['Plano', 'Assinatura', 'Bônus e benefícios'];
-  function passoDoBloco(el) {
-    var tem = function (sel) { return el.matches && el.matches(sel) || !!(el.querySelector && el.querySelector(sel)); };
-    if (tem('#kp,#km,#kn,#kq,#kd')) return 0;
-    if (tem('#kv,#ka,#ki,#kdv,#kc,[data-a="clubeAtivo"]') || (el.classList && el.classList.contains('aviso'))) return 1;
-    if (el.tagName === 'DETAILS' || tem('[data-a="clubePlano"]')) return 2;
-    return -1;
-  }
-  var folhaClube91 = APP.FOLHAS.clube;
-  APP.FOLHAS.clube = function () {
-    var f = st.f, novo = !f.id, html = folhaClube91();
-    var passo = Math.max(0, Math.min(2, Number(st.clubePasso) || 0));
+  // ==================================================================== JANELAS EM ETAPAS (clube 9.1, reserva 9.5)
+  /* Divide o HTML de uma janela em etapas, sem tirar nenhum campo do lugar (os escondidos continuam guardando o que foi digitado).
+     cfg: { nomes: [...], chave: 'clubePasso', passoDe(el) → índice ou -1 (herda do anterior), salvar: 'clubeSalvar', rodape: [ações que vão para o fim], proximo: 'clubeProximo' } */
+  function emEtapas(html, cfg) {
+    var novo = !st.f.id, total = cfg.nomes.length, passo = Math.max(0, Math.min(total - 1, Number(st[cfg.chave]) || 0));
     var t = document.createElement('template'); t.innerHTML = html;
     var filhos = Array.prototype.slice.call(t.content.children), ultimo = 0, rodape = [];
     filhos.forEach(function (el, i) {
       if (i === 0 && el.classList.contains('cab')) return;
       var a = el.getAttribute && el.getAttribute('data-a');
-      if (a === 'clubeSalvar' || a === 'clubeExcluir') { rodape.push(el); el.remove(); return; }
-      var p = passoDoBloco(el); if (p < 0) p = ultimo; ultimo = p;
+      if (a === cfg.salvar || (cfg.rodape || []).indexOf(a) >= 0 || (cfg.rodape || []).some(function (r) { return el.querySelector && el.querySelector('[data-a="' + r + '"]'); })) { rodape.push(el); el.remove(); return; }
+      var p = cfg.passoDe(el); if (p < 0) p = ultimo; ultimo = p;
       if (p !== passo) el.style.display = 'none';
-      // na etapa de bônus e benefícios, as seções já vêm abertas (a não ser que você tenha fechado)
-      if (p === 2 && el.tagName === 'DETAILS') { var k = el.getAttribute('data-sanfona'); if (!st.sanfonas || st.sanfonas[k] === undefined) el.setAttribute('open', ''); }
+      if (p === passo && p === total - 1 && el.tagName === 'DETAILS' && cfg.abrirNoFim) { var k = el.getAttribute('data-sanfona'); if (!st.sanfonas || st.sanfonas[k] === undefined) el.setAttribute('open', ''); }
     });
-    var abas = '<div class="passos" role="tablist">' + PASSOS_CLUBE.map(function (n, i) {
+    var abas = '<div class="passos" role="tablist">' + cfg.nomes.map(function (n, i) {
       var feito = novo && i < passo;
-      return '<button role="tab" aria-selected="' + (i === passo) + '" class="passo' + (i === passo ? ' on' : '') + (feito ? ' feito' : '') + '" data-a="clubePasso" data-p="' + i + '"><span class="passo-n">' + (feito ? '✓' : i + 1) + '</span>' + n + '</button>';
+      return '<button role="tab" aria-selected="' + (i === passo) + '" class="passo' + (i === passo ? ' on' : '') + (feito ? ' feito' : '') + '" data-a="etapaIr" data-k="' + cfg.chave + '" data-p="' + i + '"><span class="passo-n">' + (feito ? '✓' : i + 1) + '</span>' + n + '</button>';
     }).join('') + '</div>';
     var cab = t.content.firstElementChild && t.content.firstElementChild.classList.contains('cab') ? t.content.firstElementChild : null;
     if (cab) cab.insertAdjacentHTML('afterend', abas);
-    var corpo = t.innerHTML; if (!cab) corpo = abas + corpo;
-    var salvar = rodape.filter(function (e) { return e.getAttribute('data-a') === 'clubeSalvar'; })[0], excluir = rodape.filter(function (e) { return e.getAttribute('data-a') === 'clubeExcluir'; })[0];
-    var botoes = '';
-    if (novo) {
-      botoes = '<div class="passos-nav">' + (passo > 0 ? '<button class="btn sec" data-a="clubePasso" data-p="' + (passo - 1) + '">Voltar</button>' : '') +
-        (passo < 2 ? '<button class="btn" data-a="clubeProximo">Continuar</button>' : (salvar ? salvar.outerHTML.replace('btn lin', 'btn') : '')) + '</div>';
-    } else botoes = (salvar ? salvar.outerHTML : '') + (excluir ? excluir.outerHTML : '');
-    return corpo + botoes;
+    var corpo = (cab ? '' : abas) + t.innerHTML;
+    var salvar = rodape.filter(function (e) { return e.getAttribute('data-a') === cfg.salvar; })[0], outros = rodape.filter(function (e) { return e !== salvar; });
+    if (novo) return corpo + '<div class="passos-nav">' + (passo > 0 ? '<button class="btn sec" data-a="etapaIr" data-k="' + cfg.chave + '" data-p="' + (passo - 1) + '">Voltar</button>' : '') +
+      (passo < total - 1 ? '<button class="btn" data-a="' + cfg.proximo + '">Continuar</button>' : (salvar ? salvar.outerHTML.replace('btn lin', 'btn') : '')) + '</div>';
+    return corpo + (salvar ? salvar.outerHTML : '') + outros.map(function (e) { return e.outerHTML; }).join('');
+  }
+  H.emEtapas = emEtapas;
+  A.etapaIr = function (d) { st[d.k] = Number(d.p) || 0; APP.render(); var c = document.querySelector('.folha'); if (c) c.scrollTop = 0; };
+  function tem(el, sel) { return el.matches && el.matches(sel) || !!(el.querySelector && el.querySelector(sel)); }
+
+  // ---- clube: Plano → Assinatura → Bônus e benefícios
+  var folhaClube91 = APP.FOLHAS.clube;
+  APP.FOLHAS.clube = function () {
+    return emEtapas(folhaClube91(), { nomes: ['Plano', 'Assinatura', 'Bônus e benefícios'], chave: 'clubePasso', salvar: 'clubeSalvar', rodape: ['clubeExcluir'], proximo: 'clubeProximo', abrirNoFim: true,
+      passoDe: function (el) {
+        if (tem(el, '#kp,#km,#kn,#kq,#kd')) return 0;
+        if (tem(el, '#kv,#ka,#ki,#kdv,#kc,[data-a="clubeAtivo"]') || (el.classList && el.classList.contains('aviso'))) return 1;
+        if (el.tagName === 'DETAILS' || tem(el, '[data-a="clubePlano"]')) return 2;
+        return -1;
+      } });
   };
-  A.clubePasso = function (d) { st.clubePasso = Number(d.p) || 0; APP.render(); var c = document.querySelector('.folha'); if (c) c.scrollTop = 0; };
+  A.clubePasso = function (d) { A.etapaIr({ k: 'clubePasso', p: d.p }); };
   A.clubeProximo = function () {
     var f = st.f, passo = Number(st.clubePasso) || 0;
     if (passo === 0) {
@@ -273,10 +275,143 @@
       if (!(dia >= 1 && dia <= 31)) { H.toast('Informe o dia do crédito (1 a 31)'); return; }
     }
     if (passo === 1 && !E.valida(f.inicio)) { H.toast('Informe a partir de quando lançar'); return; }
-    A.clubePasso({ p: passo + 1 });
+    A.etapaIr({ k: 'clubePasso', p: passo + 1 });
   };
   var clubeEditar91 = A.clubeEditar;
   A.clubeEditar = function () { st.clubePasso = 0; return clubeEditar91.apply(this, arguments); };
+
+  // ---- reserva de hotel: Estadia → Valores e pontos → Previsão
+  var folhaReserva95 = APP.FOLHAS.reserva;
+  APP.FOLHAS.reserva = function () {
+    var h = folhaReserva95();
+    if (h.indexOf('data-a="reservaSalvar"') < 0) return h;   // sem programa configurado: só o aviso
+    return emEtapas(h, { nomes: ['Estadia', 'Valores e pontos', 'Previsão'], chave: 'reservaPasso', salvar: 'reservaSalvar', rodape: ['reservaCancelar', 'reservaExcluir'], proximo: 'reservaProximo',
+      passoDe: function (el) {
+        if (tem(el, '#rm,#rp,#rh,#rc,#ri,#ro,#rre')) return 0;
+        if (tem(el, '#rv,#rmo,#rx,#rn,[data-a="reservaCat"],[data-a="reservaComPontos"]') || (el.getAttribute && el.getAttribute('data-sanfona') === 'resPromo')) return 1;
+        if (el.tagName === 'SECTION' || (el.getAttribute && el.getAttribute('data-sanfona') === 'anexo')) return 2;
+        return -1;
+      } });
+  };
+  A.reservaProximo = function () {
+    var f = st.f, passo = Number(st.reservaPasso) || 0;
+    if (passo === 0) {
+      if (!E.valida(f.checkin) || !E.valida(f.checkout) || f.checkout < f.checkin) { H.toast('Confira as datas da estadia'); return; }
+      if (!String(f.hotel || '').trim()) { H.toast('Informe o hotel'); return; }
+    }
+    A.etapaIr({ k: 'reservaPasso', p: passo + 1 });
+  };
+  var reservaEditar95 = A.reservaEditar;
+  A.reservaEditar = function (d) {
+    st.reservaPasso = 0;
+    var r = reservaEditar95.apply(this, arguments);
+    if (st.f && !d.id && !st.f.reservado_em) { st.f.reservado_em = hoje(); APP.render(); }   // reserva nova: feita hoje (dá para mudar)
+    return r;
+  };
+
+  // ==================================================================== 9.6 — CARTÃO: link com IA, desconto/isenção de anuidade, em etapas
+  var VIP_CHIPS = ['LoungeKey', 'Priority Pass', 'Visa Airport Companion'];
+  var folhaCartao96 = APP.FOLHAS.cartao;
+  APP.FOLHAS.cartao = function () {
+    var f = st.f, h = folhaCartao96();
+    // link da página do cartão + IA (etapa 1)
+    var lk = '<div class="campo"><label class="lbl" for="cu">Link da página do cartão (opcional)</label><div style="display:flex;gap:8px"><input id="cu" data-f="link" type="url" inputmode="url" maxlength="300" value="' + esc(f.link || '') + '" placeholder="https://www.banco.com.br/cartoes/…" style="flex:1;min-width:0">' +
+      '<button class="btn sec peq" style="height:46px;flex:none" data-a="cartaoLinkIA"' + (f._linkLendo ? ' disabled' : '') + '>' + ic('ia', 15) + ' Preencher</button></div>' +
+      (f._linkLendo ? '<div role="status" style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--suave);margin-top:4px">' + (H.logoDancando ? H.logoDancando(16) : '') + 'Lendo a página do cartão…</div>'
+        : f._linkResumo ? '<span style="font-size:12px;color:var(--cinza);line-height:1.5;margin-top:4px">' + f._linkResumo + '</span>'
+        : '<span style="font-size:11.5px;color:var(--cinza);line-height:1.45;margin-top:4px">A IA lê a página e preenche o que achar: nome, banco, programa, pontos por dólar, anuidade e isenção, sala VIP e a foto do cartão. Confira antes de salvar.</span>') + '</div>';
+    var alvoNome = '<div class="lado"><div class="campo"><label class="lbl" for="cn">';
+    h = h.indexOf(alvoNome) >= 0 ? h.replace(alvoNome, lk + alvoNome) : h;
+    // anuidade: cheia, com desconto ou isenta (etapa 2)
+    var t = f.anuidade_tipo || 'cheia', cheia = E.num(f.anuidade);
+    var an = '<div class="campo" data-anuidade="1"><span class="lbl">Na prática</span><div class="seg" style="grid-template-columns:repeat(3,1fr)">' + [['cheia', 'Paga cheia'], ['desconto', 'Com desconto'], ['isenta', 'Isenta']].map(function (o) { return '<button class="' + (t === o[0] ? 'on' : '') + '" data-a="cartaoAnuidade" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
+    if (t !== 'cheia') {
+      an += '<div class="grade3" data-anuidade="1">' + (t === 'desconto' ? campo('cAd', 'Desconto (%)', '<input id="cAd" data-f="anuidade_desc" inputmode="numeric" maxlength="3" data-live="1" value="' + esc(f.anuidade_desc || '') + '" placeholder="ex.: 50">') : '') +
+        campo('cAc', 'Condição', '<input id="cAc" data-f="anuidade_cond" maxlength="80" value="' + esc(f.anuidade_cond || '') + '" placeholder="ex.: gasto de R$ 5 mil/mês">') +
+        campo('cAa', 'Vale até (opcional)', '<input id="cAa" type="date" data-f="anuidade_ate" data-r="1" value="' + esc(f.anuidade_ate || '') + '">') + '</div>';
+      var ef = E.anuidadeEfetiva({ anuidade: cheia, anuidade_tipo: t, anuidade_desc: f.anuidade_desc, anuidade_ate: f.anuidade_ate }, hoje());
+      if (cheia) an += '<span data-anuidade="1" style="font-size:12px;color:var(--cinza);line-height:1.5">Você paga <b>' + (ef ? 'R$ ' + ef.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'nada') + '</b> por ano' + (f.anuidade_ate ? ' até ' + E.dataBR(f.anuidade_ate) + ' (depois volta à cheia)' : '') + '. É esse valor que entra no custo do milheiro.</span>';
+    }
+    an += '<div class="lado" data-anuidade="1">' + campo('cAi', 'Paga anuidade desde (opcional)', '<input id="cAi" type="date" data-f="anuidade_inicio" value="' + esc(f.anuidade_inicio || '') + '">') +
+      campo('cAx', 'Cartão cancelado em', '<input id="cAx" type="date" data-f="cancelado_em" data-r="1" value="' + esc(f.cancelado_em || '') + '">') + '</div>' +
+      '<span data-anuidade="1" style="font-size:11.5px;color:var(--cinza);line-height:1.45">No custo do milheiro a anuidade entra <b>mês a mês</b> (1/12 por mês), a partir de quando você começou a usar o app (ou da data acima), e para no cancelamento.</span>';
+    h = h.replace(/(<div class="campo"><label class="lbl" for="cA">[\s\S]*?<\/div>)/, '$1' + an);
+    return emEtapas(h, { nomes: ['Cartão', 'Pontos e anuidade', 'Sala VIP e foto'], chave: 'cartaoPasso', salvar: 'cartaoSalvar', rodape: ['cartaoExcluir'], proximo: 'cartaoProximo',
+      passoDe: function (el) {
+        if (tem(el, '#cu,#cn,#cb,#cf,#ct,[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
+        if (tem(el, '#cp,#cd,#cc,#cA,#cAi,#cAx,[data-a="cartaoCobrand"]') || (el.getAttribute && el.getAttribute('data-anuidade'))) return 1;
+        if (tem(el, '[data-a="cartaoCor"]') || el.tagName === 'DETAILS') return 2;
+        return -1;
+      } });
+  };
+  A.cartaoProximo = function () {
+    var f = st.f, passo = Number(st.cartaoPasso) || 0;
+    if (passo === 0 && !String(f.nome || '').trim()) { H.toast('Dê um nome ao cartão'); return; }
+    A.etapaIr({ k: 'cartaoPasso', p: passo + 1 });
+  };
+  A.cartaoAnuidade = function (d) { st.f.anuidade_tipo = d.v === 'cheia' ? '' : d.v; APP.render(); };
+  var cartaoEditar96 = A.cartaoEditar;
+  A.cartaoEditar = function () { st.cartaoPasso = 0; return cartaoEditar96.apply(this, arguments); };
+  var cartaoSalvar96 = A.cartaoSalvar;
+  A.cartaoSalvar = function () {
+    var f = st.f, id = f.id, antes = (S.db.cartoes || []).length;
+    var t = f.anuidade_tipo === 'desconto' || f.anuidade_tipo === 'isenta' ? f.anuidade_tipo : '';
+    var extra = { link: /^https?:\/\//i.test(String(f.link || '').trim()) ? String(f.link).trim() : '', anuidade_tipo: t, anuidade_desc: t === 'desconto' ? Math.min(100, Number(H.soDigitos(f.anuidade_desc)) || 0) || '' : '',
+      anuidade_cond: t ? String(f.anuidade_cond || '').trim().slice(0, 80) : '', anuidade_ate: t && E.valida(f.anuidade_ate) ? f.anuidade_ate : '',
+      anuidade_inicio: E.valida(f.anuidade_inicio) ? f.anuidade_inicio : '', cancelado_em: E.valida(f.cancelado_em) ? f.cancelado_em : '' };
+    cartaoSalvar96.apply(this, arguments);
+    var c = id ? porId('cartoes', id) : ((S.db.cartoes || []).length > antes ? S.db.cartoes[S.db.cartoes.length - 1] : null);
+    if (c) S.salvar('cartoes', Object.assign({}, c, extra));
+  };
+  A.cartaoLinkIA = function () {
+    var f = st.f, url = String(f.link || '').trim();
+    if (!/^https?:\/\/\S+\.\S+/i.test(url)) { H.toast('Cole o link da página do cartão (https://…)'); return; }
+    f._linkLendo = true; f._linkResumo = ''; APP.render();
+    S.ia('ia_cartao', { url: url, nome: f.nome || '', amplo: true }).then(function (r) {
+      f._linkLendo = false;
+      var d = r.dados || {}, achou = [];
+      if (d.nome) { f.nome = d.nome; achou.push('nome'); }
+      if (d.banco) { f.banco = d.banco; achou.push('banco'); }
+      var p = d.programa && E.casarPrograma(d.programa, H.programas());
+      if (p) { f.programa_id = p.id; achou.push('programa ' + p.nome); if (d.cobranded) { f.cobranded = true; f.cobrand_programa_id = p.id; } }
+      else if (d.programa) achou.push('programa ' + d.programa + ' (não cadastrado)');
+      if (d.pts_por_dolar) { f.pts_por_dolar = String(d.pts_por_dolar); achou.push(String(d.pts_por_dolar).replace('.', ',') + ' pts/US$'); }
+      if (d.anuidade) { f.anuidade = String(d.anuidade); achou.push('anuidade'); }
+      if (d.anuidade_tipo && d.anuidade_tipo !== 'cheia') { f.anuidade_tipo = d.anuidade_tipo; if (d.anuidade_desc) f.anuidade_desc = String(d.anuidade_desc); if (d.anuidade_cond) f.anuidade_cond = d.anuidade_cond; achou.push(d.anuidade_tipo === 'isenta' ? 'isenção' : 'desconto'); }
+      if (d.vip_programa) {
+        var nomeVip = VIP_CHIPS.filter(function (n) { return n.toLowerCase().indexOf(String(d.vip_programa).toLowerCase().split(' ')[0]) === 0; })[0] || d.vip_programa;
+        f.vip_programa = nomeVip; f._vipOutro = VIP_CHIPS.indexOf(nomeVip) < 0; f.vip_acessos = d.vip_acessos ? String(d.vip_acessos) : ''; achou.push('sala VIP');
+      }
+      if ((d.salas_proprias || []).length) {
+        var ex = f._extras || (function () { try { return JSON.parse(f.vip_extras || '[]') || []; } catch (e) { return []; } })();
+        d.salas_proprias.forEach(function (n) { if (!ex.some(function (x) { return x.nome === n; })) ex.push({ nome: n, acessos: '', convidados: 0 }); });
+        f._extras = ex; achou.push('salas próprias');
+      }
+      if ((d.beneficios || []).length && !f.obs) f.obs = d.beneficios.join(' · ').slice(0, 300);
+      var fim = function () {
+        f._linkResumo = achou.length ? 'A IA preencheu: ' + esc(achou.join(', ')) + (r.foto ? ' e a foto' : '') + (r.via_pesquisa ? ' (o site não deixou ler; veio de uma pesquisa)' : '') + '. Confira as etapas antes de salvar.' : 'A IA não achou informações nessa página.';
+        if (st.f === f) APP.render(); H.toast(achou.length ? 'Cartão preenchido pela IA' : 'Nada encontrado na página');
+      };
+      if (r.foto && H.comprimir) H.comprimir(r.foto).then(function (m) { f.foto = m || r.foto; f._fotoNova = true; fim(); }, fim); else fim();
+    }).catch(function (e) { f._linkLendo = false; if (st.f === f) APP.render(); H.toast(e.message || 'Não consegui ler a página'); });
+  };
+  // ==================================================================== 9.7 — CUSTO DO MILHEIRO: anuidade mês a mês, com o detalhe por cartão
+  var telaCusto97 = T.custo;
+  T.custo = function () {
+    var h = telaCusto97(), c = E.custoMilheiro(S.db, hoje(), st.filtro && H.membro(st.filtro) ? st.filtro : '');
+    h = h.replace('Anuidade conta o valor anual cadastrado no cartão.', 'Anuidade entra mês a mês (1/12 por mês): só os meses em que você já acompanhava os pontos no app e o cartão existia, até o cancelamento.');
+    if ((c.cartoes || []).length) {
+      var b = '<details class="sanfona" data-sanfona="custoCartoes"' + (st.sanfonas && st.sanfonas.custoCartoes ? ' open' : '') + '><summary><span class="sf-t">Anuidade por cartão</span><span class="sf-r">' + c.cartoes.length + ' cartão(ões)</span></summary><div class="sf-c">' +
+        c.cartoes.map(function (k) {
+          return '<div class="linha" style="padding:6px 0"><span class="meio"><span class="n" style="font-size:14px">' + esc(k.nome || 'Cartão') + (k.cancelado ? ' <span class="badge" style="background:#F1F3F5;color:#868E96">cancelado</span>' : '') + '</span><span class="s">' +
+            (k.mensal ? 'R$ ' + k.mensal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '/mês' : 'isenta') + ' × ' + k.meses + ' ' + (k.meses === 1 ? 'mês' : 'meses') + '</span></span><b class="num">R$ ' + k.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b></div>';
+        }).join('') + '</div></details>';
+      var alvo = '<p style="margin:0;font-size:12px;line-height:1.6;color:var(--cinza)">Não entram';
+      h = h.indexOf(alvo) >= 0 ? h.replace(alvo, b + alvo) : h;
+    }
+    return h;
+  };
+
   var estPassos = document.createElement('style');
   estPassos.textContent = '.passos{display:flex;gap:6px;background:var(--fundo2);border-radius:14px;padding:4px}' +
     '.passos .passo{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:none;background:none;border-radius:11px;padding:8px 6px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cinza);cursor:pointer;min-height:40px}' +

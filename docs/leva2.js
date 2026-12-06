@@ -253,7 +253,13 @@
       h += '<section class="cartao" style="gap:12px"><button data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="border:none;background:none;padding:0;text-align:left" aria-label="Editar ' + esc(c.nome) + '">' + desenhoCartao(c) + '</button>' +
         '<div class="mini" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div style="background:var(--fundo2)"><small style="color:var(--cinza)">Pontua</small><b class="num" style="font-size:14px">' + (E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '—') + '</b></div>' +
         '<div style="background:' + (p ? H.claro(p.cor) : 'var(--fundo2)') + '"><small style="color:' + (p ? H.escuro(p.cor) : 'var(--cinza)') + '">Vai para</small><b style="font-size:14px;color:' + (p ? H.escuro(p.cor) : 'inherit') + '">' + esc(p ? p.nome : '—') + '</b></div>' +
-        '<div style="background:var(--fundo2)"><small style="color:var(--cinza)">Anuidade</small><b class="num" style="font-size:14px">' + (E.num(c.anuidade) ? brl(c.anuidade) : 'isenta') + '</b></div></div>' +
+        '<div style="background:var(--fundo2)"><small style="color:var(--cinza)">Anuidade' + (c.anuidade_cond ? ' · ' + esc(c.anuidade_cond) : '') + '</small><b class="num" style="font-size:14px">' + (function () {
+          var cheia = E.num(c.anuidade), ef = E.anuidadeEfetiva(c, H.hoje());
+          if (E.valida(c.cancelado_em) && c.cancelado_em <= H.hoje()) return 'cancelado<small style="display:block;font-weight:500;font-size:10.5px;color:var(--cinza)">em ' + E.dataBR(c.cancelado_em) + '</small>';
+          if (!cheia) return 'isenta';
+          if (ef === cheia) return brl(cheia);
+          return '<s style="color:var(--cinza);font-weight:500;font-size:12px">' + brl(cheia) + '</s> ' + (ef ? brl(ef) : 'isenta') + (E.valida(c.anuidade_ate) ? '<small style="display:block;font-weight:500;font-size:10.5px;color:var(--cinza)">até ' + E.dataBR(c.anuidade_ate) + '</small>' : '');
+        })() + '</b></div></div>' +
         ((ad.length || vips.length) ? '<div style="font-size:12px;color:var(--cinza)">' + (ad.length ? 'Adicional: ' + esc(ad.join(', ')) : '') + (vips.length ? (ad.length ? ' · ' : '') + 'Sala VIP: ' + esc(vips.map(function (v) { return v.nome; }).join(', ')) : '') + '</div>' : '') + '</section>';
     });
     return h + '</main>';
@@ -304,7 +310,8 @@
   T.reservas = function () {
     var f = filtroAtual(), hj = hoje();
     var lista = vivos('reservas').filter(function (r) { return r.tipo !== 'voo' && (!f || r.membro_id === f); }).sort(function (a, b) { return a.checkin < b.checkin ? 1 : -1; });
-    var futuras = lista.filter(function (r) { return r.situacao !== 'creditada' && r.situacao !== 'cancelada'; });
+    // em aberto: a próxima estadia primeiro; histórico: a mais recente primeiro
+    var futuras = lista.filter(function (r) { return r.situacao !== 'creditada' && r.situacao !== 'cancelada'; }).sort(function (a, b) { return a.checkin < b.checkin ? -1 : a.checkin > b.checkin ? 1 : 0; });
     var antigas = lista.filter(function (r) { return r.situacao === 'creditada' || r.situacao === 'cancelada'; });
     var h = '<main class="tela">' + topo('Reservas de hotel', '<button class="btn peq" data-a="reservaEditar" data-id="">+ Nova</button>') + chipsMembroFiltro();
     var receber = aReceberReservas(f);
@@ -332,7 +339,7 @@
     if (!ps.length) return h + '<div class="aviso ambar">Nenhum programa com ganho configurado. Em Programas › Accor ALL, informe "pontos a cada 10" = 25.</div>';
     h += '<div class="lado">' + campo('rm', 'Quem se hospeda', sel('rm', 'membro_id', opcoesMembros(), f.membro_id, 'data-r="1"')) + campo('rp', 'Programa', sel('rp', 'programa_id', ps.map(function (x) { return [x.id, x.nome]; }), f.programa_id, 'data-r="1"')) + '</div>';
     h += '<div class="lado">' + campo('rh', 'Hotel', inp('rh', 'hotel', f.hotel, 'type="text" maxlength="60" placeholder="ex.: Novotel Rio Preto"')) + campo('rc', 'Cidade', inp('rc', 'cidade', f.cidade, 'type="text" maxlength="40"')) + '</div>';
-    h += '<div class="lado">' + campo('ri', 'Check-in', inp('ri', 'checkin', f.checkin, 'type="date" data-r="1"')) + campo('ro', 'Check-out', inp('ro', 'checkout', f.checkout, 'type="date" data-r="1"')) + '</div>';
+    h += '<div class="grade3">' + campo('ri', 'Check-in', inp('ri', 'checkin', f.checkin, 'type="date" data-r="1"')) + campo('ro', 'Check-out', inp('ro', 'checkout', f.checkout, 'type="date" data-r="1"')) + campo('rre', 'Reserva feita em', inp('rre', 'reservado_em', f.reservado_em || '', 'type="date" data-r="1"')) + '</div>';
     h += '<div class="lado">' + campo('rv', 'Valor da reserva', inp('rv', 'valor', f.valor, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1"')) + campo('rmo', 'Moeda', sel('rmo', 'moeda', [['BRL', 'Real (R$)'], ['EUR', 'Euro (€)'], ['USD', 'Dólar (US$)']], f.moeda, 'data-r="1"')) + '</div>';
     var moedaProg = (p && p.ganho_moeda) || 'EUR';
     if (f.moeda !== moedaProg) h += campo('rx', 'Câmbio: 1 ' + moedaProg + ' = quantos ' + (f.moeda === 'USD' ? 'US$' : 'R$') + '?', inp('rx', 'cambio', f.cambio, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1" placeholder="ex.: 6,30"'));

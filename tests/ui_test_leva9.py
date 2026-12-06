@@ -11,6 +11,7 @@ os.makedirs(OUT, exist_ok=True)
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8773', '-d', DOCS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1)
 erros, falhas = [], []
+def etapa(pg, n): pg.click(f'.passos [data-p="{n}"]'); pg.wait_for_timeout(200)
 def ok(c, msg):
     print(('ok - ' if c else 'FALHOU: ') + msg)
     if not c: falhas.append(msg)
@@ -157,7 +158,7 @@ try:
         # 1º bônus à mão muda os dois
         pg.click(f'[data-a="clubeEditar"][data-id="{k["id"]}"]'); pg.wait_for_timeout(200)
         ok(pg.locator('[data-a="clubeSalvar"]').is_visible() and pg.locator('[data-a="clubeExcluir"]').count() == 1, 'ao editar, Salvar fica sempre à mão')
-        pg.click('[data-a="clubePasso"][data-p="2"]'); pg.wait_for_timeout(150)
+        pg.click('.passos [data-p="2"]'); pg.wait_for_timeout(150)
         pg.locator('#kbr').fill('2025-03'); pg.locator('#kbr').dispatch_event('change'); pg.wait_for_timeout(300)
         f = folha(pg)
         ok('25/03/2027 (10.000)' in f and '25/03/2026 · nível 3' in f, '1º bônus informado vale para o bônus e para a Experiência')
@@ -240,6 +241,84 @@ try:
         ok(depois == antes, 'crédito anterior ao saldo inicial não muda o saldo (%s → %s)' % (antes, depois))
         pg.evaluate("history.pushState({tela:'programa',param:'p_livelo'},''); MMApp.st.tela='programa'; MMApp.st.param='p_livelo'; MMApp.render(); true"); pg.wait_for_timeout(200)
         ok('já incluído no saldo inicial' in txt(pg), 'histórico mostra que já estava no saldo inicial')
+
+        # ---- 9.5: reserva em etapas; a data da reserva decide se desconta
+        pg.evaluate("MMApp.H.fecharFolha && MMApp.H.fecharFolha(); true"); pg.wait_for_timeout(200)
+        pg.evaluate("""(()=>{ const m=MMStore.db.membros[0].id; MMStore.salvar('programas',Object.assign({},MMStore.db.programas.find(p=>p.id==='p_accor'),{ganho_pts:25,ganho_moeda:'EUR'}));
+          let c=MMStore.db.contas.find(c=>c.programa_id==='p_accor'&&c.membro_id===m); if(!c){ c=MMStore.salvar('contas',{id:'c_acc9',membro_id:m,programa_id:'p_accor'}); }
+          MMStore.salvar('movimentos',{id:'mv_si_acc',conta_id:c.id,data:'2026-12-05',tipo:'saldo_inicial',pontos:20000,origem:'inicial'}); })(); true""")
+        ir('reservas')
+        pg.click('[data-a="reservaEditar"][data-id=""]'); pg.wait_for_timeout(200)
+        ok(pg.locator('.passos .passo').count() == 3 and pg.locator('#rre').input_value() == pg.evaluate("MMEngine.hojeISO()"), 'reserva nova em 3 etapas, “feita em” = hoje')
+        pg.select_option('#rp', 'p_accor'); pg.wait_for_timeout(150)
+        pg.fill('#rh', 'Sofitel Antigo'); pg.fill('#ri', '2027-05-10'); pg.locator('#ri').dispatch_event('change'); pg.fill('#ro', '2027-05-12'); pg.locator('#ro').dispatch_event('change')
+        pg.fill('#rre', '2026-11-20'); pg.locator('#rre').dispatch_event('change'); pg.wait_for_timeout(150)
+        pg.click('[data-a="reservaProximo"]'); pg.wait_for_timeout(200)
+        pg.click('[data-a="reservaComPontos"]'); pg.wait_for_timeout(150)
+        pg.locator('#rpu').press_sequentially('8000'); pg.locator('#rpv').press_sequentially('40000'); pg.wait_for_timeout(900)
+        ok('antes do saldo inicial de 05/12/2026' in folha(pg) and 'não desconta de novo' in folha(pg), 'reserva feita antes do saldo inicial: não desconta')
+        pg.click('[data-a="reservaProximo"]'); pg.wait_for_timeout(200)
+        pg.click('[data-a="reservaSalvar"]'); pg.wait_for_timeout(300)
+        saldo_acc = lambda: pg.evaluate("(()=>{ const r=MMEngine.resumo(MMStore.db, MMEngine.hojeISO()); return r.contas.filter(x=>x.programa.id==='p_accor').reduce((s,x)=>s+x.calc.saldo,0); })()")
+        s0 = saldo_acc()
+        r = pg.evaluate("MMStore.db.reservas.find(x=>x.hotel==='Sofitel Antigo')")
+        mv = pg.evaluate(f"MMStore.db.movimentos.find(m=>m.id==='{r['mov_resgate']}')")
+        ok(r['reservado_em'] == '2026-11-20' and mv and mv['data'] == '2026-11-20', 'resgate registrado na data da reserva')
+        # nova reserva feita hoje: desconta
+        pg.click('[data-a="reservaEditar"][data-id=""]'); pg.wait_for_timeout(200)
+        pg.select_option('#rp', 'p_accor'); pg.fill('#rh', 'Mercure Novo'); pg.fill('#ri', '2027-01-15'); pg.locator('#ri').dispatch_event('change'); pg.fill('#ro', '2027-01-16'); pg.locator('#ro').dispatch_event('change')
+        etapa(pg, 1); pg.click('[data-a="reservaComPontos"]'); pg.wait_for_timeout(150)
+        pg.locator('#rpu').press_sequentially('2000'); pg.locator('#rpv').press_sequentially('10000'); pg.wait_for_timeout(900)
+        ok('saem do saldo' in folha(pg), 'reserva feita hoje: os pontos saem do saldo' + ('' if 'saem do saldo' in folha(pg) else ' :: ' + folha(pg)[-900:].replace(chr(10),' | ')))
+        etapa(pg, 2); pg.click('[data-a="reservaSalvar"]'); pg.wait_for_timeout(300)
+        ok(saldo_acc() == s0 - 2000, 'só a reserva feita depois do saldo inicial desconta (−2.000)')
+        cards = pg.locator('section.cartao:has([data-a="reservaCreditar"])').all_inner_texts()
+        ordem = [t for t in cards if 'Mercure Novo' in t or 'Sofitel Antigo' in t]
+        ok(len(ordem) == 2 and 'Mercure Novo' in ordem[0], 'reservas em aberto: a próxima primeiro (jan antes de mai)')
+
+        # ---- 9.6: cartão pelo link, anuidade com isenção, em etapas
+        pg.evaluate("""window._cart=null; MMStore.ia = function (a, d) { window._cart = {a:a, d:d}; return Promise.resolve({ provedor: 'gemini', via_pesquisa: false,
+          dados: { nome: 'Azul Itaucard Infinite', banco: 'Itaú', programa: 'TudoAzul', pts_por_dolar: 3.5, cobranded: true, anuidade: 1200, anuidade_tipo: 'isenta', anuidade_cond: 'gasto de R$ 5 mil/mês', vip_programa: 'LoungeKey', vip_acessos: 4, salas_proprias: [], beneficios: ['Seguro viagem'] },
+          foto: null }); }; true""")
+        ir('cartoes')
+        pg.click('[data-a="cartaoEditar"][data-id=""]'); pg.wait_for_timeout(200)
+        ok(pg.locator('.passos .passo').count() == 3 and pg.locator('#cu').is_visible(), 'cartão novo em etapas, com o link na primeira')
+        pg.fill('#cu', 'https://www.itau.com.br/cartoes/azul'); pg.click('[data-a="cartaoLinkIA"]'); pg.wait_for_timeout(400)
+        ok(pg.evaluate("window._cart.a") == 'ia_cartao' and pg.locator('#cn').input_value() == 'Azul Itaucard Infinite', 'IA preencheu pelo link')
+        ok('A IA preencheu' in folha(pg), 'mostra o que a IA preencheu')
+        pg.click('[data-a="cartaoProximo"]'); pg.wait_for_timeout(200)
+        ok(pg.locator('#cp').input_value() == 'p_azul' and pg.locator('#cd').input_value() in ('3.5', '3,5'), 'programa e pontos por dólar preenchidos')
+        ok(pg.locator('[data-a="cartaoAnuidade"][data-v="isenta"].on').count() == 1 and pg.locator('#cAc').input_value() == 'gasto de R$ 5 mil/mês', 'isenção e condição preenchidas')
+        ok('Você paga nada por ano' in folha(pg), 'mostra que a anuidade sai de graça')
+        pg.screenshot(path=f'{OUT}/08-cartao-etapa2.png', full_page=True)
+        pg.click('[data-a="cartaoProximo"]'); pg.wait_for_timeout(200)
+        ok(pg.locator('[data-a="cartaoVipProg"][data-v="LoungeKey"].on').count() == 1, 'sala VIP LoungeKey vinda do link')
+        pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
+        k = pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Azul Itaucard Infinite')")
+        ok(k['anuidade_tipo'] == 'isenta' and k['link'] == 'https://www.itau.com.br/cartoes/azul' and k['anuidade'] == 1200, 'cartão salvo com link e isenção')
+        t = pg.locator('section.cartao:has-text("Azul Itaucard Infinite")').inner_text()
+        ok('isenta' in t and '1.200' in t, 'lista mostra a anuidade cheia riscada e "isenta"')
+        ok(pg.evaluate("MMEngine.custoMilheiro(MMStore.db, MMEngine.hojeISO()).anuidades") == pg.evaluate("MMStore.db.cartoes.filter(c=>!c.excluido&&c.nome!=='Azul Itaucard Infinite').reduce((s,c)=>s+MMEngine.anuidadeEfetiva(c,MMEngine.hojeISO()),0)"), 'cartão isento não pesa no custo do milheiro')
+
+        # ---- 9.7: voucher em moeda estrangeira com valor em R$; anuidade mês a mês
+        pg.evaluate("""MMStore.salvar('config',{id:'cotacoes',valor:JSON.stringify({data:MMEngine.hojeISO(),fonte:'AwesomeAPI',EUR:6.3,USD:5.4,CAD:3.9,GBP:7,ARS:0.005})});
+          MMStore.salvar('vouchers',{id:'vcad',membro_id:MMStore.db.membros[0].id,emissor:'Air Canada',descricao:'Crédito de viagem',tipo:'dinheiro',valor:500,moeda:'CAD',situacao:'ativo'}); true""")
+        ir('vouchers')
+        t = pg.locator('section.cartao:has-text("Air Canada")').inner_text()
+        t = t.replace('\xa0', ' ')
+        ok('≈ R$ 1.950,00' in t and '1 CAD = R$ 3,90' in t, 'voucher de 500 CAD mostra ≈ R$ 1.950,00 embaixo')
+        ir('custo')
+        pg.click('details[data-sanfona="custoCartoes"] > summary'); pg.wait_for_timeout(150)
+        t = txt(pg)
+        ok('Anuidade por cartão' in t and 'isenta × 1 mês' in t and 'mês a mês' in t, 'custo do milheiro mostra a anuidade mês a mês por cartão')
+        pg.screenshot(path=f'{OUT}/09-custo.png', full_page=True)
+        ir('cartoes')
+        pg.click('section.cartao:has-text("Azul Itaucard Infinite") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        etapa(pg, 1)
+        pg.fill('#cAx', pg.evaluate("MMEngine.hojeISO()")); pg.locator('#cAx').dispatch_event('change'); pg.wait_for_timeout(150)
+        pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Azul Itaucard Infinite').cancelado_em") == pg.evaluate("MMEngine.hojeISO()"), 'data de cancelamento gravada no cartão')
+        ok('cancelado' in pg.locator('section.cartao:has-text("Azul Itaucard Infinite")').inner_text(), 'lista mostra o cartão cancelado')
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

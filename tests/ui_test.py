@@ -77,7 +77,12 @@ try:
         pg.screenshot(path=f'{OUT}/04-carteira.png', full_page=True)
 
         # detalhe Livelo
-        pg.click('.linha:has-text("Livelo")')
+        # tocar no saldo abre o extrato; o lápis abre os ajustes do programa (leva 9.5)
+        pg.click('.linha-prog:has-text("Livelo") .linha-abrir')
+        pg.wait_for_selector('h1:has-text("Extrato")')
+        ok(pg.locator('#exp').input_value() == 'p_livelo', 'tocar no Livelo da carteira abre o extrato do Livelo')
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(200)
+        pg.click('.linha-prog:has-text("Livelo") .lapis')
         pg.wait_for_selector('h1:has-text("Livelo")')
         corpo = pg.locator('main').inner_text()
         ok('não vence · clube' in corpo, 'Eu com clube: não vence')

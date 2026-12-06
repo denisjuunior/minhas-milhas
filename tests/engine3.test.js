@@ -49,7 +49,7 @@ test('clube: um crédito por mês a partir do início, só depois do dia, id fix
 test('custo do milheiro: anuidade + clube + compras ÷ pontos ganhos (sem saldo inicial e sem transferência)', () => {
   const d = db();
   d.movimentos = [
-    mov('i', 'c1', 200000, { tipo: 'saldo_inicial' }),
+    mov('i', 'c1', 200000, { tipo: 'saldo_inicial', data: '2026-01-01' }),
     mov('k1', 'c1', 2000, { origem: 'clube', valor_pago: 69.9, data: '2026-10-12' }),
     mov('k2', 'c1', 2000, { origem: 'clube', valor_pago: 69.9, data: '2026-11-12' }),
     mov('cart', 'c1', 46000, { origem: 'cartao', data: '2026-06-01' }),
@@ -395,4 +395,37 @@ test('leva 9.4: lançamento com data anterior ao saldo inicial não soma (já es
   assert.equal(E.extrato(db, { de: '2026-11-01', ate: '2026-12-31' }, '2026-12-06').total, 243965 + 110);
   // divisão de pontos também ignora o que é anterior
   assert.deepEqual(E.partesDivididas([{ conta_id: 'c', data: '2026-11-01', tipo: 'credito', pontos: 1000, divide_com: 'a', divide_pct: 50 }, { conta_id: 'c', data: '2026-12-01', tipo: 'saldo_inicial', pontos: 10 }]), {});
+});
+
+test('leva 9.6: anuidade com desconto ou isenção entra no custo do milheiro pelo valor pago', () => {
+  assert.equal(E.anuidadeEfetiva({ anuidade: 1200 }), 1200);
+  assert.equal(E.anuidadeEfetiva({ anuidade: 1200, anuidade_tipo: 'isenta' }, '2026-12-06'), 0);
+  assert.equal(E.anuidadeEfetiva({ anuidade: 1200, anuidade_tipo: 'desconto', anuidade_desc: 50 }, '2026-12-06'), 600);
+  assert.equal(E.anuidadeEfetiva({ anuidade: 1200, anuidade_tipo: 'isenta', anuidade_ate: '2026-12-01' }, '2026-12-06'), 1200);   // venceu a isenção
+  assert.equal(E.anuidadeEfetiva({ anuidade: 1200, anuidade_tipo: 'isenta', anuidade_ate: '2027-12-01' }, '2026-12-06'), 0);
+  const db = { cartoes: [{ id: 'a', anuidade: 1200, anuidade_tipo: 'desconto', anuidade_desc: 50 }, { id: 'b', anuidade: 600, anuidade_tipo: 'isenta' }], clubes: [], compras: [], movimentos: [], contas: [], programas: [] };
+  assert.equal(E.custoMilheiro(db, '2026-12-06').anuidades, 600);
+});
+
+
+test('leva 9.7: anuidade entra mês a mês — desde o início no app, até o cancelamento', () => {
+  const base = () => ({ membros: [{ id: 'eu' }], programas: [{ id: 'p' }], contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'p' }], clubes: [], compras: [],
+    movimentos: [mov('i', 'c1', 243965, { tipo: 'saldo_inicial', data: '2026-12-05' }), mov('a', 'c1', 212, { data: '2026-12-06' })], cartoes: [] });
+  // começou a usar o app em dezembro: 1 mês de anuidade (R$ 276/ano = 23/mês), não o ano todo
+  let d = base(); d.cartoes = [{ id: 'k', membro_id: 'eu', nome: 'Black', anuidade: 276 }];
+  let c = E.custoMilheiro(d, '2026-12-06');
+  assert.equal(c.anuidades, 23); assert.equal(c.cartoes[0].meses, 1); assert.equal(c.cartoes[0].mensal, 23);
+  // 6 meses depois: 7 meses (dez a jun)
+  d.movimentos.push(mov('b', 'c1', 1000, { data: '2027-06-10' }));
+  assert.equal(E.custoMilheiro(d, '2027-06-15').anuidades, 161);
+  // cancelou em fev/27: para de contar
+  d.cartoes[0].cancelado_em = '2027-02-10';
+  c = E.custoMilheiro(d, '2027-06-15');
+  assert.equal(c.anuidades, 69); assert.equal(c.cartoes[0].cancelado, true);
+  // sem saldo inicial e sem data: no máximo 12 meses
+  d = base(); d.movimentos = []; d.cartoes = [{ id: 'k', membro_id: 'eu', anuidade: 1200 }];
+  assert.equal(E.custoMilheiro(d, '2026-12-06').anuidades, 1200);
+  // paga anuidade desde (cartão novo em set/27)
+  d = base(); d.cartoes = [{ id: 'k', membro_id: 'eu', anuidade: 1200, anuidade_inicio: '2027-09-20' }];
+  assert.equal(E.custoMilheiro(d, '2027-12-01').anuidades, 400);
 });

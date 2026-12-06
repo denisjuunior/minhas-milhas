@@ -41,7 +41,7 @@ function criarAmbiente(opts = {}) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     CacheService: { getScriptCache: () => ({ get: k => cacheMem[k] || null, put: (k, v) => { cacheMem[k] = v; } }) },
     Utilities: {
-      base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
+      base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'), base64Encode: b => Buffer.from(b).toString('base64'),
       computeDigest: (_, s) => require('crypto').createHash('sha256').update(s).digest(),
       DigestAlgorithm: { SHA_256: 'sha256' },
       formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10),
@@ -51,6 +51,8 @@ function criarAmbiente(opts = {}) {
     UrlFetchApp: { fetchAll: (reqs) => { ctx.__fetchAll = (ctx.__fetchAll || 0) + 1; return reqs.map(r => { const k = Object.keys(opts.feeds || {}).find(k => r.url.indexOf(k) >= 0);
         return k ? { getResponseCode: () => 200, getContentText: () => opts.feeds[k] } : { getResponseCode: () => 404, getContentText: () => '' }; }); },
       fetch: (url, o) => { fetches.push(url);
+      if (opts.paginas && opts.paginas[url]) { const pg = opts.paginas[url]; return { getResponseCode: () => pg.codigo, getContentText: () => pg.texto || '',
+        getBlob: () => ({ getContentType: () => pg.imagem || 'text/html', getBytes: () => [1, 2, 3, 4] }) }; }
       if (/seats\.aero/.test(url)) { ctx.__seats = (ctx.__seats || []).concat([{ url, chave: o.headers['Partner-Authorization'] }]); const r = opts.seats || { data: [] }; return { getResponseCode: () => r.codigo || 200, getContentText: () => JSON.stringify(r) }; }
       if (/api\.anthropic\.com/.test(url) && opts.claudeSeq) { const corpo = JSON.parse(o.payload); ctx.__claude.push({ corpo }); const passo = opts.claudeSeq[Math.min(ctx.__claude.length - 1, opts.claudeSeq.length - 1)];
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: passo.stop, content: [{ type: 'text', text: passo.text }] }) }; }
@@ -379,7 +381,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'vip_salas');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'cancelado_em');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -621,7 +623,7 @@ test('leva 8.2: IA pesquisa as salas VIP do cartão (salas próprias + programas
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp }); g2.setup();
   assert.equal(g2.post({ token: 'T-OK', acao: 'ia_salas', cartao: 'LATAM Pass Black' }).provedor, 'gemini');
   // colunas novas no fim
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-2), ['vip_extras', 'vip_salas']);
+  { const cc = g.__sheets.Cartoes.data[0]; assert.ok(cc.indexOf('vip_salas') === cc.indexOf('vip_extras') + 1 && cc.indexOf('vip_extras') > 15); }
   assert.equal(g.__sheets.SalaVIP.data[0].slice(-1)[0], 'cartao_item');
 });
 
@@ -700,4 +702,22 @@ test('leva 9: assentos com milhas pelo seats.aero (chave opcional) e oportunidad
   // award_plano pelo app
   const ap = g.post({ token: 'T-OK', acao: 'award_plano', id: 'pl1' });
   assert.equal(ap.ok, true); assert.equal(ap.itens.length, 2);
+});
+
+test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da anuidade', () => {
+  const html = '<html><head><meta property="og:image" content="/img/logo-banco.png"><title>Cartão Azul Infinite</title></head><body>' +
+    '<img src="https://cdn.banco.com/cartoes/azul-infinite-frente.png" alt="Cartão Azul Infinite"><p>' + 'Anuidade de R$ 1.200 isenta com gasto de R$ 5 mil por mês. Acumule 3,5 pontos por dólar no TudoAzul. LoungeKey com 4 acessos. '.repeat(6) + '</p></body></html>';
+  const resp = { nome: 'Azul Itaucard Infinite', banco: 'Itaú', programa: 'TudoAzul', pts_por_dolar: '3,5', cobranded: true, anuidade: 1200, anuidade_tipo: 'isenta', anuidade_cond: 'gasto de R$ 5 mil/mês',
+    sala_vip: { programa: 'LoungeKey', acessos_ano: 4 }, salas_proprias: [], beneficios: ['Seguro viagem'], imagem: 'https://cdn.banco.com/cartoes/azul-infinite-frente.png' };
+  const g = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 200, texto: html }, 'https://cdn.banco.com/cartoes/azul-infinite-frente.png': { codigo: 200, imagem: 'image/png' } } }); g.setup();
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_cartao', url: 'nada' }).erro, 'ia_cartao');
+  const r = g.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.dados.nome, 'Azul Itaucard Infinite'); assert.equal(r.dados.pts_por_dolar, 3.5); assert.equal(r.dados.anuidade_tipo, 'isenta'); assert.equal(r.dados.vip_programa, 'LoungeKey'); assert.equal(r.dados.vip_acessos, 4);
+  assert.match(r.foto || '', /^data:image\/png;base64,/); assert.equal(r.via_pesquisa, false);
+  // site bloqueado: pesquisa (sem foto)
+  const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
+  const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
+  assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-7), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em']);
 });

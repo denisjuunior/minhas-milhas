@@ -10,6 +10,7 @@ os.makedirs(OUT, exist_ok=True)
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8767', '-d', DOCS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1)
 erros, falhas = [], []
+def etapa(pg, n): pg.click(f'.passos [data-p="{n}"]'); pg.wait_for_timeout(200)
 def ok(c, msg):
     print(('ok - ' if c else 'FALHOU: ') + msg)
     if not c: falhas.append(msg)
@@ -60,7 +61,7 @@ try:
         ok('não vencem (regra do programa)' in txt(pg), 'vencimentos: MileagePlus aparece como "não vencem"')
 
         # ---- Conferir saldo
-        pg.click('.nav button:has-text("Carteira")'); pg.click('.linha:has-text("Livelo")')
+        pg.click('.nav button:has-text("Carteira")'); pg.click('.linha-prog:has-text("Livelo") .lapis')
         pg.click('[data-a="conferir"] >> nth=0'); pg.fill('#cfs', '243965'); pg.wait_for_timeout(800)
         ok('+3.965' in pg.locator('.folha').inner_text(), 'conferir mostra o ajuste +3.965')
         pg.click('[data-a="conferirSalvar"]'); pg.wait_for_timeout(300)
@@ -150,7 +151,9 @@ try:
         pg.click('#rh'); pg.wait_for_timeout(200)
         ok(pg.locator('#ri').input_value() == '2027-03-10' and pg.locator('#ro').input_value() == '2027-03-14', 'datas digitadas pelo teclado ficam certas (%s / %s)' % (pg.locator('#ri').input_value(), pg.locator('#ro').input_value()))
         pg.click('#rh'); pg.fill('#rh', 'Pullman Paris')
+        etapa(pg, 1)
         pg.select_option('#rmo', 'EUR'); pg.wait_for_timeout(200); pg.fill('#rv', '40000'); pg.wait_for_timeout(800)
+        etapa(pg, 2)
         fol = pg.locator('.folha').inner_text()
         ok('Qatar Airways' in fol and '+200 pts' in fol, 'previsão mostra +200 na Qatar (5 a cada €10)')
         ok(pg.evaluate("MMApp.st.f.checkin") == '2027-03-10', 'data guardada na reserva')

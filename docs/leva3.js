@@ -323,6 +323,16 @@
     if (v.tipo === 'pontos') { var p = H.programa(v.programa_id); return pts(v.valor) + ' pts' + (p ? ' ' + p.nome : ''); }
     try { return Number(v.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: v.moeda || 'BRL' }); } catch (e) { return (v.moeda || '') + ' ' + v.valor; }
   }
+  /* Voucher em moeda estrangeira: quanto vale em reais pela cotação do dia (leva 9.7). Usa o saldo, se já teve uso parcial. */
+  function emReais(v) {
+    if (v.tipo === 'pontos' || !v.moeda || v.moeda === 'BRL' || !H.cotacao) return '';
+    var tx = H.cotacao(v.moeda, 'BRL'); if (!tx) { if (H.atualizarCotacoes) H.atualizarCotacoes(false); return ''; }
+    var sv = E.saldoVoucher ? E.saldoVoucher(v) : { saldo: E.num(v.valor) }, base = sv.usado ? sv.saldo : E.num(v.valor);
+    var c = (S.db.config || []).find(function (x) { return x.id === 'cotacoes'; }), dt = '';
+    try { dt = JSON.parse(c.valor).data; } catch (e) {}
+    return '≈ ' + (base * tx).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + (sv.usado ? ' (saldo)' : '') + ' <span style="font-weight:500;color:var(--cinza)">· 1 ' + esc(v.moeda) + ' = R$ ' + tx.toFixed(2).replace('.', ',') + (dt ? ' em ' + E.dataBR(dt) : '') + '</span>';
+  }
+  H.voucherEmReais = emReais;
   function situacao(v) {
     if (v.situacao === 'usado') return ['usado', '#F1F3F5', '#868E96'];
     if (E.valida(v.validade) && v.validade < hoje()) return ['vencido', '#FFE3E3', '#A51111'];
@@ -341,7 +351,7 @@
     lista.forEach(function (v) {
       var s = situacao(v), m = H.membro(v.membro_id), conf = st.revelarCod === v.id;
       h += '<section class="cartao" style="gap:8px;' + (v.situacao === 'usado' ? 'opacity:.6' : '') + '"><div class="topo" style="align-items:flex-start"><div><div style="font-size:15px;font-weight:800">' + esc(v.emissor || 'Voucher') + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(v.descricao || '') + (v.descricao ? ' · ' : '') + esc(m ? m.nome : '') + '</div></div><span class="badge" style="background:' + s[1] + ';color:' + s[2] + '">' + s[0] + '</span></div>' +
-        '<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="num" style="font-size:24px;font-weight:800">' + esc(valorVoucher(v)) + '</span><span style="font-size:12px;color:var(--cinza)">' + (v.validade ? 'válido até ' + E.dataBR(v.validade) : 'sem validade') + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="num" style="font-size:24px;font-weight:800">' + esc(valorVoucher(v)) + (emReais(v) ? '<small style="display:block;font-size:12.5px;font-weight:600;color:var(--suave);letter-spacing:0">' + emReais(v) + '</small>' : '') + '</span><span style="font-size:12px;color:var(--cinza)">' + (v.validade ? 'válido até ' + E.dataBR(v.validade) : 'sem validade') + '</span></div>' +
         (v.codigo ? '<div style="display:flex;align-items:center;gap:8px;background:var(--fundo2);border-radius:12px;padding:8px 10px"><span class="num" style="flex:1;font-size:14px;font-weight:700;letter-spacing:.05em;word-break:break-all">' + (conf ? esc(v.codigo) : '••••••' + esc(String(v.codigo).slice(-3))) + '</span><button class="icone" style="width:34px;height:34px;background:#fff" data-a="voucherVer" data-id="' + esc(v.id) + '" aria-label="Mostrar código">' + ic('olho', 16) + '</button><button class="icone" style="width:34px;height:34px;background:#fff" data-a="copiarTexto" data-v="' + esc(v.codigo) + '" aria-label="Copiar código">' + ic('copiar', 16) + '</button></div>' : '') +
         '<div class="chips">' + (v.link ? '<a class="btn sec peq" href="' + esc(v.link) + '" target="_blank" rel="noopener" style="text-decoration:none">' + ic('abrir', 15) + ' Abrir</a>' : '') +
         '<button class="btn sec peq" data-a="voucherEditar" data-id="' + esc(v.id) + '">' + ic('editar', 15) + ' Editar</button>' + (v.situacao !== 'usado' ? '<button class="btn sec peq" data-a="voucherUsado" data-id="' + esc(v.id) + '">Marcar como usado</button>' : '') + '</div></section>';

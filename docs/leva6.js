@@ -95,7 +95,7 @@
       if (!r.mov_resgate) return;
       var m = porId('movimentos', r.mov_resgate);
       if (m && E.vivo(m) && m.origem === 'resgate') { S.excluir('movimentos', m.id); n++; }
-      S.salvar('reservas', Object.assign({}, r, { mov_resgate: '', descontar: false }));
+      S.salvar('reservas', Object.assign({}, r, { mov_resgate: '', descontar: false, reservado_em: '' }));
     });
     S.salvar('config', { id: 'mig_l6_resgate', valor: JSON.stringify({ data: hoje(), desfeitos: n }) });
     if (n) H.toast(n + ' reserva(s) antiga(s) paga(s) com pontos não descontam mais do saldo');
@@ -112,17 +112,17 @@
   var buscandoCot = false;
   function atualizarCotacoes(forcar) {
     var c = cotacoes();
-    if (buscandoCot || (!forcar && c.data === hoje()) || !navigator.onLine) return Promise.resolve(c);
+    if (buscandoCot || (!forcar && c.data === hoje() && c.ARS) || !navigator.onLine) return Promise.resolve(c);
     buscandoCot = true;
-    var direto = fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL,USD-BRL,CAD-BRL,GBP-BRL').then(function (r) { if (!r.ok) throw new Error('cotação'); return r.json(); }).then(function (j) {
+    var direto = fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL,USD-BRL,CAD-BRL,GBP-BRL,ARS-BRL,CLP-BRL,JPY-BRL,CNY-BRL,CHF-BRL,AUD-BRL,MXN-BRL').then(function (r) { if (!r.ok) throw new Error('cotação'); return r.json(); }).then(function (j) {
       var out = { data: hoje(), fonte: 'AwesomeAPI' };
-      ['EUR', 'USD', 'CAD', 'GBP'].forEach(function (m) { var x = j[m + 'BRL']; if (x && Number(x.bid) > 0) out[m] = Number(x.bid); });
+      ['EUR', 'USD', 'CAD', 'GBP', 'ARS', 'CLP', 'JPY', 'CNY', 'CHF', 'AUD', 'MXN'].forEach(function (m) { var x = j[m + 'BRL']; if (x && Number(x.bid) > 0) out[m] = Number(x.bid); });
       if (!out.EUR) throw new Error('cotação');
       return out;
     });
     return direto.catch(function () { return S.ia('cotacoes', {}).then(function (r) { return r.cotacoes; }); }).then(function (out) {
       buscandoCot = false;
-      if (out && out.EUR) { S.salvar('config', { id: 'cotacoes', valor: JSON.stringify(out) }); if (st.folha === 'reserva' || st.folha === 'voo') APP.render(); }
+      if (out && out.EUR) { S.salvar('config', { id: 'cotacoes', valor: JSON.stringify(out) }); if (st.folha === 'reserva' || st.folha === 'voo' || st.tela === 'vouchers') APP.render(); }
       return out;
     }).catch(function () { buscandoCot = false; return c; });
   }
