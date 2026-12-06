@@ -41,13 +41,26 @@ a{color:var(--roxo)}
   .tela{margin-left:calc(232px + max(0px, (100vw - 232px - 760px)/2));max-width:760px;padding:36px 40px 48px}
   .nav .so-desk{display:flex !important}
   .nav .so-mob{display:none !important}
-  .nav .nav-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--cinza);padding:14px 12px 4px;min-height:0}
-  .nav{overflow-y:auto}
+  .nav{overflow-y:auto;gap:2px;padding:24px 12px 20px;scrollbar-width:thin}
+  .nav button{min-height:40px;font-size:14px;text-align:left}
+  .nav button svg{flex:none}
+  .nav .nav-rot{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .nav .nav-grupo{display:flex;flex-direction:column;gap:2px;margin-top:10px;padding-top:8px;border-top:1px solid var(--linha)}
+  .nav .nav-grupo .nav-sec{min-height:30px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--cinza);padding:0 8px 0 12px;gap:6px;border-radius:8px}
+  .nav .nav-grupo .nav-sec:hover{background:var(--fundo2);color:var(--tinta)}
+  .nav .nav-sec .nav-rot{flex:1}
+  .nav .nav-sec .nav-seta{display:flex;transition:transform .15s;transform:rotate(90deg)}
+  .nav .nav-grupo.fechado .nav-sec .nav-seta{transform:none}
+  .nav .nav-qtd{font-size:10px;background:var(--fundo2);border-radius:8px;padding:1px 6px;letter-spacing:0}
+  .nav button:not(.nav-sec):not(.mais):hover{background:var(--fundo2)}
+  .nav .nav-fim{margin-top:10px;border-top:1px solid var(--linha);border-radius:0 0 12px 12px;padding-top:4px}
   /* janelas no computador: centralizadas, sem colar no rodapé */
   #app .folha{top:50%;bottom:auto;left:calc(50% + 116px);right:auto;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 300px));max-height:90vh;border-radius:24px;padding:18px 24px 24px;margin:0}
   #app .folha .alca{display:none}
 }
 .so-desk{display:none !important}
+.nav-grupo{display:none}
+.nav .nav-rot{white-space:nowrap}
 details summary{list-style:none} details summary::-webkit-details-marker{display:none}
 details summary::before{content:"▸ ";color:var(--cinza)} details[open] summary::before{content:"▾ "}
 

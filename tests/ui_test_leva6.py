@@ -274,7 +274,7 @@ try:
         # ---- Menu lateral organizado
         pg.set_viewport_size({'width': 1366, 'height': 860}); pg.wait_for_timeout(300)
         secs = pg.locator('.nav .nav-sec').all_inner_texts()
-        ok([x.upper() for x in secs] == ['GANHAR PONTOS', 'VIAGENS', 'USAR E TRANSFERIR', 'AJUSTES'], 'menu lateral em grupos: %s' % secs)
+        ok([x.upper() for x in secs] == ['GANHAR PONTOS', 'VIAGENS', 'OPORTUNIDADES', 'AJUSTES'], 'menu lateral em grupos: %s' % secs)
         ok(pg.locator('.nav button:visible:has-text("Sala VIP")').count() == 1, 'Sala VIP aparece uma vez só no computador')
         pg.screenshot(path=f'{OUT}/05-desktop.png')
         pg.set_viewport_size({'width': 390, 'height': 844}); pg.wait_for_timeout(300)

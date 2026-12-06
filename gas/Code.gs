@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.8.0';
+var VERSAO_API = '1.9.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -41,13 +41,15 @@ var TABELAS = {
   // leva 6.2 — histórico de promoções de transferência (IA ou anotadas à mão)
   promocoes:  ['id', 'origem', 'destino', 'origem_id', 'destino_id', 'bonus_pct', 'bonus_min', 'condicao', 'inicio', 'fim', 'fonte', 'encontrada_em', 'origem_registro', 'obs', 'atualizado_em', 'excluido'],
   // leva 7 — metas de viagem
-  metas:      ['id', 'titulo', 'membro_id', 'programa_id', 'pontos', 'classe', 'data_alvo', 'pessoas', 'obs', 'concluida', 'atualizado_em', 'excluido']
+  metas:      ['id', 'titulo', 'membro_id', 'programa_id', 'pontos', 'classe', 'data_alvo', 'pessoas', 'obs', 'concluida', 'atualizado_em', 'excluido'],
+  // leva 9 — planos de viagem guardados (pesquisa da IA + acompanhamento de oportunidades e assentos com milhas)
+  planos:     ['id', 'pedido', 'origem', 'quando', 'pessoas', 'classes', 'data', 'resultado', 'acompanhar', 'palavras', 'iata_origem', 'iata_destino', 'janela_ini', 'janela_fim', 'cabine', 'milhas_max', 'award', 'award_em', 'membro_id', 'atualizado_em', 'excluido']
 };
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
-  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas' };
-var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1 };
-var CAMPOS_NUM = { ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+  clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas', planos: 'Planos_Viagem' };
+var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1 };
+var CAMPOS_NUM = { milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
@@ -65,6 +67,7 @@ function doPost(e) {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var email = verificarLogin_(req.token);
     var ac = acesso_(email), r;
+    ACAO_ = String(req.acao || '');
     if (ac.papel !== 'admin' && req.acao !== 'ping' && req.acao !== 'pull' && req.acao !== 'cotacoes') throw erro_('somente_leitura', 'Seu acesso é só para consultar.');
     if (req.acao === 'ping') r = { email: email, papel: ac.papel, membro_id: ac.membro_id || '' };
     else if (req.acao === 'pull') { r = pull_(req.desde || ''); if (ac.papel !== 'admin') r.dados = filtrarParaMembro_(r.dados, ac.membro_id); r.papel = ac.papel; r.membro_id = ac.membro_id || ''; }
@@ -81,6 +84,9 @@ function doPost(e) {
     else if (req.acao === 'ia_noticias') r = iaNoticias_(req);
     else if (req.acao === 'noticias_rss') r = noticiasRss_(req);
     else if (req.acao === 'ia_salas') r = iaSalas_(req);
+    else if (req.acao === 'ia_uso') r = iaUso_();
+    else if (req.acao === 'award_busca') r = awardBusca_(req);
+    else if (req.acao === 'award_plano') r = awardPlano_(req);
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
@@ -488,26 +494,59 @@ function claude_(texto, sistema) {
   if (!chave) throw erro_('sem_claude', 'Sem chave do Claude.');
   var u = usoClaude_();
   if (u.usado >= u.limite) throw erro_('claude_limite_mes', 'Limite mensal de consultas pagas atingido (' + u.limite + ').');
-  var corpo = { model: props.getProperty('CLAUDE_MODELO') || CLAUDE_PADRAO, max_tokens: 6000, system: sistema || IA_SISTEMA,
+  var corpo = { model: props.getProperty('CLAUDE_MODELO') || CLAUDE_PADRAO, max_tokens: 12000, system: sistema || IA_SISTEMA,
     messages: [{ role: 'user', content: texto }], tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }] };
-  var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json',
-    headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
-  var cod = resp.getResponseCode(), txt = resp.getContentText();
-  if (cod !== 200) {
-    var msg = ''; try { msg = (JSON.parse(txt).error || {}).message || ''; } catch (e) {}
-    throw erro_(/credit|billing|balance/i.test(msg) ? 'claude_sem_credito' : 'claude_erro', 'Claude: ' + (msg || cod));
+  var conteudo = [], parada = '', contou = false;
+  // Pesquisas longas podem voltar em partes ("pause_turn"): continua de onde parou, no máximo 3 vezes.
+  for (var volta = 0; volta < 4; volta++) {
+    var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json',
+      headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
+    var cod = resp.getResponseCode(), txt = resp.getContentText();
+    if (cod !== 200) {
+      var msg = ''; try { msg = (JSON.parse(txt).error || {}).message || ''; } catch (e) {}
+      throw erro_(/credit|billing|balance/i.test(msg) ? 'claude_sem_credito' : 'claude_erro', 'Claude: ' + (msg || cod));
+    }
+    if (!contou) { props.setProperty(u.chave, String(u.usado + 1)); contou = true; }
+    var j = JSON.parse(txt);
+    conteudo = conteudo.concat(j.content || []); parada = j.stop_reason || '';
+    if (parada !== 'pause_turn') break;
+    corpo.messages = [{ role: 'user', content: texto }, { role: 'assistant', content: conteudo }];
   }
-  props.setProperty(u.chave, String(u.usado + 1));
-  var j = JSON.parse(txt), fontes = [], partes = [];
-  (j.content || []).forEach(function (b) {
+  var fontes = [], partes = [];
+  conteudo.forEach(function (b) {
     if (b.type === 'text') { partes.push(b.text || ''); (b.citations || []).forEach(function (c) { if (c.url) fontes.push({ url: c.url, titulo: c.title || '' }); }); }
     if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) b.content.forEach(function (r) { if (r.url) fontes.push({ url: r.url, titulo: r.title || '' }); });
   });
   var vistos = {}; FONTES_ = fontes.filter(function (f) { if (vistos[f.url]) return false; vistos[f.url] = 1; return true; });
-  var t = partes.join('\n');
-  var limpo = t.replace(/```(json)?/gi, ''); var a = limpo.indexOf('{'), b2 = limpo.lastIndexOf('}');
-  if (a >= 0 && b2 > a) limpo = limpo.slice(a, b2 + 1);
-  try { return JSON.parse(limpo); } catch (e) { throw erro_('claude_erro', 'Claude respondeu num formato inesperado.'); }
+  var obj = extrairJSON_(partes.join('\n'));
+  if (obj) return obj;
+  throw erro_('claude_erro', parada === 'max_tokens' ? 'A resposta do Claude veio cortada (grande demais).' : parada === 'pause_turn' ? 'A pesquisa do Claude não terminou a tempo.' : 'Claude respondeu num formato inesperado.');
+}
+
+/** Acha o JSON na resposta: bloco ```json``` (o último que funcionar) ou do primeiro "{" ao último "}"; tolera vírgula sobrando. */
+function extrairJSON_(t) {
+  var tentar = function (x) { if (!x) return null; try { return JSON.parse(x); } catch (e) {} try { return JSON.parse(x.replace(/,\s*([}\]])/g, '$1')); } catch (e) {} return null; };
+  var blocos = [], re = /```(?:json)?\s*([\s\S]*?)```/gi, m;
+  while ((m = re.exec(t))) blocos.push(m[1]);
+  for (var i = blocos.length - 1; i >= 0; i--) { var o = tentar(blocos[i].trim()); if (o && typeof o === 'object') return o; }
+  var limpo = t.replace(/```(json)?/gi, ''), a = limpo.indexOf('{'), b = limpo.lastIndexOf('}');
+  return a >= 0 && b > a ? tentar(limpo.slice(a, b + 1)) : null;
+}
+
+/* Histórico das consultas com IA (para conferir o que foi cobrado). Guarda as 40 últimas. */
+var ACAO_ = '';
+function registrarIA_(provedor, ok, msg) {
+  try {
+    var props = PropertiesService.getScriptProperties(), l = [];
+    try { l = JSON.parse(props.getProperty('IA_LOG') || '[]'); } catch (e) { l = []; }
+    l.unshift({ em: agoraISO_(), acao: ACAO_ || 'automatica', provedor: provedor, ok: !!ok, msg: String(msg || '').slice(0, 140) });
+    props.setProperty('IA_LOG', JSON.stringify(l.slice(0, 40)));
+  } catch (e) {}
+}
+function iaUso_() {
+  var l = []; try { l = JSON.parse(PropertiesService.getScriptProperties().getProperty('IA_LOG') || '[]'); } catch (e) {}
+  var u = usoClaude_(), temClaude = !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_KEY');
+  return { claude: { usado: u.usado, limite: u.limite, ativo: temClaude }, seats: !!PropertiesService.getScriptProperties().getProperty('SEATS_AERO_KEY'), log: l };
 }
 
 /** Pesquisa na internet: consulta ampla (pedida por você) usa o Claude pago primeiro; a automática usa o Gemini grátis primeiro.
@@ -518,8 +557,10 @@ function pesquisar_(texto, amplo) {
   for (var i = 0; i < ordem.length; i++) {
     try {
       PROVEDOR_ = ordem[i];
-      return ordem[i] === 'claude' ? claude_(texto, IA_SISTEMA) : gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true });
-    } catch (e) { ultimoErro = e; Logger.log('Pesquisa via ' + ordem[i] + ' falhou: ' + (e.mensagem || e)); }
+      var r = ordem[i] === 'claude' ? claude_(texto, IA_SISTEMA) : gemini_([{ text: texto }], { sistema: IA_SISTEMA, busca: true });
+      registrarIA_(ordem[i], true, '');
+      return r;
+    } catch (e) { ultimoErro = e; registrarIA_(ordem[i], false, e.mensagem || e); Logger.log('Pesquisa via ' + ordem[i] + ' falhou: ' + (e.mensagem || e)); }
   }
   throw ultimoErro;
 }
@@ -569,7 +610,10 @@ function iaViagem_(req) {
     'Responda SOMENTE com JSON: {"resumo": texto curto com a recomendação, "alternativas": [{"titulo": texto curto, "classe": "economica"|"premium"|"executiva"|"primeira", ' +
     '"programa": programa onde emitir, "companhias": companhias aéreas, "itinerario": ["GRU-DOH", "DOH-PVG", ...], "paradas": cidades de parada e se é stopover gratuito, ' +
     '"trecho": "ida" ou "ida e volta", "milhas_por_pessoa": número, "taxas": texto (ex.: "cerca de US$ 120 por pessoa"), "disponibilidade": texto curto, "por_que": por que é boa opção, "fonte": URL}], ' +
-    '"dicas": [textos curtos, ex.: promoção de transferência em vigor que ajuda]}. Valores de milhas são estimativas da tabela/pesquisa — não invente; se variar muito, use o valor típico e explique em "disponibilidade".';
+    '"dicas": [textos curtos, ex.: promoção de transferência em vigor que ajuda], ' +
+    '"rota": {"origem_iata": código IATA do aeroporto de saída, "destinos_iata": [códigos IATA dos aeroportos de destino principais], "janela_inicio": "AAAA-MM-DD" ou null, "janela_fim": "AAAA-MM-DD" ou null}, ' +
+    '"palavras": [até 8 palavras para eu acompanhar notícias desta viagem: países, cidades e aeroportos do destino e das paradas, ex.: "China", "Pequim", "Xangai", "Doha"]}. ' +
+    'Valores de milhas são estimativas da tabela/pesquisa — não invente; se variar muito, use o valor típico e explique em "disponibilidade".';
   FONTES_ = [];
   var r = pesquisar_(texto, req.amplo) || {};
   var alts = (r.alternativas || []).filter(function (a) { return a && a.programa && Number(a.milhas_por_pessoa) > 0; }).slice(0, 12).map(function (a) {
@@ -579,7 +623,20 @@ function iaViagem_(req) {
       taxas: String(a.taxas || '').slice(0, 80), disponibilidade: String(a.disponibilidade || '').slice(0, 160), por_que: String(a.por_que || '').slice(0, 200),
       fonte: /^https?:\/\//.test(String(a.fonte || '')) ? String(a.fonte) : '' };
   });
-  return { resumo: String(r.resumo || '').slice(0, 600), alternativas: alts, dicas: (r.dicas || []).slice(0, 6).map(function (d) { return String(d).slice(0, 200); }), fontes: FONTES_.slice(0, 10), provedor: PROVEDOR_ };
+  var rota = r.rota || {}, iata = function (x) { return String(x || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3); };
+  var dataOk = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : ''; };
+  var out = { resumo: String(r.resumo || '').slice(0, 600), alternativas: alts, dicas: (r.dicas || []).slice(0, 6).map(function (d) { return String(d).slice(0, 200); }), fontes: FONTES_.slice(0, 10), provedor: PROVEDOR_ };
+  // o servidor guarda o plano na planilha: mesmo que o aparelho perca a resposta, ela chega na próxima sincronização
+  var palavras = (Array.isArray(r.palavras) ? r.palavras : []).slice(0, 8).map(function (x) { return String(x).replace(/[,;]/g, ' ').trim().slice(0, 30); }).filter(Boolean);
+  var dest = (Array.isArray(rota.destinos_iata) ? rota.destinos_iata : []).map(iata).filter(function (x) { return x.length === 3; }).slice(0, 4);
+  var plano = { id: String(req.id || '').slice(0, 40) || 'vg' + Date.now().toString(36), pedido: pedido.trim(), origem: String(req.origem || '').slice(0, 60), quando: String(req.quando || '').slice(0, 60),
+    pessoas: Number(req.pessoas) || 1, classes: classes.join(','), data: agoraISO_().slice(0, 10), resultado: JSON.stringify(out).slice(0, 45000), acompanhar: true,
+    palavras: palavras.join(', '), iata_origem: iata(rota.origem_iata), iata_destino: dest.join(','), janela_ini: dataOk(rota.janela_inicio), janela_fim: dataOk(rota.janela_fim),
+    cabine: classes.indexOf('executiva') >= 0 ? 'executiva' : classes[0], milhas_max: '', award: '', award_em: '', membro_id: String(req.membro_id || ''), atualizado_em: agoraISO_(), excluido: false };
+  if (!alts.length) return out;   // sem alternativas não vale guardar
+  try { push_([{ tabela: 'planos', registro: plano }]); out.guardado = true; } catch (e) { Logger.log('Não guardou o plano: ' + e); }
+  out.plano = plano;
+  return out;
 }
 
 // ---------------------------------------------------------------- leva 6: regra da loja parceira (prazo e pontos) no site do programa
@@ -812,6 +869,112 @@ function noticiasRss_(req) {
   return { itens: itens, promocoes: promocoes, fontes: col.status, organizado: organizado, lidas: col.itens.length, provedor: 'rss' };
 }
 
+// ---------------------------------------------------------------- leva 9: assentos com milhas (seats.aero, opcional)
+// Precisa de assinatura Pro do seats.aero (uso pessoal) e da chave na propriedade SEATS_AERO_KEY.
+var SEATS_NOMES = { smiles: 'Smiles', azul: 'TudoAzul', american: 'AAdvantage', qatar: 'Qatar Privilege Club', flyingblue: 'Flying Blue', aeroplan: 'Aeroplan', united: 'MileagePlus',
+  lifemiles: 'LifeMiles', alaska: 'Alaska Mileage Plan', delta: 'Delta SkyMiles', emirates: 'Emirates Skywards', etihad: 'Etihad Guest', turkish: 'Turkish Miles&Smiles',
+  virginatlantic: 'Virgin Atlantic', singapore: 'KrisFlyer', copa: 'ConnectMiles', eurobonus: 'SAS EuroBonus', qantas: 'Qantas', velocity: 'Velocity', jetblue: 'TrueBlue',
+  lufthansa: 'Miles & More', finnair: 'Finnair Plus', saudia: 'Saudia', aeromexico: 'Aeromexico Club Premier', ethiopian: 'ShebaMiles' };
+var SEATS_CABINES = { economica: ['economy', 'Y'], premium: ['premium', 'W'], executiva: ['business', 'J'], primeira: ['first', 'F'] };
+
+function seatsBusca_(chave, origem, destinos, ini, fim, cabines, fontes) {
+  var q = 'origin_airport=' + encodeURIComponent(origem) + '&destination_airport=' + encodeURIComponent(destinos) + '&take=500' +
+    (ini ? '&start_date=' + ini : '') + (fim ? '&end_date=' + fim : '') + '&cabins=' + cabines.map(function (c) { return SEATS_CABINES[c][0]; }).join(',') +
+    (fontes && fontes.length ? '&sources=' + encodeURIComponent(fontes.join(',')) : '');
+  var resp = UrlFetchApp.fetch('https://seats.aero/partnerapi/search?' + q, { headers: { 'Partner-Authorization': chave, accept: 'application/json' }, muteHttpExceptions: true });
+  var cod = resp.getResponseCode();
+  if (cod === 401 || cod === 403) throw erro_('seats_chave', 'A chave do seats.aero foi recusada. Confira a SEATS_AERO_KEY (assinatura Pro ativa).');
+  if (cod === 429) throw erro_('seats_limite', 'Limite diário do seats.aero atingido. Tente amanhã.');
+  if (cod !== 200) throw erro_('seats_erro', 'seats.aero respondeu ' + cod + '.');
+  var j = JSON.parse(resp.getContentText() || '{}'), itens = [];
+  (j.data || []).forEach(function (a) {
+    var rota = a.Route || {};
+    cabines.forEach(function (c) {
+      var P = SEATS_CABINES[c][1];
+      if (!(a[P + 'Available'] === true || a[P + 'Available'] === 'true')) return;
+      var milhas = Number(a[P + 'MileageCost']) || 0; if (!milhas) return;
+      itens.push({ data: String(a.Date || '').slice(0, 10), fonte: a.Source || rota.Source || '', programa: SEATS_NOMES[a.Source || rota.Source] || (a.Source || rota.Source || ''), cabine: c, milhas: milhas,
+        assentos: Number(a[P + 'RemainingSeats']) || 0, direto: a[P + 'Direct'] === true || a[P + 'Direct'] === 'true', cias: String(a[P + 'Airlines'] || '').slice(0, 40),
+        origem: rota.OriginAirport || a.OriginAirport || origem, destino: rota.DestinationAirport || a.DestinationAirport || '' });
+    });
+  });
+  itens.sort(function (x, y) { return x.milhas - y.milhas || (x.data < y.data ? -1 : 1); });
+  return itens.slice(0, 200);
+}
+/** Carimbo para o servidor alterar uma linha: agora, ou 1 ms depois do carimbo atual se ele estiver "no futuro" (relógio do aparelho adiantado). */
+function tsDepois_(r) {
+  var agora = agoraISO_(), at = String(r && r.atualizado_em || '');
+  if (at < agora) return agora;
+  var d = new Date(at); return isNaN(d) ? agora : new Date(d.getTime() + 1).toISOString();
+}
+function limparIata_(v, varios) {
+  var l = String(v || '').toUpperCase().split(/[^A-Z]+/).filter(function (x) { return x.length === 3; });
+  return varios ? l.slice(0, 6) : l.slice(0, 1);
+}
+/** Busca avulsa: { origem: "GRU", destino: "PEK,PVG", ini, fim, cabines: [...], programas: ["smiles", ...] } */
+function awardBusca_(req) {
+  var chave = PropertiesService.getScriptProperties().getProperty('SEATS_AERO_KEY');
+  if (!chave) throw erro_('sem_seats', 'Busca de assentos ainda não ligada: falta a chave do seats.aero (SEATS_AERO_KEY).');
+  var o = limparIata_(req.origem), d = limparIata_(req.destino, true);
+  if (!o.length || !d.length) throw erro_('award_busca', 'Informe os aeroportos de origem e destino (códigos de 3 letras, ex.: GRU e PEK).');
+  var cab = (req.cabines || []).filter(function (c) { return SEATS_CABINES[c]; }); if (!cab.length) cab = ['economica', 'executiva'];
+  var fontes = (req.programas || []).filter(function (f) { return SEATS_NOMES[f]; });
+  var dOk = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : ''; };
+  var itens = seatsBusca_(chave, o[0], d.join(','), dOk(req.ini), dOk(req.fim), cab, fontes);
+  return { itens: itens, origem: o[0], destino: d.join(','), em: agoraISO_() };
+}
+/** Busca os assentos de um plano guardado e grava o resultado nele (usado pelo app e pelo e-mail diário). */
+function awardDoPlano_(chave, p) {
+  var o = limparIata_(p.iata_origem), d = limparIata_(p.iata_destino, true);
+  if (!o.length || !d.length) return null;
+  var hoje = hojeSP_(), ini = p.janela_ini && p.janela_ini > hoje ? p.janela_ini : hoje, fim = p.janela_fim && p.janela_fim >= ini ? p.janela_fim : '';
+  var cab = String(p.cabine || p.classes || 'executiva').split(',').filter(function (c) { return SEATS_CABINES[c]; }).slice(0, 2); if (!cab.length) cab = ['executiva'];
+  var itens = seatsBusca_(chave, o[0], d.join(','), ini, fim, cab, []);
+  return { em: agoraISO_(), itens: itens.slice(0, 60) };
+}
+function awardPlano_(req) {
+  var chave = PropertiesService.getScriptProperties().getProperty('SEATS_AERO_KEY');
+  if (!chave) throw erro_('sem_seats', 'Busca de assentos ainda não ligada: falta a chave do seats.aero (SEATS_AERO_KEY).');
+  var p = (pull_('').dados.planos || []).filter(function (x) { return x.id === req.id && !x.excluido; })[0];
+  if (!p) throw erro_('award_busca', 'Plano não encontrado — sincronize e tente de novo.');
+  var aw = awardDoPlano_(chave, p);
+  if (!aw) throw erro_('award_busca', 'O plano não tem os aeroportos (IATA) de origem e destino. Preencha no plano.');
+  var novo = Object.assign({}, p, { award: JSON.stringify(aw), award_em: aw.em, atualizado_em: tsDepois_(p) });
+  push_([{ tabela: 'planos', registro: novo }]);
+  return { plano: novo, itens: aw.itens };
+}
+/** Diário: atualiza os assentos dos planos acompanhados (no máximo 6 planos). */
+function verificarPlanos_(d) {
+  var chave = PropertiesService.getScriptProperties().getProperty('SEATS_AERO_KEY'); if (!chave) return 0;
+  var n = 0;
+  (d.planos || []).filter(function (p) { return !p.excluido && p.acompanhar && p.iata_origem && p.iata_destino; }).slice(0, 6).forEach(function (p) {
+    try {
+      var aw = awardDoPlano_(chave, p); if (!aw) return;
+      var novo = Object.assign({}, p, { award: JSON.stringify(aw), award_em: aw.em, atualizado_em: tsDepois_(p) });
+      push_([{ tabela: 'planos', registro: novo }]); Object.assign(p, novo); n++;
+    } catch (e) { Logger.log('Assentos do plano ' + p.id + ': ' + (e.mensagem || e)); }
+  });
+  return n;
+}
+/** Diário: lê os sites de milhas pelo servidor (sem abrir o app) e junta às novidades guardadas. */
+function atualizarNoticias_(d) {
+  try {
+    var progs = (d.programas || []).filter(function (p) { return !p.excluido; }).map(function (p) { return p.nome; });
+    var r = noticiasRss_({ programas: progs, forcar: false }), hoje = hojeSP_();
+    var cfg = (d.config || []).filter(function (c) { return c.id === 'noticias_ia'; })[0], atual = {};
+    try { atual = JSON.parse(cfg ? cfg.valor : '{}') || {}; } catch (e) { atual = {}; }
+    var antes = atual.itens || [], ja = {}, ch = function (x) { return String(x.fonte || x.titulo || '').toLowerCase(); };
+    antes.forEach(function (x) { ja[ch(x)] = 1; });
+    var novos = (r.itens || []).filter(function (x) { return !ja[ch(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje }, x); });
+    if (!novos.length) return 0;
+    var lista = novos.concat(antes).slice(0, 80);
+    var reg = { id: 'noticias_ia', valor: JSON.stringify(Object.assign({}, atual, { data: hoje, itens: lista })), atualizado_em: tsDepois_(cfg), excluido: false };
+    push_([{ tabela: 'config', registro: reg }]);
+    d.config = (d.config || []).filter(function (c) { return c.id !== 'noticias_ia'; }).concat([reg]);
+    return novos.length;
+  } catch (e) { Logger.log('Novidades no servidor: ' + (e.mensagem || e)); return 0; }
+}
+
 // ---------------------------------------------------------------- leva 7: resumo diário por e-mail + backup mensal
 // Usa o mesmo motor do app (arquivo Engine.gs = cópia de docs/engine.js).
 
@@ -865,13 +1028,32 @@ function montarResumo_(d, hoje, appUrl) {
   var bens = [];
   (d.clubes || []).filter(E.vivo).forEach(function (c) { E.beneficiosClube(c, hoje).forEach(function (b) { if (b.situacao === 'disponivel') bens.push({ c: c, b: b }); }); });
   bens.sort(function (a, b) { return a.b.vence < b.b.vence ? -1 : 1; });
+  // oportunidades para as viagens acompanhadas
+  var todasNot = []; try { todasNot = JSON.parse(cfgN ? cfgN.valor : '{}').itens || []; } catch (e) {}
+  var ops = (d.planos || []).filter(function (p) { return E.vivo(p) && E.bool(p.acompanhar); }).map(function (p) {
+    return { p: p, o: E.oportunidadesPlano(p, { noticias: todasNot, promocoes: d.promocoes || [], programas: progs, hoje: hoje }) };
+  }).filter(function (x) { return x.o.total; });
+  var secOps = '';
+  if (ops.length) {
+    secOps = secao('Oportunidades para suas viagens', '#5F3DC4', ops.map(function (x) {
+      var o = x.o, t = '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + h_(String(x.p.pedido).slice(0, 70)) + '</div>';
+      o.awards.slice(0, 4).forEach(function (a) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">✈ <b>' + fmtN_(a.milhas) + '</b> ' + h_(a.programa) + ' · ' + h_(a.cabine) + ' · ' + h_(a.origem) + '→' + h_(a.destino) + ' em ' + br_(a.data) + (a.assentos ? ' · ' + a.assentos + ' assento(s)' : '') + (a.direto ? ' · direto' : '') + '</div>'; });
+      o.promocoes.slice(0, 3).forEach(function (pr) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">↗ ' + h_(pr.origem) + ' → ' + h_(pr.destino) + ' <b>+' + pr.bonus_pct + '%</b>' + (pr.fim ? ' até ' + br_(pr.fim) : '') + '</div>'; });
+      o.noticias.slice(0, 3).forEach(function (n) { t += '<div style="font-size:12.5px;margin-top:3px">• ' + (n.fonte ? '<a href="' + h_(n.fonte) + '" style="color:#5F3DC4">' + h_(n.titulo) + '</a>' : h_(n.titulo)) + '</div>'; });
+      return t + '</div>';
+    }).join(''), ops.length + ' viagem(ns)');
+  }
+
   var alertas = [];
+  if (ops.length) alertas.push('<b>oportunidade</b> para ' + (ops.length === 1 ? 'a viagem “' + h_(String(ops[0].p.pedido).slice(0, 40)) + '”' : ops.length + ' viagens'));
   if (bens.some(function (x) { return x.b.dias <= 30; })) alertas.push('<b>benefício do clube</b> vence em menos de 30 dias');
   if (urg) alertas.push('<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
   if (reclamar.length) alertas.push('<b>' + reclamar.length + ' compra(s)</b> para reclamar');
   if (promo.vigentes.length) alertas.push('<b>' + promo.vigentes.length + ' promoção(ões)</b> de transferência em vigor');
   metas.forEach(function (x) { if (x.p.promoFecha) alertas.push('a promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
   if (alertas.length) corpo += '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" style="background:#FFF6E0;border-radius:14px"><tr><td style="padding:14px 16px;' + F + 'font-size:13.5px;line-height:1.6;color:#5C3D00">⚑ Hoje: ' + alertas.join(' · ') + '</td></tr></table></td></tr>';
+
+  if (secOps) corpo += secOps;
 
   if (venc.length || vencidos.length) corpo += secao('Pontos vencendo', '#E03131', tabela(
     vencidos.slice(0, 5).map(function (v) { return linha(chip(v.programa) + h_(v.programa.nome) + ' · ' + h_(v.membro.nome), '<span style="color:#C92A2A">' + fmtN_(v.pontos) + '</span>', 'venceu em ' + br_(v.venc) + ' — confira no programa'); }).join('') +
@@ -935,6 +1117,8 @@ function montarResumo_(d, hoje, appUrl) {
 function resumoDiario() {
   var props = PropertiesService.getScriptProperties(), hoje = hojeSP_();
   var d = pull_('').dados;
+  atualizarNoticias_(d);
+  try { verificarPlanos_(d); } catch (e) { Logger.log('Planos: ' + e); }
   var r = montarResumo_(d, hoje, props.getProperty('APP_URL') || APP_PADRAO);
   MailApp.sendEmail({ to: props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, subject: r.assunto, htmlBody: r.html, name: 'Minhas Milhas' });
   if (hoje.slice(8, 10) === '01') { try { backupMensal_(); } catch (e) { Logger.log('Backup: ' + e); } }

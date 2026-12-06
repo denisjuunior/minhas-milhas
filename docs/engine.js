@@ -761,9 +761,41 @@
     return (n < 0 ? '−' : '') + s;
   }
 
+
+  /* Leva 9: oportunidades para um plano de viagem guardado.
+     plano: { palavras: "China, Pequim, Xangai", resultado: {alternativas:[{programa}]}, award: {em, itens:[{data, programa, cabine, milhas, ...}]}, milhas_max }
+     ctx: { noticias: [{titulo, resumo, data, fonte, tipo}], promocoes: linhas da tabela, programas, hoje } */
+  function palavrasPlano(plano) {
+    return String(plano && plano.palavras || '').split(/[,;\n]+/).map(function (x) { return semAcento(x); }).filter(function (x) { return x.length >= 3; });
+  }
+  function jsonSeguro(v, padrao) { if (v && typeof v === 'object') return v; try { return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } }
+  function oportunidadesPlano(plano, ctx) {
+    ctx = ctx || {}; var hoje = ctx.hoje || hojeISO();
+    var pal = palavrasPlano(plano), res = jsonSeguro(plano && plano.resultado, {}) || {};
+    var progs = (ctx.programas || []).filter(vivo), idsPlano = {};
+    (res.alternativas || []).forEach(function (a) { var p = casarPrograma(a.programa, progs); if (p) idsPlano[p.id] = p.nome; });
+    var noticias = pal.length ? (ctx.noticias || []).filter(function (n) {
+      if (n.data && diasEntre(n.data, hoje) > 30) return false;
+      if (n.validade && valida(n.validade) && n.validade < hoje) return false;
+      var t = ' ' + semAcento((n.titulo || '') + ' ' + (n.resumo || '')) + ' ';
+      return pal.some(function (w) { return t.indexOf(' ' + w) >= 0; });
+    }).slice(0, 6) : [];
+    var promocoes = (ctx.promocoes || []).filter(function (p) {
+      if (!vivo(p) || !(num(p.bonus_pct) > 0)) return false;
+      if (p.fim && p.fim < hoje) return false;
+      if (p.inicio && p.inicio > addDias(hoje, 15)) return false;
+      if (!p.fim && p.encontrada_em && diasEntre(p.encontrada_em, hoje) > 20) return false;
+      return !!idsPlano[p.destino_id] || (!p.destino_id && Object.keys(idsPlano).some(function (id) { return semAcento(p.destino).indexOf(semAcento(idsPlano[id])) >= 0; }));
+    }).slice(0, 6);
+    var aw = jsonSeguro(plano && plano.award, null), max = num(plano && plano.milhas_max);
+    var awards = aw && aw.itens ? aw.itens.filter(function (x) { return x.data >= hoje && (!max || num(x.milhas) <= max); })
+      .sort(function (a, b) { return num(a.milhas) - num(b.milhas) || (a.data < b.data ? -1 : 1); }).slice(0, 8) : [];
+    return { noticias: noticias, promocoes: promocoes, awards: awards, award_em: aw ? aw.em || '' : '', total: noticias.length + promocoes.length + awards.length };
+  }
+
   return {
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
-    regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
+    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,

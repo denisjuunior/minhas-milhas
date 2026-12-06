@@ -316,3 +316,19 @@ test('leva 8.3: vencimento em data fixa anual (Stix: tudo vence em 01/09, usar a
   // clube/nunca ainda protegem
   assert.equal(E.conta(movs, {}, Object.assign({}, stix, { regra_nunca: true }), {}, '2026-12-06').proximo, null);
 });
+
+test('leva 9: oportunidades de um plano de viagem (notícias, promoções e assentos)', () => {
+  const progs = [{ id: 'p_qatar', nome: 'Qatar Privilege Club', empresa: 'Qatar Airways' }, { id: 'p_smiles', nome: 'Smiles', empresa: 'GOL' }];
+  const plano = { palavras: 'China, Pequim, Doha', milhas_max: 90000,
+    resultado: JSON.stringify({ alternativas: [{ programa: 'Qatar Privilege Club', milhas_por_pessoa: 85000 }] }),
+    award: JSON.stringify({ em: '2026-12-06T10:00:00Z', itens: [{ data: '2027-10-05', programa: 'Qatar Privilege Club', cabine: 'executiva', milhas: 85000 }, { data: '2027-10-07', programa: 'Smiles', cabine: 'executiva', milhas: 150000 }, { data: '2026-11-01', programa: 'Smiles', milhas: 1000 }] }) };
+  const ctx = { hoje: '2026-12-06', programas: progs,
+    noticias: [{ titulo: 'Executiva para Pequim com 70 mil milhas', data: '2026-12-01' }, { titulo: 'Promoção para Lisboa', data: '2026-12-01' }, { titulo: 'Voos para a China', data: '2026-09-01' }, { titulo: 'Achinado', data: '2026-12-05' }],
+    promocoes: [{ id: 'a', origem: 'Livelo', destino: 'Qatar', destino_id: 'p_qatar', bonus_pct: 30, fim: '2026-12-20' }, { id: 'b', destino_id: 'p_smiles', bonus_pct: 100, fim: '2026-12-20' }, { id: 'c', destino_id: 'p_qatar', bonus_pct: 30, fim: '2026-11-01' }] };
+  const o = E.oportunidadesPlano(plano, ctx);
+  assert.deepEqual(o.noticias.map(n => n.titulo), ['Executiva para Pequim com 70 mil milhas']);   // antiga (>30 dias) e “Achinado” ficam de fora
+  assert.deepEqual(o.promocoes.map(p => p.id), ['a']);
+  assert.deepEqual(o.awards.map(a => a.milhas), [85000]);   // acima do limite e data passada ficam de fora
+  assert.equal(o.total, 3);
+  assert.equal(E.oportunidadesPlano({}, ctx).total, 0);
+});

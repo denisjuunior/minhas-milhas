@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CFG = window.MM_CONFIG || {};
-  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos', 'compras', 'promocoes', 'metas'];
+  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos', 'compras', 'promocoes', 'metas', 'planos'];
   var MARGEM_PULL_MS = 10 * 60 * 1000; // tolera relógios diferentes entre aparelhos
 
   function configurado() { return /^https:\/\//.test(CFG.API_URL || '') && /\.apps\.googleusercontent\.com$/.test(CFG.CLIENT_ID || ''); }
@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------- estado
   var Store = {
-    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [], compras: [], promocoes: [], metas: [] },
+    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [], compras: [], promocoes: [], metas: [], planos: [] },
     fila: [],
     meta: { ultimoPull: '', modo: '', email: '', ultimaSync: '' },
     status: 'ok',          // ok | sincronizando | offline | erro | login | local

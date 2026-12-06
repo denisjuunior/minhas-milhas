@@ -8,6 +8,7 @@
   var I = {
     carteira: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>',
     lancar: '<path d="M12 5v14M5 12h14"/>',
+    busca: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     regras: '<path d="M7 3h10M7 21h10"/><path d="M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9"/>',
     programas: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
     config: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
@@ -136,7 +137,9 @@
   }
 
   function render() {
-    var foco = document.activeElement && document.activeElement.id;
+    var ativo = document.activeElement, foco = ativo && ativo.id;
+    // o que a pessoa está digitando no campo em foco não pode sumir quando a tela é redesenhada (ex.: sincronização)
+    var digitando = foco && /^(INPUT|TEXTAREA)$/.test(ativo.tagName) && !/^(date|checkbox|radio|file|button|submit)$/.test(ativo.type) ? { v: ativo.value, a: ativo.selectionStart, b: ativo.selectionEnd } : null;
     var html;
     if (precisaEntrar()) html = telaEntrada();
     else {
@@ -148,23 +151,50 @@
     // datas: limita o ano a 4 dígitos (sem isso o Chrome aceita até 6 e o ano "escorrega" ao digitar)
     Array.prototype.forEach.call(raiz.querySelectorAll('input[type="date"]'), function (i) { if (!i.getAttribute('max')) i.setAttribute('max', '2100-12-31'); if (!i.getAttribute('min')) i.setAttribute('min', '1990-01-01'); });
     var g = document.getElementById('gbtn'); if (g) S.auth.botao(g);
-    if (foco) { var el = document.getElementById(foco); if (el && el.focus) { el.focus(); if (el.setSelectionRange && el.type === 'text') { var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
+    if (foco) {
+      var el = document.getElementById(foco);
+      if (el && el.focus) {
+        var manter = digitando && el.value !== digitando.v && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.dataset.f;
+        if (manter) el.value = digitando.v;
+        el.focus();
+        try {
+          if (manter && digitando.a != null) el.setSelectionRange(digitando.a, digitando.b);
+          else if (el.setSelectionRange && el.type === 'text') { var n = el.value.length; el.setSelectionRange(n, n); }
+        } catch (e) {}
+      }
+    }
   }
 
   /* Celular: barra de baixo com 5 botões. Computador: menu lateral organizado por assunto. */
+  /* Menu: no celular, a barra de baixo (Carteira, Sala VIP, +, Potencial, Mais).
+     No computador, menu lateral em grupos que abrem e fecham (o app lembra). */
+  var NAV_GRUPOS = [
+    ['ganhar', 'Ganhar pontos', [['clubes', 'clube', 'Clubes'], ['compras', 'sacola', 'Compras bonificadas'], ['cartoes', 'cartao', 'Cartões'], ['qualcartao', 'cartao', 'Qual cartão usar?']]],
+    ['viagens', 'Viagens', [['metas', 'estrela', 'Metas de viagem'], ['viagens', 'aviao', 'Planejar viagem'], ['award', 'busca', 'Assentos com milhas'], ['voos', 'aviao', 'Voos'], ['reservas', 'hotel', 'Reservas de hotel'], ['vip', 'vip', 'Sala VIP'], ['vouchers', 'voucher', 'Vouchers'], ['gmail', 'email', 'Reservas do Gmail']]],
+    ['oportunidades', 'Oportunidades', [['novidades', 'ia', 'Novidades das milhas'], ['promocoes', 'ia', 'Promoções'], ['rotas', 'transferir', 'Transferências'], ['custo', 'custo', 'Custo do milheiro']]],
+    ['ajustes', 'Ajustes', [['programas', 'programas', 'Programas'], ['membros', 'familia', 'Família'], ['cofre', 'cofre', 'Cofre de senhas'], ['backup', 'extrato', 'Backup']]]
+  ];
+  function navFechados() { try { return JSON.parse(localStorage.getItem('mm_nav_fechados') || '{}') || {}; } catch (e) { return {}; } }
   function nav() {
-    var b = function (t, n, rot, cls) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + (cls ? ' ' + cls : '') + '">' + ic(n) + rot + '</button>'; };
-    var d = function (t, n, rot) { return b(t, n, rot, 'so-desk'); };
-    var sec = function (t) { return '<span class="nav-sec so-desk">' + t + '</span>'; };
+    var b = function (t, n, rot, cls) { return '<button data-a="ir" data-t="' + t + '" class="' + (st.tela === t ? 'on' : '') + (cls ? ' ' + cls : '') + '" title="' + rot + '">' + ic(n) + '<span class="nav-rot">' + rot + '</span></button>'; };
+    var fech = navFechados();
+    var grupos = NAV_GRUPOS.map(function (g) {
+      var itens = g[2].filter(function (x) { return TELAS[x[0]]; });
+      var fechado = !!fech[g[0]];
+      var vis = fechado ? itens.filter(function (x) { return x[0] === st.tela; }) : itens;
+      return '<div class="nav-grupo' + (fechado ? ' fechado' : '') + '"><button class="nav-sec" data-a="navGrupo" data-g="' + g[0] + '" aria-expanded="' + !fechado + '"><span class="nav-rot">' + g[1] + '</span>' + (fechado ? '<span class="nav-qtd">' + itens.length + '</span>' : '') + '<span class="nav-seta">' + ic('seta', 14) + '</span></button>' +
+        vis.map(function (x) { return b(x[0], x[1], x[2]); }).join('') + '</div>';
+    }).join('');
     return '<nav class="nav" aria-label="Navegação">' +
       b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP', 'so-mob') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
-      b('potencial', 'potencial', 'Potencial') + d('vencimentos', 'relogio', 'Vencimentos') + d('extrato', 'extrato', 'Extrato em PDF') + d('novidades', 'ia', 'Novidades das milhas') +
-      sec('Ganhar pontos') + d('clubes', 'clube', 'Clubes') + d('compras', 'sacola', 'Compras bonificadas') + d('cartoes', 'cartao', 'Cartões') + d('qualcartao', 'cartao', 'Qual cartão usar?') +
-      sec('Viagens') + d('metas', 'estrela', 'Metas de viagem') + d('viagens', 'aviao', 'Planejar viagem (IA)') + d('reservas', 'hotel', 'Reservas de hotel') + d('voos', 'aviao', 'Voos') + d('vip', 'vip', 'Sala VIP') + d('vouchers', 'voucher', 'Vouchers') + d('gmail', 'email', 'Reservas do Gmail') +
-      sec('Usar e transferir') + d('rotas', 'transferir', 'Transferências') + d('promocoes', 'ia', 'Promoções (IA)') + d('custo', 'custo', 'Custo do milheiro') +
-      sec('Ajustes') + d('programas', 'programas', 'Programas') + d('cofre', 'cofre', 'Cofre de senhas') + d('backup', 'extrato', 'Backup') +
-      b('mais', 'config', 'Mais') + '</nav>';
+      b('potencial', 'potencial', 'Potencial') + b('vencimentos', 'relogio', 'Vencimentos', 'so-desk') + b('extrato', 'extrato', 'Extrato em PDF', 'so-desk') +
+      grupos + b('mais', 'config', 'Mais', 'nav-fim') + '</nav>';
+  }
+  function navGrupo(d) {
+    var f = navFechados(); f[d.g] = !f[d.g];
+    try { localStorage.setItem('mm_nav_fechados', JSON.stringify(f)); } catch (e) {}
+    render();
   }
 
   function indicadorSync() {
@@ -380,7 +410,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 8</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 9</p>';
     return h + '</main>';
   }
 
@@ -615,6 +645,7 @@
       var p = d.id ? programa(d.id) : null;
       abrirFolha('programa', p ? Object.assign({}, p) : { nome: '', codigo: '', tipo: 'aereo', cor: PALETA[programas().length % PALETA.length], regra_meses: '', regra_status: false, regra_clube: false, regra_renova: false, regra_meses_renova: 12, regulamento: '' });
     },
+    navGrupo: navGrupo,
     fCor: function (d) { st.f.cor = d.c; render(); },
     fPrazo: function (d) { st.f.regra_meses = d.v === 'proprio' ? (E.num(st.f.regra_meses) || 36) : ''; render(); },
     fTrava: function (d) { st.f[d.v] = !E.bool(st.f[d.v]); render(); },

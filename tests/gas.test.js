@@ -51,6 +51,9 @@ function criarAmbiente(opts = {}) {
     UrlFetchApp: { fetchAll: (reqs) => { ctx.__fetchAll = (ctx.__fetchAll || 0) + 1; return reqs.map(r => { const k = Object.keys(opts.feeds || {}).find(k => r.url.indexOf(k) >= 0);
         return k ? { getResponseCode: () => 200, getContentText: () => opts.feeds[k] } : { getResponseCode: () => 404, getContentText: () => '' }; }); },
       fetch: (url, o) => { fetches.push(url);
+      if (/seats\.aero/.test(url)) { ctx.__seats = (ctx.__seats || []).concat([{ url, chave: o.headers['Partner-Authorization'] }]); const r = opts.seats || { data: [] }; return { getResponseCode: () => r.codigo || 200, getContentText: () => JSON.stringify(r) }; }
+      if (/api\.anthropic\.com/.test(url) && opts.claudeSeq) { const corpo = JSON.parse(o.payload); ctx.__claude.push({ corpo }); const passo = opts.claudeSeq[Math.min(ctx.__claude.length - 1, opts.claudeSeq.length - 1)];
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: passo.stop, content: [{ type: 'text', text: passo.text }] }) }; }
       if (/api\.anthropic\.com/.test(url)) { const corpo = JSON.parse(o.payload); ctx.__claude.push({ corpo, chave: o.headers['x-api-key'], versao: o.headers['anthropic-version'] });
         const r = opts.claude; if (r === 'sem_credito') return { getResponseCode: () => 400, getContentText: () => JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }) };
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ type: 'text', text: 'Vou pesquisar.' }, { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } },
@@ -95,7 +98,7 @@ function amb(extra) { const fut = Math.floor(Date.now() / 1000) + 3600; return c
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Metas', 'Movimentos', 'Programas', 'Promocoes', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Metas', 'Movimentos', 'Planos_Viagem', 'Programas', 'Promocoes', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -634,4 +637,67 @@ test('leva 8.3: data fixa de vencimento e número no programa ficam como texto',
   assert.equal(p[cab.indexOf('regra_data_fixa')], '09-01');
   const c = g.__sheets.Contas.data.find(l => l[0] === 'c_stix'), cc = g.__sheets.Contas.data[0];
   assert.equal(c[cc.indexOf('numero')], '000123456789');
+});
+
+
+test('leva 9: o servidor guarda o plano da viagem (com rota e palavras) e registra a consulta', () => {
+  const resp = { resumo: 'Vá de Qatar', alternativas: [{ titulo: 'Qatar executiva', classe: 'executiva', programa: 'Qatar Privilege Club', milhas_por_pessoa: 85000, itinerario: ['GRU-DOH', 'DOH-PEK'] }],
+    rota: { origem_iata: 'gru', destinos_iata: ['PEK', 'pvg', 'XX'], janela_inicio: '2027-10-01', janela_fim: 'outubro' }, palavras: ['China', 'Pequim', 'Doha'] };
+  const g = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claude: resp }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_viagem', amplo: true, id: 'vg_teste', pedido: 'China em outubro', classes: ['executiva'], pessoas: 2 });
+  assert.equal(r.ok, true); assert.equal(r.guardado, true);
+  const p = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.planos.find(x => x.id === 'vg_teste');
+  assert.ok(p, 'plano gravado na aba Planos_Viagem');
+  assert.equal(p.iata_origem, 'GRU'); assert.equal(p.iata_destino, 'PEK,PVG'); assert.equal(p.janela_ini, '2027-10-01'); assert.equal(p.janela_fim, '');
+  assert.equal(p.palavras, 'China, Pequim, Doha'); assert.equal(p.acompanhar, true); assert.equal(p.pessoas, 2);
+  assert.equal(JSON.parse(p.resultado).alternativas[0].milhas_por_pessoa, 85000);
+  const u = g.post({ token: 'T-OK', acao: 'ia_uso' });
+  assert.equal(u.claude.usado, 1); assert.equal(u.claude.ativo, true); assert.equal(u.seats, false);
+  assert.equal(u.log[0].acao, 'ia_viagem'); assert.equal(u.log[0].provedor, 'claude'); assert.equal(u.log[0].ok, true);
+});
+
+test('leva 9: Claude em partes (pause_turn) continua e conta uma consulta só; JSON com vírgula sobrando é aceito', () => {
+  const final = 'Achei:\n```json\n{"resumo":"ok","alternativas":[{"programa":"Smiles","classe":"economica","milhas_por_pessoa":50000,},]}\n```';
+  const g = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claudeSeq: [{ stop: 'pause_turn', text: 'pesquisando…' }, { stop: 'end_turn', text: final }] }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_viagem', amplo: true, id: 'vg2', pedido: 'Lisboa' });
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.alternativas.length, 1);
+  assert.equal(g.__claude.length, 2); assert.equal(g.__claude[1].corpo.messages.length, 2);   // reenviou com o que já tinha
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_uso' }).claude.usado, 1);
+  // resposta cortada: erro claro, registrado no histórico como falha (e cai no Gemini)
+  const g2 = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claudeSeq: [{ stop: 'max_tokens', text: '{"resumo": "cortad' }], gemini: { codigo: 500 } }); g2.setup();
+  const r2 = g2.post({ token: 'T-OK', acao: 'ia_viagem', amplo: true, pedido: 'Lisboa' });
+  assert.equal(r2.ok, false);
+  const log = g2.post({ token: 'T-OK', acao: 'ia_uso' }).log;
+  assert.ok(log.some(x => x.provedor === 'claude' && !x.ok && /cortada/.test(x.msg)), JSON.stringify(log));
+});
+
+test('leva 9: assentos com milhas pelo seats.aero (chave opcional) e oportunidades no e-mail', () => {
+  const seats = { data: [
+    { Date: '2027-10-05', Source: 'qatar', Route: { OriginAirport: 'GRU', DestinationAirport: 'PEK' }, JAvailable: true, JMileageCost: '85000', JRemainingSeats: 2, JDirect: false, JAirlines: 'QR', YAvailable: true, YMileageCost: '40000' },
+    { Date: '2027-10-07', Source: 'smiles', Route: { OriginAirport: 'GRU', DestinationAirport: 'PVG' }, JAvailable: true, JMileageCost: '150000', JRemainingSeats: 1, JAirlines: 'ET' },
+    { Date: '2027-10-08', Source: 'american', Route: { OriginAirport: 'GRU', DestinationAirport: 'PEK' }, JAvailable: false, JMileageCost: '0' }] };
+  const g0 = amb({ props: { GEMINI_KEY: 'k' } }); g0.setup();
+  assert.equal(g0.post({ token: 'T-OK', acao: 'award_busca', origem: 'GRU', destino: 'PEK' }).erro, 'sem_seats');
+  const g = amb({ props: { GEMINI_KEY: 'k', SEATS_AERO_KEY: 'pro_abc' }, seats }); g.setup();
+  assert.equal(g.post({ token: 'T-OK', acao: 'award_busca', origem: 'G', destino: 'PEK' }).erro, 'award_busca');
+  const r = g.post({ token: 'T-OK', acao: 'award_busca', origem: 'gru', destino: 'PEK, pvg', ini: '2027-10-01', fim: '2027-10-31', cabines: ['executiva'], programas: ['qatar', 'smiles', 'hack'] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.itens.map(x => [x.programa, x.milhas, x.destino]), [['Qatar Privilege Club', 85000, 'PEK'], ['Smiles', 150000, 'PVG']]);
+  const q = g.__seats[0];
+  assert.equal(q.chave, 'pro_abc');
+  assert.match(q.url, /origin_airport=GRU&destination_airport=PEK%2CPVG/); assert.match(q.url, /cabins=business/); assert.match(q.url, /start_date=2027-10-01&end_date=2027-10-31/); assert.match(q.url, /sources=qatar%2Csmiles/);
+  // plano acompanhado: e-mail das 7h confere os assentos e mostra a oportunidade
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'programas', registro: { id: 'p_qatar', codigo: 'QR', nome: 'Qatar Privilege Club', tipo: 'aereo', cor: '#5C0632', ordem: 30, atualizado_em: new Date(Date.now() + 5000).toISOString() } },
+    { tabela: 'planos', registro: { id: 'pl1', pedido: 'China em outubro', data: '2026-12-06', acompanhar: true, palavras: 'China', iata_origem: 'GRU', iata_destino: 'PEK,PVG', janela_ini: '2027-10-01', janela_fim: '2027-10-31', cabine: 'executiva', milhas_max: 100000,
+      resultado: JSON.stringify({ alternativas: [{ programa: 'Qatar Privilege Club', classe: 'executiva', milhas_por_pessoa: 85000 }] }), atualizado_em: new Date(Date.now() + 5000).toISOString() } }] });
+  const assunto = g.resumoDiario();
+  assert.match(assunto, /oportunidade/);
+  const mail = g.__emails[g.__emails.length - 1].htmlBody;
+  assert.match(mail, /Oportunidades para suas viagens/); assert.match(mail, /85\.000/); assert.ok(!/150\.000/.test(mail), 'acima do limite de milhas não entra');
+  const p = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.planos.find(x => x.id === 'pl1');
+  assert.equal(JSON.parse(p.award).itens.length, 2); assert.ok(p.award_em);
+  // award_plano pelo app
+  const ap = g.post({ token: 'T-OK', acao: 'award_plano', id: 'pl1' });
+  assert.equal(ap.ok, true); assert.equal(ap.itens.length, 2);
 });

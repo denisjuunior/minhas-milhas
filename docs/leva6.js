@@ -360,7 +360,14 @@
   var CLASSES = [['economica', 'Econômica'], ['premium', 'Premium Economy'], ['executiva', 'Executiva'], ['primeira', 'Primeira classe']];
   function nomeClasse(c) { var x = CLASSES.find(function (k) { return k[0] === c; }); return x ? x[1] : c; }
   function vg() { if (!st.vg) st.vg = { pedido: '', origem: 'São Paulo (GRU)', quando: '', pessoas: '1', classes: { economica: true, executiva: true } }; return st.vg; }
-  function planos() { return cfgJSON('viagens_ia') || []; }
+  /* Leva 9: os planos ficam na aba Planos_Viagem (o servidor grava assim que a pesquisa termina). */
+  function planos() {
+    return (S.db.planos || []).filter(E.vivo).map(function (p) {
+      var r = p.resultado; if (typeof r === 'string') { try { r = JSON.parse(r || '{}'); } catch (e) { r = {}; } }
+      return Object.assign({}, p, { resultado: r || {}, classes: String(p.classes || '').split(',').filter(Boolean) });
+    }).sort(function (a, b) { return String(b.data) < String(a.data) ? -1 : String(b.data) > String(a.data) ? 1 : (String(b.atualizado_em) < String(a.atualizado_em) ? -1 : 1); });
+  }
+  H.planosViagem = planos;
   function pts(n) { return H.pts(n); }
   function carteiraParaIA(filtro) {
     var res = E.resumo(S.db, hoje()), pot = E.potencial(res, (S.db.rotas || []).filter(E.vivo), 'atual', filtro), out = {};
@@ -382,6 +389,7 @@
       '<div class="campo"><span class="lbl">Classes</span><div class="chips">' + CLASSES.map(function (c) { return '<button class="chip ' + (v.classes[c[0]] ? 'on' : '') + '" data-a="vgClasse" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div></div>' +
       '<button class="btn lin" data-a="vgBuscar"' + (st.vgBuscando ? ' disabled' : '') + '>' + (st.vgBuscando ? 'Pesquisando…' : ic('ia', 17, '#fff') + ' Pesquisar com IA') + '</button></section>';
     if (l.length > 1) h += '<div class="chips">' + l.map(function (p) { return '<button class="chip ' + (sel && sel.id === p.id ? 'on' : '') + '" data-a="vgVer" data-id="' + esc(p.id) + '">' + esc(String(p.pedido).slice(0, 26)) + (String(p.pedido).length > 26 ? '…' : '') + '</button>'; }).join('') + '</div>';
+    if (H.topoPlano) h = h.replace('<section class="cartao" style="gap:10px">', H.topoPlano() + '<section class="cartao" style="gap:10px">');
     if (sel) h += resultadoViagem(sel);
     return h + '</main>';
   };
@@ -395,6 +403,7 @@
     var h = '<section class="cartao" style="gap:8px;background:linear-gradient(120deg,#F3EEFF,#E7F5FF)"><div style="display:flex;gap:8px;align-items:center">' + ic('ia', 18, '#5F3DC4') + '<b style="font-size:14px">' + esc(p.pedido) + '</b></div>' +
       '<div style="font-size:12px;color:var(--suave)">' + esc(p.origem) + (p.quando ? ' · ' + esc(p.quando) : '') + ' · ' + pessoas + ' pessoa(s) · pesquisado em ' + E.dataBR(p.data) + nomeProvedor(r.provedor) + '</div>' +
       (r.resumo ? '<p style="margin:0;font-size:13.5px;line-height:1.55">' + esc(r.resumo) + '</p>' : '') + '</section>';
+    if (H.extraPlano) h += H.extraPlano(p);
     var cls = {}; (r.alternativas || []).forEach(function (a) { cls[a.classe] = 1; });
     if (Object.keys(cls).length > 1) h += '<div class="chips"><button class="chip ' + (!classe ? 'on' : '') + '" data-a="vgFiltro" data-v="">Todas</button>' + CLASSES.filter(function (c) { return cls[c[0]]; }).map(function (c) { return '<button class="chip ' + (classe === c[0] ? 'on' : '') + '" data-a="vgFiltro" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>';
     if (!com.length) h += '<div class="vazio"><span>A IA não trouxe alternativas. Tente descrever de outro jeito.</span></div>';
@@ -429,19 +438,34 @@
   A.vgClasse = function (d) { var v = vg(); v.classes[d.v] = !v.classes[d.v]; APP.render(); };
   A.vgFiltro = function (d) { st.vgFiltroClasse = d.v; APP.render(); };
   A.vgVer = function (d) { st.vgSel = d.id; st.vgFiltroClasse = ''; APP.render(); };
-  A.vgExcluir = function (d) { if (st.confirmar !== d.id) { st.confirmar = d.id; APP.render(); return; } st.confirmar = null; S.salvar('config', { id: 'viagens_ia', valor: JSON.stringify(planos().filter(function (p) { return p.id !== d.id; })) }); st.vgSel = null; APP.render(); };
+  A.vgExcluir = function (d) { if (st.confirmar !== d.id) { st.confirmar = d.id; APP.render(); return; } st.confirmar = null; S.excluir('planos', d.id); st.vgSel = null; APP.render(); };
   A.vgBuscar = function () {
     var v = vg(); if (!String(v.pedido || '').trim()) { H.toast('Descreva a viagem'); return; }
+    var pend = H.vgPendente ? H.vgPendente() : null;
+    if (pend && !st.vgConfirmaDeNovo) { st.vgConfirmaDeNovo = true; APP.render(); H.toast('Já tem uma pesquisa enviada. Toque de novo para mandar outra.'); return; }
+    st.vgConfirmaDeNovo = false;
     var classes = CLASSES.map(function (c) { return c[0]; }).filter(function (c) { return v.classes[c]; });
-    var f = filtroAtualVg();
-    st.vgBuscando = true; APP.render();
-    S.ia('ia_viagem', { amplo: true, pedido: v.pedido, origem: v.origem, quando: v.quando, pessoas: Number(v.pessoas) || 1, classes: classes, carteira: carteiraParaIA(f), rotas: rotasParaIA() }).then(function (r) {
-      st.vgBuscando = false;
-      var item = { id: S.novoId('vg'), data: hoje(), pedido: String(v.pedido).trim(), origem: v.origem, quando: v.quando, pessoas: Number(v.pessoas) || 1, classes: classes, resultado: r };
-      S.salvar('config', { id: 'viagens_ia', valor: JSON.stringify([item].concat(planos()).slice(0, 10)) });
+    var f = filtroAtualVg(), id = S.novoId('vg');
+    st.vgBuscando = true; if (H.vgMarcarPendente) H.vgMarcarPendente(id, v.pedido); APP.render();
+    S.ia('ia_viagem', { amplo: true, id: id, membro_id: f, pedido: v.pedido, origem: v.origem, quando: v.quando, pessoas: Number(v.pessoas) || 1, classes: classes, carteira: carteiraParaIA(f), rotas: rotasParaIA() }).then(function (r) {
+      st.vgBuscando = false; if (H.vgMarcarPendente) H.vgMarcarPendente(null);
+      var item = r.plano || { id: id, data: hoje(), pedido: String(v.pedido).trim(), origem: v.origem, quando: v.quando, pessoas: Number(v.pessoas) || 1, classes: classes.join(','), acompanhar: true };
+      if (!(r.alternativas || []).length) { APP.render(); H.toast('A IA não trouxe alternativas. Tente descrever de outro jeito.'); return; }
+      item.resultado = JSON.stringify({ resumo: r.resumo, alternativas: r.alternativas, dicas: r.dicas, fontes: r.fontes, provedor: r.provedor });
+      S.salvar('planos', item);
       st.vgSel = item.id; st.vgFiltroClasse = ''; APP.render();
-      H.toast((r.alternativas || []).length + ' alternativa(s) encontradas');
-    }).catch(function (e) { st.vgBuscando = false; APP.render(); H.toast(e.message || 'Falha na pesquisa'); });
+      H.toast((r.alternativas || []).length + ' alternativa(s) — plano guardado');
+    }).catch(function (e) {
+      st.vgBuscando = false; marcarLimite(e);
+      // a resposta pode ter se perdido no caminho, mas o servidor guarda o plano: sincroniza para conferir
+      Promise.resolve(S.sync && S.sync()).then(function () {
+        var chegou = (S.db.planos || []).some(function (p) { return p.id === id && E.vivo(p); });
+        if (chegou) { if (H.vgMarcarPendente) H.vgMarcarPendente(null); st.vgSel = id; APP.render(); H.toast('A pesquisa terminou no servidor — plano guardado'); return; }
+        // erro do servidor (tem código): não foi guardado. Falha de conexão: o servidor pode ainda terminar — mantém o aviso.
+        if (e.codigo && H.vgMarcarPendente) H.vgMarcarPendente(null);
+        APP.render(); H.toast(e.codigo ? (e.message || 'Falha na pesquisa') : 'A conexão caiu. Se o servidor terminar, o plano aparece sozinho — não precisa pedir de novo.');
+      });
+    });
   };
   APP.gancho('mais', function () {
     return '<button class="linha" data-a="ir" data-t="viagens"><div class="tile" style="width:40px;height:40px;background:var(--azul-claro);color:var(--azul)">' + ic('aviao', 20) + '</div><span class="meio"><span class="n">Planejar viagem (IA)</span><span class="s">quantas milhas por classe e se dá para emitir</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
