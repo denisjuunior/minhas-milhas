@@ -160,6 +160,8 @@ try:
         pg.click('section.cartao:has-text("Ibis Rio Preto") [data-a="reservaCreditar"]')
         pg.click('[data-a="creditarSalvar"]'); pg.wait_for_timeout(300)
         ok('creditada' in pg.locator('section.cartao:has-text("Ibis Rio Preto")').inner_text(), 'reserva passada creditada')
+        # o saldo inicial do teste foi lançado hoje; a estadia de novembro só soma se o saldo inicial for anterior a ela (leva 9.4)
+        pg.evaluate("MMStore.db.movimentos.filter(m=>m.tipo==='saldo_inicial').forEach(m=>MMStore.salvar('movimentos',Object.assign({},m,{data:'2026-10-01'}))); true")
         pg.click('.nav button:has-text("Carteira")')
         acc = pg.locator('.linha:has-text("Accor ALL")').inner_text()
         ok('1.370' in acc, 'Accor: 1.000 + 370 creditados = 1.370')

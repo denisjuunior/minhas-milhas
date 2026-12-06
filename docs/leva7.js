@@ -241,7 +241,8 @@
     var l = tem ? E.beneficiosClube(Object.assign({}, f, { id: f.id || 'novo' }), hoje()) : [];
     if (tem && !E.valida(f.assinado_em)) b += '<span style="font-size:12px;color:#C92A2A">Informe a data em que assinou o clube — a contagem começa nela.</span>';
     if (l.length || (l.proximo && tem)) b += '<div style="font-size:12.5px;line-height:1.6">' + l.map(function (x) { return (x.situacao === 'usado' ? '✓ ' : x.situacao === 'perdido' ? '✗ ' : '● ') + E.dataBR(x.liberado) + (x.nivel ? ' · nível ' + x.nivel : '') + ' · ' + (x.situacao === 'usado' ? 'usado em ' + E.dataBR(x.usado_em) : x.situacao === 'perdido' ? 'venceu em ' + E.dataBR(x.vence) : 'vence ' + E.dataBR(x.vence)); }).join('<br>') +
-      (l.proximo ? '<br><span style="color:var(--cinza)">Próximo: ' + E.dataBR(l.proximo.liberado) + (l.proximo.nivel ? ' · nível ' + l.proximo.nivel : '') + '</span>' : '') + '</div>';
+      (l.proximo ? '<br><span style="color:var(--cinza)">Próximo: ' + E.dataBR(l.proximo.liberado) + (l.proximo.nivel ? ' · nível ' + l.proximo.nivel : '') + '</span>' : '') + '</div>' +
+      '<span style="font-size:11.5px;color:var(--cinza);line-height:1.5">Libera no dia do crédito' + (H.soDigitos(f.dia) ? ' (dia ' + Math.min(28, Number(H.soDigitos(f.dia))) + ')' : '') + ', no mesmo ciclo do bônus' + (/^\d{4}-\d{2}$/.test(String(f.ciclo_ref || '')) ? ' (a partir do 1º bônus informado)' : '') + '.</span>';
     var disp = l.filter(function (x) { return x.situacao === 'disponivel'; }).length;
     b = H.sanfona ? H.sanfona('clubeBen', 'Benefícios do clube', tem ? esc(f.ben_nome) + (disp ? ' · ' + disp + ' para usar' : '') : 'nenhum', b, false) : b;
     return h.replace('<button class="btn lin" data-a="clubeSalvar"', b + '<button class="btn lin" data-a="clubeSalvar"');

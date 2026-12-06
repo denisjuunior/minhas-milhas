@@ -327,15 +327,17 @@
     // histórico
     var ids = {}; contas.forEach(function (x) { ids[x.conta.id] = x.membro; });
     var movs = S.db.movimentos.filter(function (m) { return E.vivo(m) && ids[m.conta_id]; }).sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : (a.criado_em < b.criado_em ? 1 : -1); });
+    var cortes = E.cortesSaldoInicial(movs);
     h += '<span class="lbl">Histórico</span>';
     if (!movs.length) h += '<div class="vazio">Nenhum lançamento ainda.</div>';
     else h += '<div class="lista">' + movs.slice(0, 200).map(function (m) {
       var ent = E.ENTRADAS[m.tipo];
       var rot = m.tipo === 'saldo_inicial' ? 'Saldo inicial' : m.tipo === 'expirou' ? 'Expirou' : rotuloOrigem(m.origem, ent);
-      var conf = st.confirmar === m.id;
-      return '<div class="linha"><div class="tile" style="width:36px;height:36px;background:' + (ent ? 'var(--verde-claro)' : '#FFE3E3') + ';color:' + (ent ? 'var(--verde)' : '#A51111') + '">' + ic(ent ? 'entrada' : 'saida', 18) + '</div>' +
-        '<span class="meio"><span class="n" style="font-size:14px">' + esc(rot) + (m.descricao ? ' · <span style="font-weight:500">' + esc(m.descricao) + '</span>' : '') + '</span><span class="s">' + E.dataBR(m.data) + ' · ' + esc(ids[m.conta_id].nome) + (m.validade ? ' · vence ' + E.dataBR(m.validade) : '') + '</span></span>' +
-        '<span class="v num" style="color:' + (ent ? 'var(--verde)' : '#A51111') + '">' + (ent ? '+' : '−') + pts(m.pontos) + '</span>' +
+      var conf = st.confirmar === m.id, antigo = E.antesDoSaldoInicial(m, cortes);
+      return '<div class="linha"' + (antigo ? ' style="opacity:.75"' : '') + '><div class="tile" style="width:36px;height:36px;background:' + (ent ? 'var(--verde-claro)' : '#FFE3E3') + ';color:' + (ent ? 'var(--verde)' : '#A51111') + '">' + ic(ent ? 'entrada' : 'saida', 18) + '</div>' +
+        '<span class="meio"><span class="n" style="font-size:14px">' + esc(rot) + (m.descricao ? ' · <span style="font-weight:500">' + esc(m.descricao) + '</span>' : '') + '</span><span class="s">' + E.dataBR(m.data) + ' · ' + esc(ids[m.conta_id].nome) + (m.validade ? ' · vence ' + E.dataBR(m.validade) : '') + '</span>' +
+        (antigo ? '<span class="badge" style="align-self:flex-start;margin-top:3px;background:#F1F3F5;color:#868E96">já incluído no saldo inicial de ' + E.dataBR(cortes[m.conta_id]) + ' · não soma</span>' : '') + '</span>' +
+        '<span class="v num" style="color:' + (antigo ? 'var(--cinza);text-decoration:line-through' : ent ? 'var(--verde)' : '#A51111') + '">' + (ent ? '+' : '−') + pts(m.pontos) + '</span>' +
         '<button class="icone" style="width:36px;height:36px;' + (conf ? 'background:#FFE3E3;color:#A51111' : '') + '" data-a="excluirMov" data-id="' + esc(m.id) + '" aria-label="' + (conf ? 'Toque de novo para excluir' : 'Excluir lançamento') + '">' + ic(conf ? 'check' : 'lixo', 16) + '</button></div>';
     }).join('') + '</div>';
     if (st.confirmar) h += '<p class="lbl" style="margin:0;text-transform:none;letter-spacing:0">Toque de novo no botão vermelho para excluir.</p>';
@@ -599,8 +601,10 @@
         divide_com: ent && f.divide_com && f.divide_com !== f.membro ? f.divide_com : '', divide_pct: ent && f.divide_com && f.divide_com !== f.membro ? (Math.max(1, Math.min(100, E.num(f.divide_pct))) || 50) : ''
       });
       try { localStorage.setItem('mm_ultimo', JSON.stringify({ m: f.membro, p: f.programa })); } catch (e) {}
-      var p = programa(f.programa);
-      fecharFolha(); toast((ent ? '+' : '−') + pts(q) + ' pts em ' + p.nome);
+      var p = programa(f.programa), cIni = contaDe(f.membro, f.programa), corte = cIni ? E.cortesSaldoInicial(S.db.movimentos.filter(function (m) { return m.conta_id === cIni.id; }))[cIni.id] : '';
+      fecharFolha();
+      if (corte && f.data < corte) toast('Guardado no histórico, mas não soma: é anterior ao saldo inicial de ' + E.dataBR(corte) + ' (já está dentro dele)');
+      else toast((ent ? '+' : '−') + pts(q) + ' pts em ' + p.nome);
     },
 
     inicial: function (d) {

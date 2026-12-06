@@ -97,6 +97,8 @@ try:
         pg.fill('#ccq', '2985'); pg.wait_for_timeout(800)
         ok('15 pontos a menos' in folha(pg), 'avisa ao lançar que vieram 15 a menos')
         pg.click('[data-a="compraCreditoSalvar"]'); pg.wait_for_timeout(300)
+        ok('caiu parte' in txt(pg) and pg.evaluate("MMEngine.situacaoCompra(MMStore.db.compras.find(c=>c.situacao==='creditada'), MMEngine.hojeISO())") == 'parcial', 'ainda no prazo: espera o resto, sem reclamação')
+        pg.evaluate("(()=>{ const c=MMStore.db.compras.find(c=>c.situacao==='creditada'); MMStore.salvar('compras',Object.assign({},c,{data_entrega:'2026-10-20'})); MMApp.render(); })(); true"); pg.wait_for_timeout(200)   # prazo passou
         ok('creditada a menor' in txt(pg) and 'faltam 15' in txt(pg), 'compra marcada "creditada a menor"')
         pg.click('[data-a="compraReclamar"]'); pg.wait_for_timeout(200)
         t = pg.locator('#rcT').input_value()

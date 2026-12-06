@@ -223,4 +223,67 @@
   APP.gancho('mais', function () {
     return '<button class="linha" data-a="ir" data-t="award"><div class="tile" style="width:40px;height:40px;background:var(--azul-claro);color:var(--azul)">' + ic('busca', 20) + '</div><span class="meio"><span class="n">Assentos com milhas</span><span class="s">disponibilidade por data, programa e classe</span></span>' + ic('seta', 18, '#ADB5BD') + '</button>';
   });
+
+  // ==================================================================== 9.1 — JANELA DO CLUBE EM ETAPAS
+  // Novo clube: passo a passo (Plano → Assinatura → Bônus e benefícios). Editar: as mesmas 3 abas, com Salvar sempre à mão.
+  var PASSOS_CLUBE = ['Plano', 'Assinatura', 'Bônus e benefícios'];
+  function passoDoBloco(el) {
+    var tem = function (sel) { return el.matches && el.matches(sel) || !!(el.querySelector && el.querySelector(sel)); };
+    if (tem('#kp,#km,#kn,#kq,#kd')) return 0;
+    if (tem('#kv,#ka,#ki,#kdv,#kc,[data-a="clubeAtivo"]') || (el.classList && el.classList.contains('aviso'))) return 1;
+    if (el.tagName === 'DETAILS' || tem('[data-a="clubePlano"]')) return 2;
+    return -1;
+  }
+  var folhaClube91 = APP.FOLHAS.clube;
+  APP.FOLHAS.clube = function () {
+    var f = st.f, novo = !f.id, html = folhaClube91();
+    var passo = Math.max(0, Math.min(2, Number(st.clubePasso) || 0));
+    var t = document.createElement('template'); t.innerHTML = html;
+    var filhos = Array.prototype.slice.call(t.content.children), ultimo = 0, rodape = [];
+    filhos.forEach(function (el, i) {
+      if (i === 0 && el.classList.contains('cab')) return;
+      var a = el.getAttribute && el.getAttribute('data-a');
+      if (a === 'clubeSalvar' || a === 'clubeExcluir') { rodape.push(el); el.remove(); return; }
+      var p = passoDoBloco(el); if (p < 0) p = ultimo; ultimo = p;
+      if (p !== passo) el.style.display = 'none';
+      // na etapa de bônus e benefícios, as seções já vêm abertas (a não ser que você tenha fechado)
+      if (p === 2 && el.tagName === 'DETAILS') { var k = el.getAttribute('data-sanfona'); if (!st.sanfonas || st.sanfonas[k] === undefined) el.setAttribute('open', ''); }
+    });
+    var abas = '<div class="passos" role="tablist">' + PASSOS_CLUBE.map(function (n, i) {
+      var feito = novo && i < passo;
+      return '<button role="tab" aria-selected="' + (i === passo) + '" class="passo' + (i === passo ? ' on' : '') + (feito ? ' feito' : '') + '" data-a="clubePasso" data-p="' + i + '"><span class="passo-n">' + (feito ? '✓' : i + 1) + '</span>' + n + '</button>';
+    }).join('') + '</div>';
+    var cab = t.content.firstElementChild && t.content.firstElementChild.classList.contains('cab') ? t.content.firstElementChild : null;
+    if (cab) cab.insertAdjacentHTML('afterend', abas);
+    var corpo = t.innerHTML; if (!cab) corpo = abas + corpo;
+    var salvar = rodape.filter(function (e) { return e.getAttribute('data-a') === 'clubeSalvar'; })[0], excluir = rodape.filter(function (e) { return e.getAttribute('data-a') === 'clubeExcluir'; })[0];
+    var botoes = '';
+    if (novo) {
+      botoes = '<div class="passos-nav">' + (passo > 0 ? '<button class="btn sec" data-a="clubePasso" data-p="' + (passo - 1) + '">Voltar</button>' : '') +
+        (passo < 2 ? '<button class="btn" data-a="clubeProximo">Continuar</button>' : (salvar ? salvar.outerHTML.replace('btn lin', 'btn') : '')) + '</div>';
+    } else botoes = (salvar ? salvar.outerHTML : '') + (excluir ? excluir.outerHTML : '');
+    return corpo + botoes;
+  };
+  A.clubePasso = function (d) { st.clubePasso = Number(d.p) || 0; APP.render(); var c = document.querySelector('.folha'); if (c) c.scrollTop = 0; };
+  A.clubeProximo = function () {
+    var f = st.f, passo = Number(st.clubePasso) || 0;
+    if (passo === 0) {
+      var q = Number(H.soDigitos(f.pts_mes)), dia = Number(H.soDigitos(f.dia));
+      if (!(q > 0)) { H.toast('Informe os pontos por mês'); return; }
+      if (!(dia >= 1 && dia <= 31)) { H.toast('Informe o dia do crédito (1 a 31)'); return; }
+    }
+    if (passo === 1 && !E.valida(f.inicio)) { H.toast('Informe a partir de quando lançar'); return; }
+    A.clubePasso({ p: passo + 1 });
+  };
+  var clubeEditar91 = A.clubeEditar;
+  A.clubeEditar = function () { st.clubePasso = 0; return clubeEditar91.apply(this, arguments); };
+  var estPassos = document.createElement('style');
+  estPassos.textContent = '.passos{display:flex;gap:6px;background:var(--fundo2);border-radius:14px;padding:4px}' +
+    '.passos .passo{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:none;background:none;border-radius:11px;padding:8px 6px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cinza);cursor:pointer;min-height:40px}' +
+    '.passos .passo.on{background:#fff;color:var(--tinta);box-shadow:0 1px 3px rgba(23,21,31,.08)}' +
+    '.passos .passo-n{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:10px;background:#E4E0EC;color:var(--texto);font-size:11px;flex:none}' +
+    '.passos .passo.on .passo-n{background:var(--roxo);color:#fff}.passos .passo.feito .passo-n{background:var(--verde);color:#fff}' +
+    '.passos-nav{display:flex;gap:10px}.passos-nav .btn{flex:1}' +
+    '@media (max-width:420px){.passos .passo{font-size:11.5px;flex-direction:column;gap:2px;padding:6px 4px}}';
+  document.head.appendChild(estPassos);
 })();

@@ -32,12 +32,12 @@ var TABELAS = {
   rotas:      ['id', 'origem_id', 'destino_id', 'proporcao', 'bonus_atual', 'bonus_ate', 'bonus_max', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   cofre:      ['id', 'dados', 'atualizado_em', 'excluido'],
   // leva 3
-  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses', 'planos', 'ben_nome', 'ben_cada', 'ben_validade', 'ben_niveis', 'ben_usos'],
+  clubes:     ['id', 'nome', 'membro_id', 'programa_id', 'pts_mes', 'dia', 'valor_mes', 'inicio', 'ativo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'assinado_em', 'cancelado_em', 'bonus_pct', 'bonus_cada', 'bonus_ate', 'volta_meses', 'planos', 'ben_nome', 'ben_cada', 'ben_validade', 'ben_niveis', 'ben_usos', 'ciclo_ref'],
   vouchers:   ['id', 'membro_id', 'emissor', 'programa_id', 'descricao', 'tipo', 'valor', 'moeda', 'codigo', 'validade', 'situacao', 'link', 'obs', 'atualizado_em', 'excluido', 'anexo', 'usos'],
   vinculos:   ['id', 'membro_id', 'programa_id', 'parceiro_id', 'pts_por_10', 'moeda', 'ativo', 'desde', 'obs', 'atualizado_em', 'excluido'],
   transferencias: ['id', 'membro_id', 'origem_id', 'destino_id', 'data', 'pontos', 'proporcao', 'bonus_pct', 'recebido_base', 'recebido_bonus', 'mov_saida', 'mov_base', 'mov_bonus', 'obs', 'atualizado_em', 'excluido', 'anexo'],
   // leva 4
-  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'pedido', 'data_entrega', 'dias_credito', 'pts_recebidos'],
+  compras:    ['id', 'membro_id', 'programa_id', 'loja', 'data', 'valor', 'pts_por_real', 'pts_previstos', 'prazo', 'situacao', 'mov_id', 'anexo', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'pedido', 'data_entrega', 'dias_credito', 'pts_recebidos', 'rec_protocolo', 'rec_em', 'rec_prazo'],
   // leva 6.2 — histórico de promoções de transferência (IA ou anotadas à mão)
   promocoes:  ['id', 'origem', 'destino', 'origem_id', 'destino_id', 'bonus_pct', 'bonus_min', 'condicao', 'inicio', 'fim', 'fonte', 'encontrada_em', 'origem_registro', 'obs', 'atualizado_em', 'excluido'],
   // leva 7 — metas de viagem
@@ -53,7 +53,7 @@ var CAMPOS_NUM = { milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, p
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
-var CAMPOS_DATA = { data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
+var CAMPOS_DATA = { rec_em: 1, rec_prazo: 1, data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -426,6 +426,12 @@ var IA_PEDIDOS = {
 function iaLer_(req) {
   var pedido = IA_PEDIDOS[req.tipo];
   if (!pedido) throw erro_('ia_tipo', 'Tipo de leitura desconhecido.');
+  if (req.arquivo_id) {   // leva 9.2: lê um anexo que já está guardado no Drive
+    var blob;
+    try { blob = DriveApp.getFileById(String(req.arquivo_id).slice(0, 100)).getBlob(); } catch (e) { throw erro_('anexo_invalido', 'Não achei esse anexo no Drive.'); }
+    req.mime = blob.getContentType();
+    req.base64 = Utilities.base64Encode(blob.getBytes());
+  }
   if (!TIPOS_ANEXO[req.mime]) throw erro_('anexo_invalido', 'Envie imagem (JPG, PNG, WEBP) ou PDF.');
   var b64 = String(req.base64 || '');
   if (!b64 || b64.length > 14000000) throw erro_('anexo_invalido', 'Arquivo vazio ou maior que 10 MB.');
@@ -1076,9 +1082,11 @@ function montarResumo_(d, hoje, appUrl) {
   }).join('')), bens.length + ' disponível(is)');
 
   if (reclamar.length || receber.length) corpo += secao('Compras bonificadas', '#D6336C', tabela(
-    reclamar.map(function (c) { var s = E.situacaoCompra(c, hoje); return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '<span style="color:#C92A2A">' + (s === 'a_menor' ? 'a menor' : 'atrasada') + '</span>', s === 'a_menor' ? 'caíram ' + fmtN_(c.pts_recebidos) + ' de ' + fmtN_(E.ptsCompra(c)) + ' — a reclamação está pronta no app' : 'prazo ' + br_(E.prazoCompra(c)) + ' passou — a reclamação está pronta no app'); }).join('') +
-    receber.filter(function (c) { return reclamar.indexOf(c) < 0; }).slice(0, 6).map(function (c) { var pz = E.prazoCompra(c); return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '+' + fmtN_(E.ptsCompra(c)), pz ? 'até ' + br_(pz) : 'aguardando entrega'); }).join('')),
-    fmtN_(receber.reduce(function (s, c) { return s + E.ptsCompra(c); }, 0)) + ' pts a receber');
+    reclamar.map(function (c) { var s = E.situacaoCompra(c, hoje); return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '<span style="color:#C92A2A">' + (s === 'reclamacao_vencida' ? 'cobrar de novo' : s === 'a_menor' ? 'a menor' : 'atrasada') + '</span>',
+      s === 'reclamacao_vencida' ? 'prazo da reclamação' + (c.rec_protocolo ? ' (protocolo ' + h_(c.rec_protocolo) + ')' : '') + ' acabou em ' + br_(c.rec_prazo) + ' sem solução' : s === 'a_menor' ? 'caíram ' + fmtN_(c.pts_recebidos) + ' de ' + fmtN_(E.ptsCompra(c)) + ' — a reclamação está pronta no app' : 'prazo ' + br_(E.prazoCompra(c)) + ' passou — a reclamação está pronta no app'); }).join('') +
+    receber.filter(function (c) { return reclamar.indexOf(c) < 0; }).slice(0, 6).map(function (c) { var pz = E.prazoCompra(c), s = E.situacaoCompra(c, hoje);
+      return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '+' + fmtN_(E.faltaCompra(c)), s === 'reclamada' ? 'reclamada' + (c.rec_protocolo ? ' (protocolo ' + h_(c.rec_protocolo) + ')' : '') + (c.rec_prazo ? ' · solução até ' + br_(c.rec_prazo) : '') : s === 'parcial' ? 'caiu parte (' + fmtN_(c.pts_recebidos) + ') · o resto até ' + br_(pz) : pz ? 'até ' + br_(pz) : 'aguardando entrega'); }).join('')),
+    fmtN_(receber.reduce(function (s, c) { return s + E.faltaCompra(c); }, 0)) + ' pts a receber');
 
   if (vouchers.length) corpo += secao('Vouchers perto de vencer', '#7048E8', tabela(vouchers.map(function (v) {
     var sv = E.saldoVoucher(v);

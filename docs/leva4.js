@@ -32,14 +32,22 @@
   }
 
   // ==================================================================== ANEXOS (print / PDF → Drive)
-  function anexoObj(v) { if (!v) return null; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (e) { return null; } }
+  /* Anexo: um objeto {id,url,nome} ou, nas compras (leva 9.2), uma lista deles. */
+  function anexoLista(v) {
+    if (!v) return []; var o = v;
+    if (typeof o === 'string') { try { o = JSON.parse(o); } catch (e) { return []; } }
+    return Array.isArray(o) ? o.filter(function (x) { return x && x.url; }) : (o && o.url ? [o] : []);
+  }
+  function anexoObj(v) { return anexoLista(v)[0] || null; }
+  H.anexoLista = anexoLista;
   function linkAnexo(v, rot) {
-    var a = anexoObj(v); if (!a || !a.url) return '';
-    return '<a class="badge" style="background:var(--roxo-claro);color:var(--roxo);text-decoration:none;display:inline-flex;align-items:center;gap:4px" href="' + esc(a.url) + '" target="_blank" rel="noopener">' + ic('anexo', 12) + esc(rot || 'anexo') + '</a>';
+    var l = anexoLista(v);
+    return l.map(function (a, i) { return '<a class="badge" style="background:var(--roxo-claro);color:var(--roxo);text-decoration:none;display:inline-flex;align-items:center;gap:4px" href="' + esc(a.url) + '" target="_blank" rel="noopener">' + ic('anexo', 12) + esc(rot || 'anexo') + (l.length > 1 ? ' ' + (i + 1) : '') + '</a>'; }).join('');
   }
   H.linkAnexo = linkAnexo; H.lerArquivo = function (f) { return lerArquivo(f); }; H.comprimir = function (u) { return comprimir(u); };
   function campoAnexo(rotulo, pasta) {
     st.f._pastaAnexo = pasta;
+    if (st.f._anexoMulti) return campoAnexos(rotulo, pasta);
     var a = anexoObj(st.f.anexo);
     var h = '';
     if (a && a.url) h += '<div class="aviso verde" style="padding:8px 12px">' + ic('anexo', 18) + '<a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="flex:1;color:inherit;font-weight:700;word-break:break-all">' + esc(a.nome || 'anexo') + '</a><button class="btn sec peq" style="height:32px;background:#fff" data-a="anexoTirar">Tirar</button></div>';
@@ -49,7 +57,40 @@
     var resumo = st.anexoEnviando ? 'enviando…' : a && a.url ? esc(a.nome || '1 arquivo') : 'nenhum · Ctrl+V cola aqui';
     return H.sanfona ? H.sanfona('anexo', rotulo, resumo, h, !!st.anexoEnviando) : '<div class="campo"><span class="lbl">' + rotulo + '</span>' + h + '</div>';
   }
-  A.anexoTirar = function () { st.f.anexo = ''; APP.render(); };
+  /* Vários anexos (compras): cada Ctrl+V guarda mais um no Drive; a IA só lê o que você pedir. */
+  var DADOS_ANEXO = {};   // id do anexo → imagem já carregada neste aparelho (evita baixar de novo para a IA)
+  function campoAnexos(rotulo, pasta) {
+    var l = anexoLista(st.f.anexo), ia = st.f._anexoIA, h = '';
+    l.forEach(function (a, i) {
+      var lendo = st.anexoLendo === a.id;
+      h += '<div class="linha" style="padding:6px 0;gap:8px">' + ic('anexo', 16, '#5F3DC4') + '<a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="flex:1;min-width:0;font-size:13px;font-weight:700;color:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(a.nome || ('anexo ' + (i + 1))) + '</a>' +
+        (ia ? '<button class="btn sec peq" style="height:32px" data-a="anexoLerIA" data-i="' + i + '"' + (st.anexoLendo ? ' disabled' : '') + '>' + (lendo ? (H.logoDancando ? H.logoDancando(16) : '') + ' Lendo…' : ic('ia', 14) + ' Ler com IA') + '</button>' : '') +
+        '<button class="icone" style="width:32px;height:32px" data-a="anexoTirar" data-i="' + i + '" aria-label="Tirar ' + esc(a.nome || 'anexo') + '">' + ic('lixo', 14) + '</button></div>';
+    });
+    h += '<label style="position:relative;display:flex;align-items:center;gap:10px;border:1.5px dashed var(--roxo-borda);background:#F7F4FF;border-radius:14px;padding:10px 12px;cursor:pointer;font-size:13px">' + ic('anexo', 18, '#5F3DC4') +
+      '<span style="flex:1">' + (st.anexoEnviando ? '<b>Enviando para o Drive…</b>' : '<b>' + (l.length ? 'Cole mais (Ctrl+V)' : 'Cole aqui (Ctrl+V)') + '</b> ou toque para escolher — pode ser mais de um') + '</span>' +
+      '<input type="file" multiple accept="image/*,application/pdf" data-anexo="' + esc(pasta) + '" style="position:absolute;width:1px;height:1px;opacity:0" aria-label="' + esc(rotulo) + '"></label>';
+    if (ia) h += '<span style="font-size:11.5px;color:var(--cinza);line-height:1.5">Todos os arquivos ficam guardados no Drive para uma eventual reclamação. A IA só lê o que você tocar em “Ler com IA”.</span>';
+    var resumo = st.anexoEnviando ? 'enviando…' : l.length ? l.length + ' arquivo' + (l.length > 1 ? 's' : '') : 'nenhum · Ctrl+V cola aqui';
+    return H.sanfona ? H.sanfona('anexo', rotulo, resumo, h, !!st.anexoEnviando || !l.length) : '<div class="campo"><span class="lbl">' + rotulo + '</span>' + h + '</div>';
+  }
+  A.anexoLerIA = function (d) {
+    var f = st.f, a = anexoLista(f.anexo)[Number(d.i)], tipo = f._anexoIA; if (!a || !tipo) return;
+    var dados = DADOS_ANEXO[a.id], pedido = { tipo: tipo, programas: H.programas().map(function (p) { return p.nome; }) };
+    if (dados) { pedido.mime = dados.slice(5, dados.indexOf(';')); pedido.base64 = dados.slice(dados.indexOf(',') + 1); } else pedido.arquivo_id = a.id;
+    st.anexoLendo = a.id; APP.render();
+    S.ia('ia_ler', pedido).then(function (r) {
+      st.anexoLendo = null;
+      if (H.aplicarIA) H.aplicarIA(tipo, r.dados || {}, f);
+      if (st.f === f) APP.render();
+      H.toast('Preenchido pela IA — confira antes de salvar');
+    }).catch(function (e) { st.anexoLendo = null; APP.render(); H.toast(e.message || 'A IA não conseguiu ler'); });
+  };
+  A.anexoTirar = function (d) {
+    if (st.f._anexoMulti && d && d.i !== undefined) { var l = anexoLista(st.f.anexo); l.splice(Number(d.i), 1); st.f.anexo = l.length ? JSON.stringify(l) : ''; }
+    else st.f.anexo = '';
+    APP.render();
+  };
   function lerArquivo(file) {
     return new Promise(function (ok, erro) { var r = new FileReader(); r.onload = function () { ok(String(r.result)); }; r.onerror = function () { erro(new Error('Não consegui ler o arquivo.')); }; r.readAsDataURL(file); });
   }
@@ -72,39 +113,48 @@
     var f = st.f, base = { promocoes: 'Promoção', transferencias: 'Transferência', vouchers: 'Voucher ' + (f.emissor || ''), reservas: 'Reserva ' + (f.hotel || ''), compras: 'Compra ' + (f.loja || '') }[pasta] || 'Anexo';
     return (base.trim() + ' ' + hoje()).trim();
   }
+  /* Envia um arquivo de cada vez (o próximo espera o anterior terminar). */
+  var filaEnvio = Promise.resolve();
+  function enviarVarios(files, pasta) { files.forEach(function (f) { filaEnvio = filaEnvio.then(function () { return enviar(f, pasta); }); }); }
   function enviar(file, pasta) {
     if (!file) return;
     if (!/^image\/|^application\/pdf$/.test(file.type)) { H.toast('Use imagem ou PDF'); return; }
     if (file.size > 10 * 1024 * 1024) { H.toast('Arquivo maior que 10 MB'); return; }
     var folhaAtual = st.folha, alvo = st.f;
     st.anexoEnviando = true; APP.render();
-    lerArquivo(file).then(function (url) { return /^image\//.test(file.type) ? comprimir(url) : url; }).then(function (url) {
+    var urlLocal = null, n = anexoLista(alvo.anexo).length;
+    return lerArquivo(file).then(function (url) { return /^image\//.test(file.type) ? comprimir(url) : url; }).then(function (url) {
+      urlLocal = url;
       var mime = url.slice(5, url.indexOf(';')), b64 = url.slice(url.indexOf(',') + 1);
-      return S.upload(pasta, nomeAnexo(pasta), mime, b64);
+      return S.upload(pasta, nomeAnexo(pasta) + (alvo._anexoMulti && n ? ' (' + (n + 1) + ')' : ''), mime, b64);
     }).then(function (a) {
       st.anexoEnviando = false;
-      alvo.anexo = JSON.stringify({ id: a.id, url: a.url, nome: a.nome });
+      if (alvo._anexoMulti) {
+        var l = anexoLista(alvo.anexo); l.push({ id: a.id, url: a.url, nome: a.nome });
+        alvo.anexo = JSON.stringify(l);
+        if (urlLocal) DADOS_ANEXO[a.id] = urlLocal;
+      } else alvo.anexo = JSON.stringify({ id: a.id, url: a.url, nome: a.nome });
       if (st.folha === folhaAtual) APP.render();
       H.toast('Anexo guardado no Drive');
     }).catch(function (e) { st.anexoEnviando = false; APP.render(); H.toast(e.message || 'Falha ao enviar'); });
   }
   document.getElementById('app').addEventListener('change', function (e) {
     var el = e.target;
-    if (el.dataset && el.dataset.anexo && el.files && el.files[0]) enviar(el.files[0], el.dataset.anexo);
+    if (el.dataset && el.dataset.anexo && el.files && el.files[0]) enviarVarios(Array.prototype.slice.call(el.files, 0, st.f && st.f._anexoMulti ? 10 : 1), el.dataset.anexo);
   });
   document.addEventListener('paste', function (e) {
     if (!st.folha || !st.f || !st.f._pastaAnexo || !document.querySelector('[data-anexo]')) return;
-    var itens = (e.clipboardData && e.clipboardData.items) || [], arq = null;
-    for (var i = 0; i < itens.length; i++) if (itens[i].kind === 'file') { arq = itens[i].getAsFile(); break; }
-    if (!arq) return;          // texto colado num campo continua normal
+    var itens = (e.clipboardData && e.clipboardData.items) || [], arqs = [];
+    for (var i = 0; i < itens.length; i++) if (itens[i].kind === 'file') arqs.push(itens[i].getAsFile());
+    if (!arqs.length) return;          // texto colado num campo continua normal
     e.preventDefault();
-    enviar(arq, st.f._pastaAnexo);
+    enviarVarios(st.f._anexoMulti ? arqs : arqs.slice(0, 1), st.f._pastaAnexo);
   });
 
   /* Liga anexo a uma folha existente: mostra o campo e grava no registro depois de salvar. */
-  function comAnexo(folha, acaoSalvar, tabela, pasta, rotulo, depois) {
+  function comAnexo(folha, acaoSalvar, tabela, pasta, rotulo, depois, opcoes) {
     var folhaOriginal = F[folha], salvarOriginal = A[acaoSalvar];
-    F[folha] = function () { return antesDoSalvar(folhaOriginal(), acaoSalvar, campoAnexo(rotulo, pasta)); };
+    F[folha] = function () { if (opcoes && st.f) { st.f._anexoMulti = !!opcoes.varios; st.f._anexoIA = opcoes.ia || ''; } return antesDoSalvar(folhaOriginal(), acaoSalvar, campoAnexo(rotulo, pasta)); };
     A[acaoSalvar] = function () {
       var f = st.f, anexo = f.anexo || '', id = f.id, antes = (S.db[tabela] || []).length;
       salvarOriginal.apply(this, arguments);
@@ -126,13 +176,16 @@
   function rotuloSituacao(c, hj) {
     var s = E.situacaoCompra(c, hj), pz = E.prazoCompra(c);
     return { pendente: [pz ? 'faltam ' + Math.max(0, E.diasEntre(hj, pz)) + 'd' : 'pendente', 'var(--azul-claro)', 'var(--azul)'], aguardando_entrega: ['aguardando entrega', 'var(--ambar-claro)', 'var(--ambar)'],
-      atrasada: ['prazo passou', '#FFE3E3', '#A51111'], creditada: ['creditada', 'var(--verde-claro)', 'var(--verde)'], a_menor: ['creditada a menor', '#FFE3E3', '#A51111'], cancelada: ['cancelada', '#F1F3F5', '#868E96'] }[s];
+      atrasada: ['prazo passou', '#FFE3E3', '#A51111'], creditada: ['creditada', 'var(--verde-claro)', 'var(--verde)'], a_menor: ['creditada a menor', '#FFE3E3', '#A51111'], cancelada: ['cancelada', '#F1F3F5', '#868E96'],
+      parcial: ['caiu parte · ' + (pz ? 'faltam ' + Math.max(0, E.diasEntre(hj, pz)) + 'd' : 'aguardando'), 'var(--ambar-claro)', 'var(--ambar)'],
+      reclamada: ['reclamada' + (E.valida(c.rec_prazo) ? ' · solução até ' + E.dataBR(c.rec_prazo) : ''), 'var(--azul-claro)', 'var(--azul)'],
+      reclamacao_vencida: ['reclamação sem solução', '#FFE3E3', '#A51111'] }[s];
   }
   T.compras = function () {
     var f = filtroAtual(), hj = hoje();
     var lista = vivos('compras').filter(function (c) { return !f || c.membro_id === f; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
     var abertas = lista.filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hj)); });
-    var receber = abertas.reduce(function (s, c) { return s + E.ptsCompra(c); }, 0);
+    var receber = abertas.reduce(function (s, c) { return s + E.faltaCompra(c); }, 0);
     var reclamar = lista.filter(function (c) { return E.precisaReclamar(c, hj); }).length;
     var h = '<main class="tela">' + topo('Compras bonificadas', '<button class="btn peq" data-a="compraEditar" data-id="">+ Nova</button>') + chipsFiltro();
     h += '<section class="total" style="background:#D6336C"><div><div class="k" style="color:#FFD6E4">A receber</div><div class="v num">' + pts(receber) + '</div><div style="font-size:13px;color:#FFD6E4">' + abertas.length + ' compra(s) esperando crédito' + (reclamar ? ' · ' + reclamar + ' para reclamar' : '') + '</div></div></section>';
@@ -141,32 +194,50 @@
       var p = H.programa(c.programa_id), m = H.membro(c.membro_id), s = E.situacaoCompra(c, hj), n = E.ptsCompra(c), tag = rotuloSituacao(c, hj), pz = E.prazoCompra(c);
       var pct = pz && c.data ? Math.max(0, Math.min(100, Math.round(E.diasEntre(c.data, hj) / Math.max(1, E.diasEntre(c.data, pz)) * 100))) : 0;
       h += '<section class="cartao" style="gap:8px"><div class="topo" style="align-items:flex-start;gap:10px"><div style="display:flex;gap:10px;align-items:center">' + (p ? H.tile(p, 40, 11) : '') + '<div><div style="font-size:15px;font-weight:800">' + esc(c.loja || 'Compra') + (c.pedido ? ' <span style="font-weight:500;color:var(--cinza);font-size:12px">#' + esc(c.pedido) + '</span>' : '') + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(m ? m.nome : '') + ' · ' + esc(p ? p.nome : '') + ' · ' + brl(c.valor) + (E.num(c.pts_por_real) ? ' × ' + String(c.pts_por_real).replace('.', ',') + ' pts/R$' : '') + '</div></div></div><span class="num" style="font-size:16px;font-weight:800;white-space:nowrap">+' + pts(n) + '</span></div>' +
-        '<div style="font-size:12px;color:var(--cinza)">Compra ' + E.dataBR(c.data) + (E.valida(c.data_entrega) ? ' · entregue ' + E.dataBR(c.data_entrega) : '') + (pz ? ' · creditar até ' + E.dataBR(pz) : E.num(c.dias_credito) ? ' · credita ' + E.num(c.dias_credito) + ' dias após a entrega' : '') + (s === 'a_menor' || (s === 'creditada' && c.pts_recebidos !== '' && c.pts_recebidos != null) ? ' · caíram ' + pts(c.pts_recebidos) : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--cinza)">Compra ' + E.dataBR(c.data) + (E.valida(c.data_entrega) ? ' · entregue ' + E.dataBR(c.data_entrega) : '') + (pz ? ' · creditar até ' + E.dataBR(pz) : E.num(c.dias_credito) ? ' · credita ' + E.num(c.dias_credito) + ' dias após a entrega' : '') + (c.situacao === 'creditada' && c.pts_recebidos !== '' && c.pts_recebidos != null ? ' · caíram ' + pts(c.pts_recebidos) : '') + '</div>' +
         (s === 'pendente' || s === 'atrasada' ? '<div style="height:6px;border-radius:3px;background:#F0EEF5;overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;background:' + (s === 'atrasada' ? '#C92A2A' : '#5F3DC4') + '"></i></div>' : '') +
         '<div class="chips" style="align-items:center"><span class="badge" style="background:' + tag[1] + ';color:' + tag[2] + '">' + tag[0] + '</span>' + linkAnexo(c.anexo, 'print') +
         (s === 'aguardando_entrega' ? '<button class="btn peq" style="margin-left:auto" data-a="compraEntregue" data-id="' + esc(c.id) + '">Pedido entregue</button>' : '') +
-        (s === 'pendente' || s === 'atrasada' ? '<button class="btn peq" style="margin-left:auto;background:var(--verde)" data-a="compraCreditar" data-id="' + esc(c.id) + '">Pontos caíram</button>' : '') +
+        (s === 'pendente' || s === 'atrasada' || (s === 'reclamada' && c.situacao !== 'creditada') ? '<button class="btn peq" style="margin-left:auto;background:var(--verde)" data-a="compraCreditar" data-id="' + esc(c.id) + '">Pontos caíram</button>' : '') +
+        (s === 'parcial' || s === 'a_menor' || ((s === 'reclamada' || s === 'reclamacao_vencida') && c.situacao === 'creditada') ? '<button class="btn peq" style="margin-left:auto;background:var(--verde)" data-a="compraCreditar" data-id="' + esc(c.id) + '">Caiu o restante</button>' : '') +
         '<button class="icone" style="width:36px;height:36px" data-a="compraEditar" data-id="' + esc(c.id) + '" aria-label="Editar">' + ic('editar', 16) + '</button></div>' +
-        (s === 'atrasada' || s === 'a_menor' ? '<div class="aviso vermelho" style="padding:8px 12px"><span style="flex:1">' + (s === 'atrasada' ? 'O prazo passou e os pontos não caíram.' : 'Caíram ' + pts(c.pts_recebidos) + ' de ' + pts(n) + ' — faltam ' + pts(n - E.num(c.pts_recebidos)) + '.') + '</span><button class="btn peq" style="background:#C92A2A;height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Reclamação pronta</button></div>' : '') + '</section>';
+        (s === 'parcial' ? '<div class="aviso ambar" style="padding:8px 12px"><span>Caíram ' + pts(c.pts_recebidos) + ' de ' + pts(n) + ' — faltam ' + pts(E.faltaCompra(c)) + '. O resto ainda pode cair até <b>' + E.dataBR(pz) + '</b>; se não cair, a reclamação fica pronta no dia seguinte.</span></div>' : '') +
+        (s === 'atrasada' || s === 'a_menor' ? '<div class="aviso vermelho" style="padding:8px 12px"><span style="flex:1">' + (s === 'atrasada' ? 'O prazo passou e os pontos não caíram.' : 'O prazo passou: caíram ' + pts(c.pts_recebidos) + ' de ' + pts(n) + ' — faltam ' + pts(E.faltaCompra(c)) + '.') + '</span><button class="btn peq" style="background:#C92A2A;height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Reclamação pronta</button></div>' : '') +
+        (s === 'reclamada' ? '<div class="aviso azul" style="padding:8px 12px"><span style="flex:1">Reclamada em ' + E.dataBR(c.rec_em) + (c.rec_protocolo ? ' · protocolo <b>' + esc(c.rec_protocolo) + '</b>' : '') + (E.valida(c.rec_prazo) ? ' · solução até <b>' + E.dataBR(c.rec_prazo) + '</b> (' + Math.max(0, E.diasEntre(hj, c.rec_prazo)) + 'd)' : '') + '</span><button class="btn sec peq" style="height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Ver</button></div>' : '') +
+        (s === 'reclamacao_vencida' ? '<div class="aviso vermelho" style="padding:8px 12px"><span style="flex:1">O prazo de solução (' + E.dataBR(c.rec_prazo) + ')' + (c.rec_protocolo ? ' do protocolo <b>' + esc(c.rec_protocolo) + '</b>' : '') + ' acabou e faltam ' + pts(E.faltaCompra(c)) + ' pts.</span><button class="btn peq" style="background:#C92A2A;height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Cobrar de novo</button></div>' : '') + '</section>';
     });
+    // lojas guardadas (regras de prazo): dá para apagar as que não usa mais ou que saíram da parceria
+    var rl = regrasLojas(), ks = Object.keys(rl).sort(function (a, b) { return String(rl[a].loja).localeCompare(String(rl[b].loja)); });
+    if (ks.length && H.sanfona) h += H.sanfona('lojasGuardadas', 'Lojas guardadas', ks.length + ' loja' + (ks.length > 1 ? 's' : ''), '<span style="font-size:12px;color:var(--cinza);line-height:1.5">O app lembra o prazo e os pontos de cada loja. Apague as que você não compra mais ou que saíram da parceria (as compras já registradas não mudam).</span>' +
+      '<div class="lista">' + ks.map(function (k) {
+        var r = rl[k], p = H.programa(r.programa_id), conf = st.confirmar === 'loja_' + k;
+        return '<div class="linha" style="padding:6px 0"><span class="meio"><span class="n" style="font-size:14px">' + esc(r.loja) + '</span><span class="s">' + (r.dias_credito ? r.dias_credito + ' dias após a entrega' : '') + (r.pts_por_real ? ' · ' + String(r.pts_por_real).replace('.', ',') + ' pts/R$' : '') + (p ? ' · ' + esc(p.nome) : '') + '</span></span>' +
+          '<button class="icone" style="width:36px;height:36px;' + (conf ? 'background:#FFE3E3;color:#A51111' : '') + '" data-a="lojaExcluir" data-k="' + esc(k) + '" aria-label="' + (conf ? 'Toque de novo para apagar ' : 'Apagar ') + esc(r.loja) + '">' + ic(conf ? 'check' : 'lixo', 16) + '</button></div>';
+      }).join('') + '</div>', false);
     return h + '</main>';
   };
   F.compra = function () {
     var f = st.f, novo = !f.id, prev = Math.floor(E.num(f.valor) * E.num(f.pts_por_real)), regra = regraDaLoja(f.loja);
-    var h = H.cab(novo ? 'Nova compra bonificada' : 'Editar compra');
+    var h = H.cab(novo ? 'Nova compra bonificada' : 'Editar compra') + '<span class="folha-larga" hidden></span>';
     var lojas = Object.keys(regrasLojas()).map(function (k) { return regrasLojas()[k].loja; });
-    h += '<div class="lado">' + campo('cl', 'Loja', inp('cl', 'loja', f.loja, 'type="text" maxlength="50" list="lojasConhecidas" autocomplete="off" placeholder="ex.: Centauro"') + '<datalist id="lojasConhecidas">' + lojas.map(function (l) { return '<option value="' + esc(l) + '">'; }).join('') + '</datalist>') + campo('cm', 'De quem', sel('cm', 'membro_id', opMembros(), f.membro_id)) + '</div>';
-    if (regra && f._regra === chaveLoja(f.loja)) h += '<div class="aviso azul" style="padding:8px 12px"><span>Regra guardada da ' + esc(regra.loja) + ': credita <b>' + regra.dias_credito + ' dias após a entrega</b>' + (regra.pts_por_real ? ' · ' + String(regra.pts_por_real).replace('.', ',') + ' pts/R$ na última compra' : '') + '.</span></div>';
-    h += '<div class="campo"><span class="lbl">Programa</span>' + H.gradeProgramas(f.programa_id, 'compraProg') + '</div>';
-    h += '<div class="lado">' + campo('cv', 'Valor da compra (R$)', inp('cv', 'valor', f.valor, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1"')) + campo('cp', 'Pontos por real prometidos', inp('cp', 'pts_por_real', f.pts_por_real, 'type="number" step="0.5" min="0" inputmode="decimal" data-live="1" placeholder="ex.: 6"')) + '</div>';
-    h += '<div class="cinza" style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px">Pontos prometidos</span><b class="num" style="font-size:20px;color:#A61E4D">' + pts(prev) + '</b></div>';
-    h += '<div class="lado">' + campo('cd', 'Data da compra', inp('cd', 'data', f.data, 'type="date"')) + campo('cpe', 'Nº do pedido', inp('cpe', 'pedido', f.pedido, 'type="text" maxlength="30" placeholder="para a reclamação"')) + '</div>';
-    h += '<div class="campo"><span class="lbl">Quando os pontos caem</span><div class="chips"><button class="chip ' + (f.modo !== 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="entrega">Dias após a entrega</button><button class="chip ' + (f.modo === 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="fixo">Data fixa</button></div></div>';
-    if (f.modo === 'fixo') h += campo('cz', 'Prazo para creditar', inp('cz', 'prazo', f.prazo, 'type="date"'));
+    // programas: favoritos primeiro, depois os outros
+    var fav = (H.favoritos ? H.favoritos() : []), progs = H.programas().slice().sort(function (x, y) { var fx = fav.indexOf(x.id), fy = fav.indexOf(y.id); return (fx < 0 ? 99 : fx) - (fy < 0 ? 99 : fy); });
+    h += '<div class="grade3">' + campo('cl', 'Loja', inp('cl', 'loja', f.loja, 'type="text" maxlength="50" list="lojasConhecidas" autocomplete="off" placeholder="ex.: Centauro"') + '<datalist id="lojasConhecidas">' + lojas.map(function (l) { return '<option value="' + esc(l) + '">'; }).join('') + '</datalist>') +
+      campo('cm', 'De quem', sel('cm', 'membro_id', opMembros(), f.membro_id)) +
+      campo('cpg', 'Programa', sel('cpg', 'programa_id', progs.map(function (p) { return [p.id, p.nome]; }), f.programa_id, 'data-r="1"')) + '</div>';
+    if (regra && f._regra === chaveLoja(f.loja)) h += '<div class="aviso azul" style="padding:7px 12px;font-size:12.5px"><span>Regra guardada da ' + esc(regra.loja) + ': credita <b>' + regra.dias_credito + ' dias após a entrega</b>' + (regra.pts_por_real ? ' · ' + String(regra.pts_por_real).replace('.', ',') + ' pts/R$ na última compra' : '') + '.</span></div>';
+    h += '<!--ia-loja-->';
+    h += '<div class="grade3">' + campo('cv', 'Valor (R$)', inp('cv', 'valor', f.valor, 'type="number" step="0.01" min="0" inputmode="decimal" data-live="1"')) +
+      campo('cp', 'Pontos por real', inp('cp', 'pts_por_real', f.pts_por_real, 'type="number" step="0.5" min="0" inputmode="decimal" data-live="1" placeholder="ex.: 6"')) +
+      '<div class="campo"><span class="lbl">Pontos prometidos</span><div class="cinza" style="display:flex;align-items:center;justify-content:flex-end;min-height:46px;box-sizing:border-box;padding:0 14px;border-radius:14px"><b class="num" style="font-size:19px;color:#A61E4D">' + pts(prev) + '</b></div></div></div>';
+    h += '<div class="grade3">' + campo('cd', 'Data da compra', inp('cd', 'data', f.data, 'type="date"')) + campo('cpe', 'Nº do pedido', inp('cpe', 'pedido', f.pedido, 'type="text" maxlength="30" placeholder="para a reclamação"')) +
+      '<div class="campo"><span class="lbl">Pontos caem</span><div class="seg" style="min-height:46px;box-sizing:border-box"><button class="' + (f.modo !== 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="entrega">Após entrega</button><button class="' + (f.modo === 'fixo' ? 'on' : '') + '" data-a="compraModo" data-v="fixo">Data fixa</button></div></div></div>';
+    if (f.modo === 'fixo') h += '<div class="grade3">' + campo('cz', 'Prazo para creditar', inp('cz', 'prazo', f.prazo, 'type="date"')) + '</div>';
     else {
-      h += '<div class="lado">' + campo('cdc', 'Credita quantos dias após a entrega', inp('cdc', 'dias_credito', f.dias_credito, 'inputmode="numeric" maxlength="3" data-live="1" placeholder="ex.: 30"')) + campo('cen', 'Data da entrega', inp('cen', 'data_entrega', f.data_entrega, 'type="date"')) + '</div>';
       var pz = E.prazoCompra({ dias_credito: H.soDigitos(f.dias_credito), data_entrega: f.data_entrega });
-      h += '<span style="font-size:12px;color:var(--cinza);line-height:1.5;margin-top:-6px">' + (pz ? 'Os pontos devem cair até <b>' + E.dataBR(pz) + '</b>.' : 'Deixe a entrega vazia até o pedido chegar — depois é só tocar em “Pedido entregue”.') + ' O prazo fica guardado para as próximas compras nessa loja.</span>';
+      h += '<div class="grade3">' + campo('cdc', 'Dias após a entrega', inp('cdc', 'dias_credito', f.dias_credito, 'inputmode="numeric" maxlength="3" data-live="1" placeholder="ex.: 30"')) + campo('cen', 'Data da entrega', inp('cen', 'data_entrega', f.data_entrega, 'type="date"')) +
+        '<div class="campo"><span class="lbl">Devem cair até</span><div class="cinza" style="display:flex;align-items:center;min-height:46px;box-sizing:border-box;padding:0 14px;border-radius:14px;font-weight:700">' + (pz ? E.dataBR(pz) : '<span style="font-weight:500;font-size:12px;color:var(--cinza)">quando entregar</span>') + '</div></div></div>';
+      h += '<span style="font-size:11.5px;color:var(--cinza);line-height:1.45;margin-top:-6px">' + (pz ? '' : 'Deixe a entrega vazia até o pedido chegar — depois é só tocar em “Pedido entregue”. ') + 'O prazo fica guardado para as próximas compras nessa loja.</span>';
     }
     h += campo('co', 'Observações', inp('co', 'obs', f.obs, 'type="text" maxlength="160" placeholder="ex.: link afiliado Livelo"'));
     h += '<button class="btn lin" data-a="compraSalvar">Salvar compra</button>';
@@ -196,8 +267,15 @@
     var r = e.relatedTarget; if (r && /^(INPUT|SELECT|TEXTAREA)$/.test(r.tagName)) return;
     pendente = false; setTimeout(APP.render, 0);
   });
+  A.lojaExcluir = function (d) {
+    if (st.confirmar !== 'loja_' + d.k) { st.confirmar = 'loja_' + d.k; APP.render(); return; }
+    st.confirmar = null;
+    var r = regrasLojas(), nome = r[d.k] && r[d.k].loja; delete r[d.k];
+    S.salvar('config', { id: 'lojas', valor: JSON.stringify(r) }); APP.render(); H.toast((nome || 'Loja') + ' apagada');
+  };
   A.compraModo = function (d) { st.f.modo = d.v; APP.render(); };
   A.compraProg = function (d) { st.f.programa_id = d.id; st.f._progEscolhido = true; APP.render(); };
+  document.getElementById('app').addEventListener('change', function (e) { if (st.folha === 'compra' && e.target.id === 'cpg') st.f._progEscolhido = true; }, true);
   A.compraEditar = function (d) {
     var c = d.id ? porId('compras', d.id) : null;
     var lv = H.programas().find(function (p) { return /livelo/i.test(p.nome); }) || H.programas()[0] || {};
@@ -220,7 +298,7 @@
   };
   A.compraCancelar = function () { var c = porId('compras', st.f.id); if (c) S.salvar('compras', Object.assign({}, c, { situacao: c.situacao === 'cancelada' ? 'pendente' : 'cancelada' })); H.fecharFolha(); };
   A.compraExcluir = function () { if (!confirmar(st.f.id)) return; S.excluir('compras', st.f.id); H.fecharFolha(); H.toast('Compra excluída'); };
-  comAnexo('compra', 'compraSalvar', 'compras', 'compras', 'Print da compra / da promessa de pontos');
+  comAnexo('compra', 'compraSalvar', 'compras', 'compras', 'Prints da compra e da promessa de pontos', null, { varios: true, ia: 'compra' });
   // pedido entregue: só a data
   F.compraEntrega = function () {
     var f = st.f, c = porId('compras', f.compra_id), pz = c ? E.prazoCompra(Object.assign({}, c, { data_entrega: f.data_entrega })) : '';
@@ -239,13 +317,13 @@
     var f = st.f, c = porId('compras', f.compra_id), p = c && H.programa(c.programa_id), q = Number(f.qtd || 0), falta = f.prometido - q;
     var h = H.cab('Pontos da compra');
     h += '<p style="margin:0;font-size:14px"><b>' + esc(c ? c.loja : '') + '</b> · ' + esc(p ? p.nome : '') + '</p>';
-    h += '<div class="campo"><label class="lbl" for="ccq">Pontos que caíram</label><div class="valor"><input id="ccq" inputmode="numeric" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '"><span style="font-size:13px;color:var(--cinza)">pts</span></div><span style="font-size:12px;color:var(--cinza)">Prometido: ' + pts(f.prometido) + '</span></div>';
-    if (q > 0 && falta > 10) h += '<div class="aviso ambar" style="padding:8px 12px"><span>Vieram <b>' + pts(falta) + ' pontos a menos</b> que o prometido — depois de lançar, a compra fica marcada “a menor” com a reclamação pronta.</span></div>';
+    h += '<div class="campo"><label class="lbl" for="ccq">Pontos que caíram</label><div class="valor"><input id="ccq" inputmode="numeric" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '"><span style="font-size:13px;color:var(--cinza)">pts</span></div><span style="font-size:12px;color:var(--cinza)">' + (f.ja ? 'Já caíram ' + pts(f.ja) + ' · faltam ' : 'Prometido: ') + pts(f.prometido) + '</span></div>';
+    if (q > 0 && falta > 10) h += '<div class="aviso ambar" style="padding:8px 12px"><span>Vieram <b>' + pts(falta) + ' pontos a menos</b> que o prometido. Se ainda estiver no prazo, o app espera o resto; passado o prazo, a reclamação fica pronta.</span></div>';
     h += campo('ccd', 'Data do crédito', inp('ccd', 'data', f.data, 'type="date"'));
     h += '<button class="btn lin" data-a="compraCreditoSalvar">Lançar' + (p ? ' em ' + esc(p.nome) : '') + '</button>';
     return h;
   };
-  A.compraCreditar = function (d) { var c = porId('compras', d.id); if (!c) return; H.abrirFolha('compraCredito', { compra_id: c.id, qtd: String(E.ptsCompra(c) || ''), prometido: E.ptsCompra(c), data: hoje() }); };
+  A.compraCreditar = function (d) { var c = porId('compras', d.id); if (!c) return; var ja = c.situacao === 'creditada' ? E.num(c.pts_recebidos) : 0; H.abrirFolha('compraCredito', { compra_id: c.id, qtd: String(E.faltaCompra(c) || ''), prometido: E.ptsCompra(c) - ja, ja: ja, data: hoje() }); };
   document.getElementById('app').addEventListener('input', function (e) { if (st.folha === 'compraCredito' && e.target.id === 'ccq') { clearTimeout(tCc); tCc = setTimeout(APP.render, 600); } });
   var tCc = null;
   A.compraCreditoSalvar = function () {
@@ -253,13 +331,15 @@
     if (!c || !(q > 0) || !E.valida(f.data)) { H.toast('Informe os pontos'); return; }
     var conta = H.garantirConta(c.membro_id, c.programa_id);
     var mv = S.salvar('movimentos', { id: S.novoId('mv'), conta_id: conta.id, data: f.data, tipo: 'credito', pontos: q, origem: 'bonus', descricao: 'Compra ' + c.loja, atividade: true });
-    var novo = S.salvar('compras', Object.assign({}, c, { situacao: 'creditada', mov_id: mv.id, pts_recebidos: q }));
-    H.fecharFolha(); H.toast('+' + pts(q) + ' pts lançados' + (E.situacaoCompra(novo, hoje()) === 'a_menor' ? ' · veio a menor, reclamação pronta' : ''));
+    var ja = c.situacao === 'creditada' ? E.num(c.pts_recebidos) : 0;
+    var novo = S.salvar('compras', Object.assign({}, c, { situacao: 'creditada', mov_id: ja ? c.mov_id : mv.id, pts_recebidos: ja + q }));
+    var sn = E.situacaoCompra(novo, hoje());
+    H.fecharFolha(); H.toast('+' + pts(q) + ' pts lançados' + (sn === 'a_menor' ? ' · veio a menor, reclamação pronta' : sn === 'parcial' ? ' · caiu parte, o resto pode cair até ' + E.dataBR(E.prazoCompra(novo)) : sn === 'creditada' && ja ? ' · compra completa' : ''));
   };
   // reclamação pronta
   F.reclamacao = function () {
     var f = st.f, c = porId('compras', f.compra_id); if (!c) return H.cab('Reclamação');
-    var p = H.programa(c.programa_id), mv = c.mov_id && porId('movimentos', c.mov_id), a = anexoObj(c.anexo);
+    var p = H.programa(c.programa_id), mv = c.mov_id && porId('movimentos', c.mov_id), urls = anexoLista(c.anexo).map(function (x) { return x.url; }), a = urls.length ? { url: urls.join(' , ') } : null;
     var r = E.reclamacaoCompra(c, { programa: p ? p.nome : '', titular: nomeTitular(H.membro(c.membro_id)), hoje: hoje(), dataCredito: mv ? mv.data : '', anexo: a && a.url });
     st.f._texto = r.texto; st.f._assunto = r.assunto;
     var h = H.cab('Reclamação pronta');
@@ -267,9 +347,28 @@
     h += campo('rcA', 'Assunto', '<input id="rcA" readonly value="' + esc(r.assunto) + '">');
     h += '<div class="campo"><label class="lbl" for="rcT">Texto</label><textarea id="rcT" readonly rows="16" style="width:100%;box-sizing:border-box;border:1.5px solid var(--borda,#E4E0EC);border-radius:14px;padding:12px;font:inherit;font-size:13px;line-height:1.5;resize:vertical">' + esc(r.texto) + '</textarea></div>';
     h += '<div class="lado"><button class="btn lin" data-a="reclamacaoCopiar">' + ic('copiar', 17, '#fff') + ' Copiar texto</button><a class="btn sec lin" style="text-decoration:none;display:flex;align-items:center;justify-content:center" href="mailto:?subject=' + encodeURIComponent(r.assunto) + '&body=' + encodeURIComponent(r.texto) + '">' + ic('abrir', 17) + ' Abrir no e-mail</a></div>';
+    // depois de reclamar: protocolo e prazo de solução
+    if (f.rec_em === undefined) { f.rec_protocolo = c.rec_protocolo || ''; f.rec_em = c.rec_em || hoje(); f.rec_prazo = c.rec_prazo || ''; }
+    h += '<section style="background:var(--fundo2);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px"><b style="font-size:14px">' + (E.valida(c.rec_em) ? 'Reclamação registrada' : 'Já reclamou? Registre o protocolo') + '</b>' +
+      '<div class="lado">' + campo('rcP', 'Protocolo', '<input id="rcP" data-f="rec_protocolo" maxlength="40" value="' + esc(f.rec_protocolo) + '" placeholder="nº do atendimento" autocomplete="off">') + campo('rcE', 'Reclamado em', '<input type="date" id="rcE" data-f="rec_em" value="' + esc(f.rec_em) + '">') + '</div>' +
+      campo('rcZ', 'Prazo para solução', '<input type="date" id="rcZ" data-f="rec_prazo" data-r="1" value="' + esc(f.rec_prazo) + '">') +
+      '<div class="chips">' + [5, 7, 10, 15, 30].map(function (n) { return '<button class="chip" data-a="reclamacaoPrazo" data-n="' + n + '">+' + n + ' dias</button>'; }).join('') + '</div>' +
+      '<span style="font-size:12px;color:var(--cinza);line-height:1.5">O app acompanha o prazo: se passar sem os pontos caírem, a compra volta para “reclamar” com o texto já citando o protocolo.</span>' +
+      '<button class="btn lin" data-a="reclamacaoSalvar">' + (E.valida(c.rec_em) ? 'Atualizar reclamação' : 'Salvar reclamação') + '</button>' +
+      (E.valida(c.rec_em) ? '<button class="btn sec peq" data-a="reclamacaoDesfazer">Apagar registro da reclamação</button>' : '') + '</section>';
     return h;
   };
   A.compraReclamar = function (d) { H.abrirFolha('reclamacao', { compra_id: d.id }); };
+  A.reclamacaoPrazo = function (d) { var f = st.f, base = E.valida(f.rec_em) ? f.rec_em : hoje(); f.rec_prazo = E.addDias(base, Number(d.n)); APP.render(); };
+  A.reclamacaoSalvar = function () {
+    var f = st.f, c = porId('compras', f.compra_id); if (!c) return;
+    if (!E.valida(f.rec_em)) { H.toast('Informe a data da reclamação'); return; }
+    if (f.rec_prazo && !E.valida(f.rec_prazo)) { H.toast('Prazo inválido'); return; }
+    if (f.rec_prazo && f.rec_prazo < f.rec_em) { H.toast('O prazo é antes da reclamação'); return; }
+    S.salvar('compras', Object.assign({}, c, { rec_protocolo: String(f.rec_protocolo || '').trim(), rec_em: f.rec_em, rec_prazo: f.rec_prazo || '' }));
+    H.fecharFolha(); H.toast('Reclamação registrada' + (f.rec_prazo ? ' · solução até ' + E.dataBR(f.rec_prazo) : ''));
+  };
+  A.reclamacaoDesfazer = function () { var c = porId('compras', st.f.compra_id); if (!c) return; S.salvar('compras', Object.assign({}, c, { rec_protocolo: '', rec_em: '', rec_prazo: '' })); H.fecharFolha(); H.toast('Registro apagado'); };
   A.reclamacaoCopiar = function () {
     var t = (st.f._assunto ? st.f._assunto + '\n\n' : '') + (st.f._texto || '');
     var feito = function () { H.toast('Reclamação copiada'); };

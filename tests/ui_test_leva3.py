@@ -88,12 +88,15 @@ try:
         mais('Família'); pg.click('[data-a="novoMembro"]'); pg.wait_for_timeout(200)
         nome = pg.locator('input[data-mem="nome"]').last; nome.fill('Acácio'); nome.dispatch_event('change'); pg.wait_for_timeout(200)
         mais('Clubes'); pg.click('[data-a="clubeEditar"][data-id=""]')
-        pg.select_option('#kp', 'p_accor'); pg.fill('#kn', 'ALL Signature'); pg.fill('#kq', '3000'); pg.fill('#kd', '1'); pg.fill('#kv', '30000')
+        pg.select_option('#kp', 'p_accor'); pg.fill('#kn', 'ALL Signature'); pg.fill('#kq', '3000'); pg.fill('#kd', '1')
+        pg.click('[data-a="clubeProximo"]'); pg.wait_for_timeout(200)   # etapa 2: Assinatura
+        pg.fill('#kv', '30000')
         ini = pg.evaluate("MMEngine.addMeses(MMEngine.hojeISO().slice(0,8)+'01', -2)")
         pg.fill('#ki', ini)
         acacio = pg.evaluate("MMStore.db.membros.find(m=>m.nome==='Acácio').id")
         pg.select_option('#kdv', acacio); pg.wait_for_timeout(300); pg.fill('#kdp', '50')
         pg.screenshot(path=f'{OUT}/04-clube.png', full_page=True)
+        pg.click('[data-a="clubeProximo"]'); pg.wait_for_timeout(200)   # etapa 3
         pg.click('[data-a="clubeSalvar"]'); pg.wait_for_timeout(500)
         n = pg.evaluate("MMStore.db.movimentos.filter(m=>String(m.id).startsWith('clb_')).length")
         ok(n == 3, 'clube lançou 3 créditos (2 meses atrás até agora): %d' % n)

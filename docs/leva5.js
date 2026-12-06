@@ -57,6 +57,7 @@
     }).catch(function (e) { st.iaLendo = null; APP.render(); H.toast(e.message || 'A IA não conseguiu ler'); });
   }
   H.lerComIA = lerComIA;
+  H.aplicarIA = function (tipo, dados, f) { if (APLICAR[tipo]) APLICAR[tipo](dados || {}, f); };
   raiz.addEventListener('change', function (e) {
     var el = e.target;
     if (el.dataset && el.dataset.ia && el.files && el.files[0]) { e.stopImmediatePropagation(); lerComIA(el.dataset.ia, el.files[0]); el.value = ''; }
@@ -68,6 +69,7 @@
   }
   document.addEventListener('paste', function (e) {
     var arq = arquivoColado(e); if (!arq) return;
+    if (st.folha && st.f && st.f._anexoMulti) return;   // compras: colar só guarda o arquivo; a IA lê quando você pedir (leva 9.2)
     var zona = st.folha ? document.querySelector('.folha [data-ia]') : null;
     if (zona) { e.preventDefault(); lerComIA(zona.dataset.ia, arq); return; }   // na folha com anexo, o anexo também é guardado (leva 4)
     if (!st.folha && /^(carteira|programa|vencimentos|programas)$/.test(st.tela)) {   // fora de folha: colar um print abre a leitura de extrato
@@ -153,7 +155,7 @@
     if (d.pedido) f.pedido = String(d.pedido).slice(0, 30);
     var p = d.programa && E.casarPrograma(d.programa, H.programas()); if (p) f.programa_id = p.id;
   };
-  [['reserva', 'reserva', 'Cole o print ou PDF da confirmação da reserva'], ['voo', 'voo', 'Cole o print ou PDF do bilhete / itinerário'], ['voucher', 'voucher', 'Cole o print ou PDF do voucher'], ['compra', 'compra', 'Cole o print do pedido ou da promoção']].forEach(function (x) {
+  [['reserva', 'reserva', 'Cole o print ou PDF da confirmação da reserva'], ['voo', 'voo', 'Cole o print ou PDF do bilhete / itinerário'], ['voucher', 'voucher', 'Cole o print ou PDF do voucher']].forEach(function (x) {
     var anterior = F[x[0]];
     F[x[0]] = function () { return depoisDoCab(anterior(), zonaIA(x[1], x[2])); };
   });

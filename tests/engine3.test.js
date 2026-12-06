@@ -136,8 +136,9 @@ test('leva 4: compra bonificada pendente, atrasada e creditada', () => {
 test('clube: bônus a cada quadrimestre (Accor dobra) e 80% todo mês (Azul)', () => {
   const accor = { id: 'a', ativo: true, pts_mes: 1000, dia: 15, inicio: '2026-01-01', assinado_em: '2025-10-10', bonus_pct: 100, bonus_cada: 4 };
   const cr = E.creditosDeClube(accor, '2026-12-20');
-  assert.deepEqual(cr.filter(c => c.bonus).map(c => c.data), ['2026-01-15', '2026-05-15', '2026-09-15']);
-  assert.equal(cr.find(c => c.data === '2026-05-15').pontos, 2000);
+  // assinou em out/2025: completa 4 meses em fev, jun e out (mesmos meses das Experiências Absolute)
+  assert.deepEqual(cr.filter(c => c.bonus).map(c => c.data), ['2026-02-15', '2026-06-15', '2026-10-15']);
+  assert.equal(cr.find(c => c.data === '2026-06-15').pontos, 2000);
   const azul = { id: 'z', ativo: true, pts_mes: 10000, dia: 5, inicio: '2026-10-01', bonus_pct: 80, bonus_cada: 1, bonus_ate: '2026-11-30' };
   assert.deepEqual(E.creditosDeClube(azul, '2026-12-20').map(c => c.pontos), [18000, 18000, 10000]);
 });
@@ -170,8 +171,9 @@ test('leva 5: upgrade/downgrade de clube mantém a assinatura e usa o plano de c
   const cr = E.creditosDeClube(up, '2026-12-20');
   assert.deepEqual(cr.map(x => x.base), [10000, 10000, 18000, 18000]);
   assert.deepEqual(cr.map(x => x.valor), [200, 200, 309.6, 309.6]);
-  // bônus continua contado da assinatura: mês 13 (set/26) é múltiplo de 4? não; dez/26 = mês 16 → dobra
-  assert.equal(cr.find(x => x.data === '2026-12-15').pontos, 36000);
+  // bônus continua contado da assinatura (set/25): jan, mai e set → set/26 dobra; dez/26 não
+  assert.equal(cr.find(x => x.data === '2026-09-15').pontos, 20000);
+  assert.equal(cr.find(x => x.data === '2026-12-15').pontos, 18000);
   const down = Object.assign({}, up, E.mudarPlano(up, '2027-01', { pts_mes: 5000, valor_mes: 99 }));
   assert.deepEqual(E.planosDoClube(down).map(p => p.desde + ':' + p.pts_mes), ['2026-09:10000', '2026-11:18000', '2027-01:5000']);
   assert.equal(E.tempoClube(down, '2026-12-05').texto, '1 ano e 2 meses');
@@ -331,4 +333,66 @@ test('leva 9: oportunidades de um plano de viagem (notícias, promoções e asse
   assert.deepEqual(o.awards.map(a => a.milhas), [85000]);   // acima do limite e data passada ficam de fora
   assert.equal(o.total, 3);
   assert.equal(E.oportunidadesPlano({}, ctx).total, 0);
+});
+
+
+test('leva 9.1: bônus e Experiência Absolute caem no mesmo dia (ALL Signature: fev, jun e out)', () => {
+  const c = { id: 'all', ativo: true, pts_mes: 5000, dia: 25, inicio: '2026-12-25', assinado_em: '2024-10-25', bonus_pct: 100, bonus_cada: 4,
+    ben_nome: 'Experiência Absolute', ben_cada: 4, ben_validade: 12, ben_niveis: 3 };
+  const cr = E.creditosDeClube(c, '2027-12-31').filter(x => x.bonus).map(x => x.data);
+  assert.deepEqual(cr, ['2027-02-25', '2027-06-25', '2027-10-25']);
+  const b = E.beneficiosClube(c, '2027-12-31').map(x => x.liberado);
+  ['2027-02-25', '2027-06-25', '2027-10-25'].forEach(d => assert.ok(b.indexOf(d) >= 0, d));
+  assert.equal(b[0], '2025-02-25');
+  // 1º mês informado à mão vale para os dois
+  const m = Object.assign({}, c, { ciclo_ref: '2025-03' });
+  assert.deepEqual(E.creditosDeClube(m, '2027-12-31').filter(x => x.bonus).map(x => x.data), ['2027-03-25', '2027-07-25', '2027-11-25']);
+  assert.equal(E.beneficiosClube(m, '2027-12-31')[0].liberado, '2025-03-25');
+  // dia do crédito 31: benefício no mesmo dia que o crédito (limitado a 28)
+  assert.equal(E.beneficiosClube(Object.assign({}, c, { dia: 31 }), '2025-03-31')[0].liberado, '2025-02-28');
+  assert.equal(E.cicloClube({ assinado_em: '2026-03-10' }, 1), 2026 * 12 + 2);   // todo mês: já no mês da assinatura
+});
+
+test('leva 9.2: compra com crédito parcial espera o prazo; reclamação com protocolo e prazo de solução', () => {
+  const c = { loja: 'Adcos', valor: 211.99, pts_por_real: 10, prazo: '2026-12-22', situacao: 'creditada', pts_recebidos: 212, pedido: 'v58' };
+  assert.equal(E.situacaoCompra(c, '2026-12-06'), 'parcial');           // ainda no prazo: espera
+  assert.equal(E.precisaReclamar(c, '2026-12-06'), false);
+  assert.equal(E.compraAberta('parcial'), true); assert.equal(E.faltaCompra(c), 1907);
+  assert.equal(E.situacaoCompra(c, '2026-12-23'), 'a_menor');            // prazo passou: reclamar
+  assert.equal(E.precisaReclamar(c, '2026-12-23'), true);
+  const r = Object.assign({}, c, { rec_em: '2026-12-23', rec_protocolo: 'ABC123', rec_prazo: '2027-01-05' });
+  assert.equal(E.situacaoCompra(r, '2026-12-30'), 'reclamada'); assert.equal(E.precisaReclamar(r, '2026-12-30'), false);
+  assert.equal(E.situacaoCompra(r, '2027-01-06'), 'reclamacao_vencida'); assert.equal(E.precisaReclamar(r, '2027-01-06'), true);
+  const t = E.reclamacaoCompra(r, { programa: 'Livelo', hoje: '2027-01-06' });
+  assert.match(t.assunto, /Reclamação não resolvida \(protocolo ABC123\)/);
+  assert.match(t.texto, /protocolo ABC123, com prazo de solução até 05\/01\/2027, e o problema não foi resolvido/);
+  assert.match(t.texto, /1\.907 pontos restantes/);
+  // o resto caiu: creditada
+  assert.equal(E.situacaoCompra(Object.assign({}, r, { pts_recebidos: 2119 }), '2027-01-06'), 'creditada');
+  // não creditada e reclamada antes do prazo de solução
+  const nada = { valor: 100, pts_por_real: 5, prazo: '2026-12-01', rec_em: '2026-12-02', rec_prazo: '2026-12-10' };
+  assert.equal(E.situacaoCompra(nada, '2026-12-05'), 'reclamada'); assert.equal(E.faltaCompra(nada), 500);
+});
+
+test('leva 9.4: lançamento com data anterior ao saldo inicial não soma (já está dentro dele)', () => {
+  const movs = [
+    { id: 'si', conta_id: 'c', data: '2026-12-05', tipo: 'saldo_inicial', pontos: 243965, criado_em: '2026-12-05T10:00:00Z' },
+    { id: 'velho', conta_id: 'c', data: '2026-11-27', tipo: 'credito', pontos: 212, criado_em: '2026-12-06T10:00:00Z' },
+    { id: 'deb', conta_id: 'c', data: '2026-11-30', tipo: 'debito', pontos: 1000 },
+    { id: 'novo', conta_id: 'c', data: '2026-12-06', tipo: 'credito', pontos: 100 },
+    { id: 'mesmoDia', conta_id: 'c', data: '2026-12-05', tipo: 'credito', pontos: 10 },
+    { id: 'outra', conta_id: 'd', data: '2026-11-27', tipo: 'credito', pontos: 50 }];
+  const c = E.conta(movs.filter(m => m.conta_id === 'c'), {}, {}, {}, '2026-12-06');
+  assert.equal(c.saldo, 243965 + 100 + 10);
+  const cortes = E.cortesSaldoInicial(movs);
+  assert.equal(cortes.c, '2026-12-05'); assert.equal(cortes.d, undefined);
+  assert.equal(E.antesDoSaldoInicial(movs[1], cortes), true); assert.equal(E.antesDoSaldoInicial(movs[5], cortes), false);
+  // saldo inicial novo substitui o antigo
+  const de2 = movs.concat([{ id: 'si2', conta_id: 'c', data: '2026-12-10', tipo: 'saldo_inicial', pontos: 250000 }]);
+  assert.equal(E.conta(de2.filter(m => m.conta_id === 'c'), {}, {}, {}, '2026-12-12').saldo, 250000);
+  // extrato segue a mesma regra
+  const db = { programas: [{ id: 'p', nome: 'Livelo' }], membros: [{ id: 'm', nome: 'Eu' }], contas: [{ id: 'c', membro_id: 'm', programa_id: 'p' }], movimentos: movs.filter(m => m.conta_id === 'c') };
+  assert.equal(E.extrato(db, { de: '2026-11-01', ate: '2026-12-31' }, '2026-12-06').total, 243965 + 110);
+  // divisão de pontos também ignora o que é anterior
+  assert.deepEqual(E.partesDivididas([{ conta_id: 'c', data: '2026-11-01', tipo: 'credito', pontos: 1000, divide_com: 'a', divide_pct: 50 }, { conta_id: 'c', data: '2026-12-01', tipo: 'saldo_inicial', pontos: 10 }]), {});
 });

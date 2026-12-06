@@ -96,8 +96,17 @@
     return { venc: venc, motivo: r.proprio ? 'programa' : 'padrao', texto: 'Vence em ' + r.meses + ' meses' + (r.proprio ? '' : ' (padrão)') + ' — ' + dataBR(venc) + '.' };
   }
 
+  /* Saldo inicial é uma foto do saldo naquele dia: tudo o que tem data ANTES dele (créditos, débitos, saldos iniciais antigos)
+     já está dentro dele e não soma de novo. Vale por conta. */
+  function cortesSaldoInicial(movs) {
+    var c = {};
+    (movs || []).forEach(function (m) { if (vivo(m) && m.tipo === 'saldo_inicial' && valida(m.data) && (!c[m.conta_id] || m.data > c[m.conta_id])) c[m.conta_id] = m.data; });
+    return c;
+  }
+  function antesDoSaldoInicial(m, cortes) { var k = cortes[m.conta_id]; return !!(k && valida(m.data) && m.data < k); }
+  function semAntigos(movs) { var c = cortesSaldoInicial(movs); return (movs || []).filter(function (m) { return !antesDoSaldoInicial(m, c); }); }
   function ordenarMovs(movs) {
-    return movs.filter(vivo).slice().sort(function (a, b) {
+    return semAntigos(movs.filter(vivo)).slice().sort(function (a, b) {
       if (a.data !== b.data) return a.data < b.data ? -1 : 1;
       var ca = a.criado_em || '', cb = b.criado_em || '';
       return ca < cb ? -1 : ca > cb ? 1 : 0;
@@ -322,7 +331,7 @@
      Os pontos ficam na conta do titular; aqui se calcula quanto é de cada um. */
   function partesDivididas(movs) {
     var partes = {};
-    (movs || []).filter(vivo).forEach(function (m) {
+    semAntigos((movs || []).filter(vivo)).forEach(function (m) {
       if (m.tipo !== 'credito' && m.tipo !== 'saldo_inicial') return;
       if (!m.divide_com || !(num(m.divide_pct) > 0)) return;
       partes[m.divide_com] = (partes[m.divide_com] || 0) + Math.floor(num(m.pontos) * num(m.divide_pct) / 100);
@@ -397,6 +406,17 @@
   /* Créditos mensais de um clube, de "inicio" até hoje (ou até o cancelamento).
      Bônus periódico: bonus_pct a cada bonus_cada meses contados da assinatura (ex.: Accor dobra a cada 4 meses = 100% a cada 4;
      Azul 80% todo mês = 80% a cada 1), opcionalmente só até bonus_ate. */
+  /* Ciclo do clube: mês (índice ano*12+mês) do 1º bônus / 1ª liberação de benefício.
+     ciclo_ref "AAAA-MM" informado manda; senão, completa `cada` meses depois da assinatura (ex.: assinou em out → fev, jun, out).
+     Bônus todo mês (cada = 1) começa no próprio mês da assinatura. */
+  function idxMes(ym) { return +String(ym).slice(0, 4) * 12 + (+String(ym).slice(5, 7) - 1); }
+  function cicloClube(clube, cada) {
+    if (/^\d{4}-\d{2}$/.test(String(clube.ciclo_ref || ''))) return idxMes(clube.ciclo_ref);
+    var ref = valida(clube.assinado_em) ? clube.assinado_em : (valida(clube.inicio) ? clube.inicio : hojeISO());
+    return idxMes(ref) + (cada > 1 ? cada : 0);
+  }
+  function mesDeIdx(i) { var y = Math.floor(i / 12), m = i % 12 + 1; return y + '-' + pad(m); }
+  function diaNoMes(ym, dia) { var ult = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(); return ym + '-' + pad(Math.min(dia, ult)); }
   function creditosDeClube(clube, hoje) {
     if (!vivo(clube)) return [];
     var cancel = valida(clube.cancelado_em) ? clube.cancelado_em : '';
@@ -407,13 +427,14 @@
     var ref = valida(clube.assinado_em) ? clube.assinado_em : ini;
     var refMes = +ref.slice(0, 4) * 12 + (+ref.slice(5, 7) - 1);
     var pct = num(clube.bonus_pct), cada = Math.max(1, Math.floor(num(clube.bonus_cada) || 1));
+    var ancora = cicloClube(clube, cada);
     var y = +ini.slice(0, 4), m = +ini.slice(5, 7), out = [], guard = 0;
     while (guard++ < 240) {
       var data = y + '-' + pad(m) + '-' + pad(dia);
       if (data > limite) break;
       if (data >= ini) {
-        var plano = planoDoMes(clube, y + '-' + pad(m)), base = num(plano.pts_mes), k = y * 12 + (m - 1) - refMes + 1, bonus = 0;
-        if (pct > 0 && k >= 1 && k % cada === 0 && (!valida(clube.bonus_ate) || data <= clube.bonus_ate)) bonus = Math.floor(base * pct / 100);
+        var plano = planoDoMes(clube, y + '-' + pad(m)), base = num(plano.pts_mes), k = y * 12 + (m - 1) - refMes + 1, bonus = 0, off = y * 12 + (m - 1) - ancora;
+        if (pct > 0 && off >= 0 && off % cada === 0 && (!valida(clube.bonus_ate) || data <= clube.bonus_ate)) bonus = Math.floor(base * pct / 100);
         out.push({ id: 'clb_' + clube.id + '_' + y + pad(m), data: data, pontos: base + bonus, base: base, bonus: bonus, mes: k, valor: num(plano.valor_mes), plano: plano.nome || '' });
       }
       m++; if (m > 12) { m = 1; y++; }
@@ -505,20 +526,27 @@
     return valida(c.prazo) ? c.prazo : '';
   }
   /* pendente | aguardando_entrega | atrasada | creditada | a_menor | cancelada */
+  /* Situação da compra.
+     parcial: caiu só parte dos pontos, mas o prazo ainda não acabou — espera, não reclama.
+     a_menor / atrasada: prazo passou → hora de reclamar.
+     reclamada: já reclamou (protocolo) e está no prazo de solução; reclamacao_vencida: o prazo de solução passou sem resolver. */
   function situacaoCompra(c, hoje) {
     hoje = hoje || hojeISO();
     if (c.situacao === 'cancelada') return 'cancelada';
+    var pz = prazoCompra(c), s;
     if (c.situacao === 'creditada') {
       var rec = c.pts_recebidos === '' || c.pts_recebidos == null ? null : num(c.pts_recebidos);
-      return rec !== null && rec < ptsCompra(c) - TOLERANCIA_COMPRA ? 'a_menor' : 'creditada';
-    }
-    if (num(c.dias_credito) > 0 && !valida(c.data_entrega)) return 'aguardando_entrega';
-    var pz = prazoCompra(c);
-    if (pz && pz < hoje) return 'atrasada';
-    return 'pendente';
+      if (!(rec !== null && rec < ptsCompra(c) - TOLERANCIA_COMPRA)) return 'creditada';
+      s = pz && pz >= hoje ? 'parcial' : 'a_menor';
+    } else if (num(c.dias_credito) > 0 && !valida(c.data_entrega)) return 'aguardando_entrega';
+    else s = pz && pz < hoje ? 'atrasada' : 'pendente';
+    if ((s === 'a_menor' || s === 'atrasada') && valida(c.rec_em)) return valida(c.rec_prazo) && c.rec_prazo < hoje ? 'reclamacao_vencida' : 'reclamada';
+    return s;
   }
-  function compraAberta(s) { return s === 'pendente' || s === 'atrasada' || s === 'aguardando_entrega'; }
-  function precisaReclamar(c, hoje) { var s = situacaoCompra(c, hoje); return s === 'atrasada' || s === 'a_menor'; }
+  function compraAberta(s) { return s === 'pendente' || s === 'atrasada' || s === 'aguardando_entrega' || s === 'parcial' || s === 'a_menor' || s === 'reclamada' || s === 'reclamacao_vencida'; }
+  function precisaReclamar(c, hoje) { var s = situacaoCompra(c, hoje); return s === 'atrasada' || s === 'a_menor' || s === 'reclamacao_vencida'; }
+  /* Pontos que ainda faltam cair (o prometido menos o que já caiu). */
+  function faltaCompra(c) { var rec = c.situacao === 'creditada' ? num(c.pts_recebidos) : 0; return Math.max(0, ptsCompra(c) - rec); }
   /* Texto pronto de reclamação para o programa (atraso ou crédito a menor). */
   function reclamacaoCompra(c, ctx) {
     ctx = ctx || {};
@@ -526,8 +554,8 @@
     var prometido = ptsCompra(c), rec = num(c.pts_recebidos), falta = Math.max(0, prometido - rec), pz = prazoCompra(c);
     var f = function (n) { return fmtPts(n); };
     var real = function (v) { return 'R$ ' + Number(num(v)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-    var menor = s === 'a_menor';
-    var assunto = (menor ? 'Pontos creditados a menor' : 'Pontos não creditados') + ' — compra na ' + loja + (c.pedido ? ' (pedido ' + c.pedido + ')' : '');
+    var menor = c.situacao === 'creditada';
+    var assunto = (valida(c.rec_em) ? 'Reclamação não resolvida' + (c.rec_protocolo ? ' (protocolo ' + c.rec_protocolo + ')' : '') + ' — ' : '') + (menor ? 'Pontos creditados a menor' : 'Pontos não creditados') + ' — compra na ' + loja + (c.pedido ? ' (pedido ' + c.pedido + ')' : '');
     var l = ['Olá, equipe ' + prog + '.', '',
       'Fiz uma compra na loja parceira ' + loja + ' pela parceria do programa ' + prog + (num(c.pts_por_real) ? ', com a oferta de ' + String(num(c.pts_por_real)).replace('.', ',') + ' pontos por real gasto' : '') + '. ' +
       (menor ? 'Os pontos foram creditados, mas em quantidade menor do que a prometida.' : 'O prazo informado para o crédito já passou e os pontos não foram creditados.'), '',
@@ -540,8 +568,11 @@
     if (pz) l.push('• Prazo para o crédito: ' + dataBR(pz) + (num(c.dias_credito) ? ' (' + num(c.dias_credito) + ' dias após a entrega)' : ''));
     if (menor) { l.push('• Pontos creditados: ' + f(rec) + (ctx.dataCredito ? ' em ' + dataBR(ctx.dataCredito) : '')); l.push('• Diferença a creditar: ' + f(falta) + ' pontos'); }
     else l.push('• Situação em ' + dataBR(hoje) + ': nenhum ponto creditado');
+    if (valida(c.rec_em)) {
+      l.push('', 'Já fiz esta reclamação em ' + dataBR(c.rec_em) + (c.rec_protocolo ? ', protocolo ' + c.rec_protocolo : '') + (valida(c.rec_prazo) ? ', com prazo de solução até ' + dataBR(c.rec_prazo) : '') + ', e o problema ' + (valida(c.rec_prazo) && c.rec_prazo < hoje ? 'não foi resolvido dentro desse prazo.' : 'ainda não foi resolvido.'));
+    }
     l.push('', 'Peço, por gentileza, a verificação e o crédito ' + (menor ? 'dos ' + f(falta) + ' pontos restantes' : 'dos ' + f(prometido) + ' pontos') + ' na minha conta. ' +
-      (ctx.anexo ? 'O comprovante da compra e o print da oferta estão neste link: ' + ctx.anexo : 'Posso enviar o comprovante da compra e o print da oferta, se necessário.'));
+      (ctx.anexo ? (String(ctx.anexo).indexOf(' , ') > 0 ? 'O comprovante da compra e os prints da oferta estão nestes links: ' : 'O comprovante da compra e o print da oferta estão neste link: ') + ctx.anexo : 'Posso enviar o comprovante da compra e o print da oferta, se necessário.'));
     l.push('', 'Fico no aguardo do retorno com o número de protocolo.', '', 'Atenciosamente,', ctx.titular || '');
     return { assunto: assunto, texto: l.join('\n').replace(/\n+$/, ''), situacao: s, falta: menor ? falta : prometido };
   }
@@ -736,8 +767,12 @@
     var fim = valida(clube.cancelado_em) && clube.cancelado_em < hoje ? clube.cancelado_em : hoje;
     var usos = clube.ben_usos; if (typeof usos === 'string') { try { usos = JSON.parse(usos || '{}'); } catch (e) { usos = {}; } } usos = usos || {};
     var out = [];
+    // libera no mesmo dia do crédito do clube (junto com o bônus); sem dia informado, usa o dia da assinatura
+    var diaLib = num(clube.dia) ? Math.min(28, Math.max(1, Math.floor(num(clube.dia)))) : +ini.slice(8, 10);
+    var ancora = cicloClube(Object.assign({}, clube, { assinado_em: ini }), cada);
+    var libDe = function (k) { return diaNoMes(mesDeIdx(ancora + (k - 1) * cada), diaLib); };
     for (var k = 1; k <= 60; k++) {
-      var lib = addMeses(ini, k * cada); if (lib > fim) break;
+      var lib = libDe(k); if (lib > fim) break;
       var id = 'ben_' + clube.id + '_' + lib.slice(0, 7).replace('-', ''), u = usos[id] || null, vence = addMeses(lib, val);
       var cancelado = valida(clube.cancelado_em) && clube.cancelado_em <= hoje;
       // agendada: conta como usada; dá para desistir sem perder até 7 dias após agendar E até 72 h antes da data (termos ALL Signature)
@@ -747,7 +782,7 @@
         desistir_ate: desistir, pode_desistir: !!desistir && hoje <= desistir,
         situacao: u ? (dataExp && dataExp >= hoje ? 'agendado' : 'usado') : (vence < hoje || cancelado) ? 'perdido' : 'disponivel', dias: diasEntre(hoje, vence) });
     }
-    var prox = addMeses(ini, (out.length + 1) * cada);
+    var prox = libDe(out.length + 1);
     out.proximo = !valida(clube.cancelado_em) ? { liberado: prox, nivel: niv > 0 ? Math.min(out.length + 1, niv) : 0 } : null;
     return out;
   }
@@ -795,11 +830,11 @@
 
   return {
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
-    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
+    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

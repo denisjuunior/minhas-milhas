@@ -480,16 +480,18 @@
   F.compra = function () {
     var f = st.f, h = folhaCompra(), p = H.programa(f.programa_id), info = f._lojaIA;
     if (!String(f.loja || '').trim() || !p) return h;
-    var b = info ? '<div class="aviso ' + (info.dias_credito ? 'verde' : 'ambar') + '" style="padding:8px 12px;align-items:flex-start"><span style="flex:1">' +
+    var b = f._lojaBuscando ? '<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--suave);padding:2px 2px" role="status">' + (H.logoDancando ? H.logoDancando(18) : '') + '<span>Procurando o prazo da ' + esc(String(f.loja).trim()) + ' no regulamento do ' + esc(p.nome) + '…</span></div>'
+      : info ? '<div class="aviso ' + (info.dias_credito ? 'verde' : 'ambar') + '" style="padding:8px 12px;align-items:flex-start;font-size:12.5px"><span style="flex:1">' +
         (info.dias_credito ? 'Regra do ' + esc(p.nome) + ' para ' + esc(info.loja) + ': pontos em até <b>' + info.dias_credito + ' dias após a ' + (info.base === 'compra' ? 'compra' : 'entrega') + '</b>' + (info.pts_por_real ? ' · ' + String(info.pts_por_real).replace('.', ',') + ' pts/R$ hoje' : '') + '.' : 'A IA não achou o prazo dessa loja no ' + esc(p.nome) + '. Preencha à mão.') +
         (info.condicoes ? '<br><span style="font-size:12px">' + esc(info.condicoes) + '</span>' : '') + (info.fonte ? ' <a href="' + esc(info.fonte) + '" target="_blank" rel="noopener" style="font-size:12px;color:inherit">fonte</a>' : '') + '</span></div>'
-      : '<button class="btn sec lin" data-a="compraLojaIA">' + ic('ia', 17) + ' Buscar prazo e pontos da ' + esc(String(f.loja).trim()) + ' no ' + esc(p.nome) + '</button>';
-    var alvo = '<div class="lado"><div class="campo"><label class="lbl" for="cv">';
-    return h.indexOf(alvo) >= 0 ? h.replace(alvo, b + alvo) : h;
+      : '<button class="btn sec peq" style="align-self:flex-start" data-a="compraLojaIA">' + ic('ia', 15) + ' Buscar prazo e pontos da ' + esc(String(f.loja).trim()) + ' no ' + esc(p.nome) + '</button>';
+    return h.indexOf('<!--ia-loja-->') >= 0 ? h.replace('<!--ia-loja-->', b) : h;
   };
   A.compraLojaIA = function () {
     var f = st.f, p = H.programa(f.programa_id); if (!p || !String(f.loja || '').trim()) return;
+    f._lojaBuscando = true; APP.render();
     S.ia('ia_loja', { loja: String(f.loja).trim(), programa: p.nome, amplo: true }).then(function (r) {
+      f._lojaBuscando = false;
       var g = r.regra || {}; if (st.f !== f) return;
       f._lojaIA = g;
       if (g.dias_credito) {
@@ -498,7 +500,7 @@
       }
       if (g.pts_por_real && !E.num(f.pts_por_real)) f.pts_por_real = String(g.pts_por_real);
       APP.render();
-    }).catch(function (e) { H.toast(e.message || 'Falha ao buscar'); });
+    }).catch(function (e) { f._lojaBuscando = false; if (st.f === f) APP.render(); H.toast(e.message || 'Falha ao buscar'); });
   };
 
   // ==================================================================== VOUCHERS: usos fracionados (vale-compras)
