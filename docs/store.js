@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CFG = window.MM_CONFIG || {};
-  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos', 'compras', 'promocoes'];
+  var TABELAS = ['membros', 'programas', 'contas', 'movimentos', 'config', 'cartoes', 'vip', 'vip_usos', 'reservas', 'rotas', 'cofre', 'clubes', 'transferencias', 'vouchers', 'vinculos', 'compras', 'promocoes', 'metas'];
   var MARGEM_PULL_MS = 10 * 60 * 1000; // tolera relógios diferentes entre aparelhos
 
   function configurado() { return /^https:\/\//.test(CFG.API_URL || '') && /\.apps\.googleusercontent\.com$/.test(CFG.CLIENT_ID || ''); }
@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------- estado
   var Store = {
-    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [], compras: [], promocoes: [] },
+    db: { membros: [], programas: [], contas: [], movimentos: [], config: [], cartoes: [], vip: [], vip_usos: [], reservas: [], rotas: [], cofre: [], clubes: [], transferencias: [], vouchers: [], vinculos: [], compras: [], promocoes: [], metas: [] },
     fila: [],
     meta: { ultimoPull: '', modo: '', email: '', ultimaSync: '' },
     status: 'ok',          // ok | sincronizando | offline | erro | login | local
@@ -188,6 +188,7 @@
     if (rodando) { deNovo = true; return Promise.resolve(); }
     rodando = true; Store.status = 'sincronizando'; avisar();
 
+    if (Store.meta.papel === 'membro') Store.fila = [];   // acesso de leitura não envia nada
     var enviando = Store.fila.slice(0, 300);
     var p = enviando.length ? api('push', { ops: enviando }).then(function () {
       var enviados = {};
@@ -200,6 +201,9 @@
       return api('pull', { desde: desde });
     }).then(function (j) {
       mesclar(j.dados || {});
+      // leva 7: quem é você — admin (tudo) ou membro com acesso só à parte dele (leitura)
+      var papel = j.papel || 'admin', mid = j.membro_id || '';
+      if (Store.meta.papel !== papel || Store.meta.membroAcesso !== mid) { Store.meta.papel = papel; Store.meta.membroAcesso = mid; Store.mudouPapel = true; }
       Store.meta.ultimoPull = j.agora;
       Store.meta.ultimaSync = Store.agora();
       Store.status = Store.fila.length ? 'sincronizando' : 'ok';

@@ -160,10 +160,10 @@
       b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP', 'so-mob') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
       b('potencial', 'potencial', 'Potencial') + d('vencimentos', 'relogio', 'Vencimentos') + d('extrato', 'extrato', 'Extrato em PDF') + d('novidades', 'ia', 'Novidades das milhas') +
-      sec('Ganhar pontos') + d('clubes', 'clube', 'Clubes') + d('compras', 'sacola', 'Compras bonificadas') + d('cartoes', 'cartao', 'Cartões') +
-      sec('Viagens') + d('viagens', 'aviao', 'Planejar viagem (IA)') + d('reservas', 'hotel', 'Reservas de hotel') + d('voos', 'aviao', 'Voos') + d('vip', 'vip', 'Sala VIP') + d('vouchers', 'voucher', 'Vouchers') + d('gmail', 'email', 'Reservas do Gmail') +
+      sec('Ganhar pontos') + d('clubes', 'clube', 'Clubes') + d('compras', 'sacola', 'Compras bonificadas') + d('cartoes', 'cartao', 'Cartões') + d('qualcartao', 'cartao', 'Qual cartão usar?') +
+      sec('Viagens') + d('metas', 'estrela', 'Metas de viagem') + d('viagens', 'aviao', 'Planejar viagem (IA)') + d('reservas', 'hotel', 'Reservas de hotel') + d('voos', 'aviao', 'Voos') + d('vip', 'vip', 'Sala VIP') + d('vouchers', 'voucher', 'Vouchers') + d('gmail', 'email', 'Reservas do Gmail') +
       sec('Usar e transferir') + d('rotas', 'transferir', 'Transferências') + d('promocoes', 'ia', 'Promoções (IA)') + d('custo', 'custo', 'Custo do milheiro') +
-      sec('Ajustes') + d('programas', 'programas', 'Programas') + d('cofre', 'cofre', 'Cofre de senhas') +
+      sec('Ajustes') + d('programas', 'programas', 'Programas') + d('cofre', 'cofre', 'Cofre de senhas') + d('backup', 'extrato', 'Backup') +
       b('mais', 'config', 'Mais') + '</nav>';
   }
 
@@ -256,7 +256,8 @@
   function descricaoRegra(p) {
     var r = E.regra(p, cfg()), partes = [];
     if (r.nunca) return 'Os pontos não vencem.';
-    if (r.renova) partes.push('renova o saldo todo ' + r.mesesRenova + ' meses após a última atividade');
+    if (r.dataFixa) { var ult = E.vencDataFixa(hoje(), r.dataFixa); partes.push('todo o saldo vence todo ano em ' + r.dataFixa.slice(3) + '/' + r.dataFixa.slice(0, 2) + ' — use até ' + E.dataBR(ult)); }
+    else if (r.renova) partes.push('renova o saldo todo ' + r.mesesRenova + ' meses após a última atividade');
     else partes.push('cada crédito vence em ' + r.meses + ' meses' + (r.proprio ? '' : ' (padrão)'));
     if (r.status) partes.push('não vence com status ativo');
     if (r.clube) partes.push('clube ativo interrompe o vencimento');
@@ -379,7 +380,7 @@
       if (S.status === 'login' || !S.auth.token()) h += '<div id="gbtn"></div>';
       h += '<div class="chips"><button class="btn sec peq" data-a="sync">' + ic('sync', 16) + ' Sincronizar agora</button>' + (S.auth.token() ? '<button class="btn sec peq" data-a="sair">' + ic('sair', 16) + ' Sair</button>' : '') + '</div>';
     }
-    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 6</p>';
+    h += '</section><p class="lbl" style="margin:0;text-align:center">Minhas Milhas · leva 8</p>';
     return h + '</main>';
   }
 

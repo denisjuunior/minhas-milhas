@@ -53,8 +53,24 @@
       mesesRenova: num(prog.regra_meses_renova) > 0 ? num(prog.regra_meses_renova) : 12,
       status: bool(prog.regra_status),
       clube: bool(prog.regra_clube),
-      nunca: bool(prog.regra_nunca)
+      nunca: bool(prog.regra_nunca),
+      dataFixa: mmdd(prog.regra_data_fixa)
     };
+  }
+
+  /* Data fixa anual (ex.: Stix '09-01'): todo o saldo vence nesse dia; o último dia para usar é a véspera. */
+  function mmdd(v) {
+    var m = String(v || '').trim().match(/^(\d{1,2})[-\/](\d{1,2})$/); if (!m) return null;
+    var a = Number(m[1]), b = Number(m[2]), mes, dia;
+    if (String(v).indexOf('/') >= 0) { dia = a; mes = b; } else { mes = a; dia = b; }
+    if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+    return (mes < 10 ? '0' : '') + mes + '-' + (dia < 10 ? '0' : '') + dia;
+  }
+  function vencDataFixa(data, md) {
+    var y = Number(String(data).slice(0, 4)), alvo = y + '-' + md;
+    if (!valida(alvo)) alvo = y + '-' + md.slice(0, 3) + '28';
+    if (alvo <= data) { alvo = (y + 1) + '-' + md; if (!valida(alvo)) alvo = (y + 1) + '-' + md.slice(0, 3) + '28'; }
+    return addDias(alvo, -1);
   }
 
   function statusAtivo(conta, hoje) { return !!(conta && valida(conta.status_ate) && conta.status_ate >= hoje); }
@@ -68,6 +84,10 @@
     if (r.nunca) return { venc: null, motivo: 'nunca', texto: 'Os pontos deste programa não vencem.' };
     if (r.clube && clubeAtivo(conta)) return { venc: null, motivo: 'clube', texto: 'Não vence enquanto o clube estiver ativo.' };
     if (r.status && statusAtivo(conta, hoje)) return { venc: null, motivo: 'status', texto: 'Não vence: status ativo até ' + dataBR(conta.status_ate) + '.' };
+    if (r.dataFixa) {
+      var vf = vencDataFixa(data, r.dataFixa);
+      return { venc: vf, motivo: 'anual', texto: 'Todo o saldo vence todo ano em ' + r.dataFixa.slice(3) + '/' + r.dataFixa.slice(0, 2) + ': use até ' + dataBR(vf) + '.' };
+    }
     if (r.renova) {
       var v = addMeses(data, r.mesesRenova);
       return { venc: v, motivo: 'atividade', texto: 'Renova o saldo todo: ' + r.mesesRenova + ' meses após a última atividade (' + dataBR(v) + ').' };
@@ -97,7 +117,7 @@
       if (ENTRADAS[m.tipo]) {
         lotes.push({
           id: m.id, data: m.data, pontos: pts, restante: pts,
-          venc: valida(m.validade) ? m.validade : addMeses(m.data, r.meses),
+          venc: valida(m.validade) ? m.validade : r.dataFixa ? vencDataFixa(m.data, r.dataFixa) : addMeses(m.data, r.meses),
           fixa: valida(m.validade), inicial: m.tipo === 'saldo_inicial', origem: m.origem || ''
         });
         if (m.tipo === 'credito' && m.atividade !== false && m.atividade !== 'false' && m.atividade !== 'FALSE') {
@@ -117,10 +137,10 @@
     else if (r.clube && clubeAtivo(contaReg)) protegido = 'clube';
     else if (r.status && statusAtivo(contaReg, hoje)) protegido = 'status';
 
-    var vencRenova = (r.renova && ultima) ? addMeses(ultima, r.mesesRenova) : null;
+    var vencRenova = (r.renova && !r.dataFixa && ultima) ? addMeses(ultima, r.mesesRenova) : null;
 
     var abertos = lotes.filter(function (l) { return l.restante > 0; }).map(function (l) {
-      var venc = l.venc, motivo = l.fixa ? 'informada' : (r.proprio ? 'programa' : 'padrao');
+      var venc = l.venc, motivo = l.fixa ? 'informada' : r.dataFixa ? 'anual' : (r.proprio ? 'programa' : 'padrao');
       if (vencRenova && (!l.fixa || vencRenova > l.venc)) { venc = vencRenova; motivo = 'atividade'; }
       if (protegido) { venc = null; motivo = protegido; }
       return { id: l.id, data: l.data, pontos: l.pontos, restante: l.restante, venc: venc, motivo: motivo, inicial: l.inicial, vencido: !!(venc && venc < hoje) };
@@ -224,7 +244,11 @@
     var bonusPct = nivel ? nivel.bonus : 0;
     var base = Math.floor(v / 10 * base10);
     var bonus = Math.floor(base * bonusPct / 100);
-    return { valorConvertido: v, base: base, bonus: bonus, bonusPct: bonusPct, total: base + bonus, statusPts: base, nivel: nivel ? nivel.nome : '' };
+    // promoção da reserva (ex.: Black Friday "4x os pontos reservando pelo app" ou "+2.000 pontos")
+    var promo = 0, tipo = reserva.promo_tipo;
+    if (tipo === 'mult' && num(reserva.promo_valor) > 1) promo = Math.floor(base * (num(reserva.promo_valor) - 1));
+    else if (tipo === 'fixo' && num(reserva.promo_valor) > 0) promo = Math.floor(num(reserva.promo_valor));
+    return { valorConvertido: v, base: base, bonus: bonus, bonusPct: bonusPct, promo: promo, total: base + bonus + promo, statusPts: base, nivel: nivel ? nivel.nome : '' };
   }
 
   function noites(checkin, checkout) { return (valida(checkin) && valida(checkout)) ? Math.max(0, diasEntre(checkin, checkout)) : 0; }
@@ -679,6 +703,55 @@
   /* 3,5 : 1 (envia 3,5 para receber 1) ou 1 : 1 */
   function fmtProporcao(p) { p = num(p) || 1; var br = function (n) { return String(Math.round(n * 100) / 100).replace('.', ','); }; return p >= 1 ? '1 : ' + br(p) : br(1 / p) + ' : 1'; }
 
+  // =====================================================================
+  // LEVA 7 — metas de viagem e qual cartão usar
+  // =====================================================================
+  /* Meta: { pontos (total necessário), programa_id, membro_id }. Com bônus em vigor e sem bônus — se só a promoção fecha a conta, avisa. */
+  function progressoMeta(meta, res, rotas, hoje) {
+    var alvo = Math.max(0, num(meta.pontos)), f = meta.membro_id || '';
+    var v = viabilidadeEmissao(alvo, meta.programa_id, res, rotas, f);
+    var semBonus = potencial(res, rotas, 'nenhum', f).find(function (p) { return p.programa_id === meta.programa_id; });
+    var totalSem = Math.max(v.proprio, semBonus ? semBonus.total : 0);
+    var pct = alvo ? Math.min(100, Math.round(v.comTransferencias / alvo * 100)) : 0;
+    var dias = valida(meta.data_alvo) ? diasEntre(hoje || hojeISO(), meta.data_alvo) : null;
+    return { alvo: alvo, proprio: v.proprio, comTransferencias: v.comTransferencias, semBonus: totalSem, falta: v.falta, pct: pct, pctSaldo: alvo ? Math.min(100, Math.round(v.proprio / alvo * 100)) : 0,
+      da: v.da, daSoComSaldo: v.daSoComSaldo, promoFecha: v.da && totalSem < alvo, dias: dias, origens: v.origens };
+  }
+  /* Qual cartão rende mais numa compra: pontos = valor em US$ × pontos por dólar. */
+  function melhorCartao(cartoes, valorBRL, cotacaoUSD, membroId) {
+    var usd = num(valorBRL) / (num(cotacaoUSD) > 0 ? num(cotacaoUSD) : 5.5);
+    return (cartoes || []).filter(vivo).filter(function (c) {
+      return num(c.pts_por_dolar) > 0 && (!membroId || c.membro_id === membroId || String(c.adicionais || '').split(',').indexOf(membroId) >= 0);
+    }).map(function (c) { return { cartao: c, pontos: Math.floor(usd * num(c.pts_por_dolar) + 1e-6), programa_id: c.programa_id || '' }; })
+      .sort(function (a, b) { return b.pontos - a.pontos; });
+  }
+
+  /* Benefícios periódicos do clube (ex.: ALL Signature — Experiência Absolute a cada 4 meses, níveis 1→2→3, vale 12 meses).
+     clube: ben_nome, ben_cada (meses), ben_validade (meses), ben_niveis (0 = sem níveis), ben_usos (JSON {id: {usado_em, obs}}). */
+  function beneficiosClube(clube, hoje) {
+    hoje = hoje || hojeISO();
+    var cada = Math.floor(num(clube.ben_cada)), val = Math.floor(num(clube.ben_validade)) || 12, niv = Math.floor(num(clube.ben_niveis));
+    var ini = valida(clube.assinado_em) ? clube.assinado_em : (valida(clube.inicio) ? clube.inicio : '');
+    if (!clube.ben_nome || cada < 1 || !ini) return [];
+    var fim = valida(clube.cancelado_em) && clube.cancelado_em < hoje ? clube.cancelado_em : hoje;
+    var usos = clube.ben_usos; if (typeof usos === 'string') { try { usos = JSON.parse(usos || '{}'); } catch (e) { usos = {}; } } usos = usos || {};
+    var out = [];
+    for (var k = 1; k <= 60; k++) {
+      var lib = addMeses(ini, k * cada); if (lib > fim) break;
+      var id = 'ben_' + clube.id + '_' + lib.slice(0, 7).replace('-', ''), u = usos[id] || null, vence = addMeses(lib, val);
+      var cancelado = valida(clube.cancelado_em) && clube.cancelado_em <= hoje;
+      // agendada: conta como usada; dá para desistir sem perder até 7 dias após agendar E até 72 h antes da data (termos ALL Signature)
+      var dataExp = u && valida(u.data_exp) ? u.data_exp : '', agend = u && valida(u.agendado_em) ? u.agendado_em : (u ? u.usado_em : '');
+      var desistir = dataExp && agend ? [addDias(agend, 7), addDias(dataExp, -3)].sort()[0] : '';
+      out.push({ id: id, n: k, nivel: niv > 0 ? Math.min(k, niv) : 0, nome: clube.ben_nome, liberado: lib, vence: vence, usado: !!u, usado_em: u ? (dataExp || u.usado_em || '') : '', agendado_em: agend || '', data_exp: dataExp, obs: u ? u.obs || '' : '',
+        desistir_ate: desistir, pode_desistir: !!desistir && hoje <= desistir,
+        situacao: u ? (dataExp && dataExp >= hoje ? 'agendado' : 'usado') : (vence < hoje || cancelado) ? 'perdido' : 'disponivel', dias: diasEntre(hoje, vence) });
+    }
+    var prox = addMeses(ini, (out.length + 1) * cada);
+    out.proximo = !valida(clube.cancelado_em) ? { liberado: prox, nivel: niv > 0 ? Math.min(out.length + 1, niv) : 0 } : null;
+    return out;
+  }
+
   function indexar(lista) { var o = {}; (lista || []).filter(vivo).forEach(function (r) { o[r.id] = r; }); return o; }
   function configObj(rows) { var o = {}; (rows || []).filter(vivo).forEach(function (r) { o[r.id] = r.valor; }); return o; }
 
@@ -690,11 +763,11 @@
 
   return {
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
-    regra: regra, explicar: explicar, conta: conta, resumo: resumo, vencimentos: vencimentos,
+    regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

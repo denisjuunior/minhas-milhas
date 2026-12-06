@@ -174,7 +174,7 @@ try:
             { origem: 'Livelo', destino: 'TudoAzul', bonus_pct: 120, inicio: '2026-06-01', fim: '2026-06-05' },
             { origem: 'Smiles', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2026-12-07' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
         mais('Promoções (IA)')
-        pg.click('[data-a="promoBuscar"]'); pg.wait_for_timeout(500)
+        pg.click('[data-a="promoAmpla"]'); pg.wait_for_timeout(500)
         t = txt(pg)
         ok('Em vigor' in t and 'Anunciadas' in t and 'Últimos 12 meses' in t, 'separa em vigor, anunciadas e anteriores')
         ok('Livelo → Smiles' in pg.evaluate("__promoReq.rotas.join(',')"), 'pesquisa os caminhos cadastrados')

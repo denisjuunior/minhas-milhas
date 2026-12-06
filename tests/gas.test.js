@@ -25,7 +25,7 @@ function criarAmbiente(opts = {}) {
   const sheets = {};
   const ctxDrive = { arquivos: [], pastas: {} };
   function pastaFake(nome) {
-    return { getName: () => nome,
+    return { getName: () => nome, getFiles: () => { const l = ctxDrive.arquivos.filter(a => a.pasta === nome).map(a => ({ getName: () => a.nome, setTrashed: (v) => { a.lixo = v; } })); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
       getFoldersByName: (n) => { const k = nome + '/' + n; const ex = ctxDrive.pastas[k]; return { hasNext: () => !!ex, next: () => ex }; },
       createFolder: (n) => { const f = pastaFake(nome + '/' + n); ctxDrive.pastas[nome + '/' + n] = f; return f; },
       createFile: (blob) => { const a = { id: 'f' + ctxDrive.arquivos.length, pasta: nome, nome: blob.nome, mime: blob.mime, bytes: blob.bytes }; ctxDrive.arquivos.push(a); return { getId: () => a.id, getUrl: () => 'https://drive.google.com/file/d/' + a.id + '/view', getName: () => a.nome }; } };
@@ -46,26 +46,40 @@ function criarAmbiente(opts = {}) {
       DigestAlgorithm: { SHA_256: 'sha256' },
       formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10),
       base64Decode: (b) => Buffer.from(b, 'base64'),
-      newBlob: (bytes, mime, nome) => ({ bytes, mime, nome })
+      newBlob: (bytes, mime, nome) => ({ bytes, mime, nome }), sleep: () => {}
     },
-    UrlFetchApp: { fetch: (url, o) => { fetches.push(url);
+    UrlFetchApp: { fetchAll: (reqs) => { ctx.__fetchAll = (ctx.__fetchAll || 0) + 1; return reqs.map(r => { const k = Object.keys(opts.feeds || {}).find(k => r.url.indexOf(k) >= 0);
+        return k ? { getResponseCode: () => 200, getContentText: () => opts.feeds[k] } : { getResponseCode: () => 404, getContentText: () => '' }; }); },
+      fetch: (url, o) => { fetches.push(url);
+      if (/api\.anthropic\.com/.test(url)) { const corpo = JSON.parse(o.payload); ctx.__claude.push({ corpo, chave: o.headers['x-api-key'], versao: o.headers['anthropic-version'] });
+        const r = opts.claude; if (r === 'sem_credito') return { getResponseCode: () => 400, getContentText: () => JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }) };
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ type: 'text', text: 'Vou pesquisar.' }, { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } },
+          { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', url: 'https://pp.com/a', title: 'PP' }] },
+          { type: 'text', text: 'Resultado:\n```json\n' + JSON.stringify(r || {}) + '\n```', citations: [{ type: 'web_search_result_location', url: 'https://pp.com/a', title: 'PP' }] }] }) }; }
       if (/generativelanguage.*models\?/.test(url)) { ctx.__listas = (ctx.__listas || 0) + 1; const ms = opts.modelos || ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.1-pro', 'gemini-3.7-flash-preview'];
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ models: ms.map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }) }; }
       if (/generativelanguage/.test(url)) { const corpo = JSON.parse(o.payload);
+        if (opts.limitados && opts.limitados.some(m => url.indexOf('/models/' + m + ':') >= 0)) { ctx.__gemini.push({ url, corpo }); return { getResponseCode: () => 429, getContentText: () => 'quota' }; }
         if (opts.aposentados && opts.aposentados.some(m => url.indexOf('/models/' + m + ':') >= 0)) { ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] }); return { getResponseCode: () => 404, getContentText: () => '{"error":{"code":404}}' }; } ctx.__gemini.push({ url, corpo, chave: o.headers['x-goog-api-key'] });
         const r = typeof opts.gemini === 'function' ? opts.gemini(corpo) : (opts.gemini || {});
         const prefixo = r.__prefixo || ''; const fontes = r.__fontes; delete r.__prefixo; delete r.__fontes;
         return { getResponseCode: () => r.codigo || 200, getContentText: () => r.codigo ? 'erro' : JSON.stringify({ candidates: [{ content: { parts: [{ text: prefixo + '```json\n' + JSON.stringify(r) + '\n```' }] }, groundingMetadata: fontes ? { groundingChunks: fontes.map(f => ({ web: f })) } : undefined }] }) }; }
       const tok = decodeURIComponent(url.split('id_token=')[1]); const info = opts.tokens && opts.tokens[tok]; return { getResponseCode: () => info ? 200 : 400, getContentText: () => JSON.stringify(info || {}) }; } },
     SpreadsheetApp: { create: () => ss, openById: () => ss },
-    DriveApp: { getFolderById: (id) => { ctxDrive.pai = id; return pastaFake('PAI'); } },
+    DriveApp: { getFolderById: (id) => { ctxDrive.pai = id; return pastaFake('PAI'); },
+      getFileById: (id) => ({ makeCopy: (nome, pasta) => { const a = { id: 'f' + ctxDrive.arquivos.length, pasta: pasta.getName(), nome }; ctxDrive.arquivos.push(a); return { getId: () => a.id }; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
-    Logger: { log() {} },
+    Logger: { log(m) { if (process.env.DBG) console.log('LOG', m); } },
     GmailApp: { getInboxUnreadCount: () => 3, search: (q) => { ctx.__gmailQ = q; return (opts.emails || []).map(m => ({ getMessages: () => [{ getId: () => m.id, getSubject: () => m.assunto, getFrom: () => m.de, getDate: () => new Date(m.data + 'T12:00:00Z'), getPlainBody: () => m.texto }] })); } }
   };
-  ctx.__gemini = [];
+  ctx.__gemini = []; ctx.__claude = [];
+  ctx.__emails = []; ctx.__gatilhos = [];
+  ctx.MailApp = { sendEmail: (o) => ctx.__emails.push(o) };
+  ctx.ScriptApp = { getProjectTriggers: () => ctx.__gatilhos, deleteTrigger: (t) => { ctx.__gatilhos = ctx.__gatilhos.filter(x => x !== t); },
+    newTrigger: (f) => { const t = { f, getHandlerFunction: () => f }; const b = { timeBased: () => b, everyDays: () => b, atHour: (h) => { t.h = h; return b; }, inTimezone: (z) => { t.tz = z; return b; }, create: () => { ctx.__gatilhos.push(t); return t; } }; return b; } };
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Engine.gs'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
   const futuro = Math.floor(Date.now() / 1000) + 3600;
   ctx.__props = props; ctx.__sheets = sheets; ctx.__drive = ctxDrive; ctx.__fetches = fetches; ctx.__futuro = futuro;
@@ -81,7 +95,7 @@ function amb(extra) { const fut = Math.floor(Date.now() / 1000) + 3600; return c
 test('setup cria abas, cabeçalhos e dados iniciais', () => {
   const g = amb();
   g.setup();
-  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Movimentos', 'Programas', 'Promocoes', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
+  assert.deepEqual(Object.keys(g.__sheets).sort(), ['Cartoes', 'Clubes', 'Cofre', 'Compras_Bonificadas', 'Config', 'Contas', 'Membros', 'Metas', 'Movimentos', 'Programas', 'Promocoes', 'Reservas', 'SalaVIP', 'SalaVIP_Usos', 'Transferencias', 'Transferencias_Feitas', 'Vinculos', 'Vouchers']);
   assert.equal(g.__sheets.Membros.data[0][0], 'id');
   const r = g.post({ token: 'T-OK', acao: 'pull' });
   assert.equal(r.ok, true);
@@ -190,7 +204,7 @@ test('leva 2: migração de planilha da leva 1 mantém dados e acrescenta coluna
   const accorLinha = sh.data.findIndex(r => r[0] === 'p_accor');
   g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'membros', registro: { id: 'm_x', nome: 'Pai', atualizado_em: new Date(Date.now() + 1000).toISOString() } }] });
   g.setup();
-  assert.equal(sh.data[0].length, 21);  // + logo (leva 6)
+  assert.equal(sh.data[0].length, 22);  // + logo (leva 6), regra_data_fixa (leva 8.3)
   assert.equal(sh.data[0][14], 'niveis');
   const d = g.post({ token: 'T-OK', acao: 'pull' }).dados;
   assert.ok(d.membros.find(m => m.nome === 'Pai'));
@@ -362,8 +376,8 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.equal(cab[cab.length - 1], 'vip_renova');
-  const cc = g.__sheets.Clubes.data[0]; assert.equal(cc[cc.length - 1], 'planos');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'vip_salas');
+  const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.equal(cc[cc.length - 1], 'ben_usos');
 });
 
 test('leva 6: modelo aposentado (404) — descobre o Flash atual sozinho e guarda', () => {
@@ -432,4 +446,192 @@ test('leva 6.2: novidades das milhas e caminhos de transferência pela IA', () =
   const r = g.post({ token: 'T-OK', acao: 'ia_rotas', programas: ['Livelo', 'Smiles', 'Accor ALL'] });
   assert.equal(r.rotas.length, 2); assert.equal(r.rotas[1].minimo, 7000);
   assert.equal(g.post({ token: 'T-OK', acao: 'ia_rotas', programas: ['Livelo'] }).erro, 'ia_rotas');
+});
+
+test('leva 7: Engine.gs é a mesma cópia do motor do app', () => {
+  assert.equal(fs.readFileSync(path.join(__dirname, '../gas/Engine.gs'), 'utf8'), fs.readFileSync(path.join(__dirname, '../docs/engine.js'), 'utf8'));
+});
+
+test('leva 7: acesso do Acácio — só a parte dele e só leitura', () => {
+  const fut = Math.floor(Date.now() / 1000) + 3600;
+  const tokens = Object.assign(tokOk(fut), { 'T-ACA': { aud: 'cid.apps.googleusercontent.com', email: 'acacio@exemplo.com', email_verified: 'true', exp: String(fut) } });
+  const g = criarAmbiente({ tokens }); g.setup();
+  assert.equal(g.post({ token: 'T-ACA', acao: 'pull' }).erro, 'sem_permissao');
+  const t = new Date(Date.now() + 5000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'Acacio@exemplo.com', atualizado_em: t } },
+    { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_eu', programa_id: 'p_accor', atualizado_em: t } },
+    { tabela: 'contas', registro: { id: 'c_aca', membro_id: 'm_aca', programa_id: 'p_livelo', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'mv1', conta_id: 'c_eu', data: '2026-12-01', tipo: 'credito', pontos: 9000, origem: 'clube', divide_com: 'm_aca', divide_pct: 50, atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'mv2', conta_id: 'c_eu', data: '2026-12-02', tipo: 'credito', pontos: 1000, origem: 'cartao', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'mv3', conta_id: 'c_aca', data: '2026-12-02', tipo: 'credito', pontos: 500, origem: 'cartao', atualizado_em: t } },
+    { tabela: 'cofre', registro: { id: 'cf1', dados: 'xyz', atualizado_em: t } }] });
+  const r = g.post({ token: 'T-ACA', acao: 'pull' });
+  assert.equal(r.ok, true); assert.equal(r.papel, 'membro'); assert.equal(r.membro_id, 'm_aca');
+  assert.deepEqual(r.dados.movimentos.map(m => m.id).sort(), ['mv1', 'mv3']);
+  assert.deepEqual(r.dados.contas.map(c => c.id).sort(), ['c_aca', 'c_eu']);
+  assert.equal(r.dados.cofre.length, 0);
+  assert.equal(r.dados.membros.find(m => m.id === 'm_eu').email, '');
+  assert.equal(g.post({ token: 'T-ACA', acao: 'push', ops: [] }).erro, 'somente_leitura');
+  assert.equal(g.post({ token: 'T-ACA', acao: 'ia_ler' }).erro, 'somente_leitura');
+  assert.equal(g.post({ token: 'T-ACA', acao: 'ping' }).papel, 'membro');
+  assert.equal(g.post({ token: 'T-OK', acao: 'pull' }).papel, 'admin');
+});
+
+test('leva 7: resumo diário por e-mail, rico em HTML, e gatilho das 7h', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.__gatilhos.length, 1); assert.equal(g.__gatilhos[0].h, 7); assert.equal(g.__gatilhos[0].tz, 'America/Sao_Paulo');
+  g.instalarGatilhos(); assert.equal(g.__gatilhos.length, 1);
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
+  const addD = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'contas', registro: { id: 'c1', membro_id: 'm_eu', programa_id: 'p_smiles', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'm1', conta_id: 'c1', data: addD(-700), tipo: 'credito', pontos: 12000, origem: 'cartao', atualizado_em: t } },
+    { tabela: 'promocoes', registro: { id: 'pm1', origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: addD(-2), fim: addD(3), condicao: 'Clube <b>', atualizado_em: t } },
+    { tabela: 'compras', registro: { id: 'cb1', membro_id: 'm_eu', programa_id: 'p_livelo', loja: 'Centauro', data: addD(-60), valor: 500, pts_por_real: 6, dias_credito: 30, data_entrega: addD(-50), situacao: 'pendente', atualizado_em: t } },
+    { tabela: 'metas', registro: { id: 'mt1', titulo: 'China 2027', membro_id: '', programa_id: 'p_smiles', pontos: 20000, atualizado_em: t } }] });
+  const assunto = g.resumoDiario();
+  assert.equal(g.__emails.length, 1);
+  const e = g.__emails[0];
+  assert.equal(e.to, 'denn.junior@gmail.com'); assert.equal(e.name, 'Minhas Milhas'); assert.equal(e.subject, assunto);
+  assert.match(e.subject, /vencem nos próximos 30 dias/);
+  assert.match(e.htmlBody, /<!DOCTYPE html>/); assert.match(e.htmlBody, /Pontos vencendo/);
+  assert.match(e.htmlBody, /Promoções de transferência/); assert.match(e.htmlBody, /\+100%/);
+  assert.match(e.htmlBody, /Centauro/); assert.match(e.htmlBody, /reclamação está pronta/);
+  assert.match(e.htmlBody, /China 2027/); assert.match(e.htmlBody, /Abrir o Minhas Milhas/);
+  assert.doesNotMatch(e.htmlBody, /Clube <b>/);   // texto escapado
+  g.__props.EMAIL_RESUMO = 'outro@exemplo.com'; g.resumoDiario(); assert.equal(g.__emails[1].to, 'outro@exemplo.com');
+});
+
+test('leva 7: backup mensal guarda cópia da planilha e mantém as 12 mais recentes', () => {
+  const g = amb(); g.setup();
+  for (let i = 0; i < 14; i++) { g.__drive.arquivos.push({ id: 'x' + i, pasta: 'PAI/Minhas Milhas/Backups', nome: 'Minhas Milhas — backup 2025-' + String(i % 12 + 1).padStart(2, '0') + '-' + String(i).padStart(2, '0') }); }
+  g.backupMensal_();
+  const bks = g.__drive.arquivos.filter(a => a.pasta === 'PAI/Minhas Milhas/Backups');
+  assert.equal(bks.filter(a => !a.lixo).length, 12);
+  assert.ok(bks.some(a => a.nome === 'Minhas Milhas — backup ' + g.hojeSP_() && !a.lixo));
+});
+
+test('leva 7.1: pesquisa com cota esgotada tenta outros modelos Flash e guarda o que funcionou', () => {
+  const g = amb({ props: { GEMINI_KEY: 'k', GEMINI_MODELO: 'gemini-3.6-flash' }, limitados: ['gemini-3.6-flash'], modelos: ['gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.5-flash'], gemini: { promocoes: [] } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'] });
+  assert.equal(r.ok, true);
+  assert.equal(g.__props.GEMINI_MODELO_BUSCA, 'gemini-3.6-flash-lite');
+  g.__gemini.length = 0;
+  g.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'] });
+  assert.match(g.__gemini[0].url, /gemini-3\.6-flash-lite:/);   // próxima pesquisa já vai direto no que funcionou
+  const g2 = amb({ props: { GEMINI_KEY: 'k' }, limitados: ['gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.5-flash'], modelos: ['gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.5-flash'], gemini: {} });
+  g2.setup();
+  const e = g2.post({ token: 'T-OK', acao: 'ia_noticias', programas: ['Livelo'] });
+  assert.equal(e.erro, 'ia_limite_busca'); assert.match(e.mensagem, /faturamento/);
+});
+
+test('leva 7.1: Claude pago para consulta ampla, Gemini grátis como reserva', () => {
+  const promo = { promocoes: [{ origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2026-12-08' }] };
+  const g = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claude: promo, gemini: { promocoes: [] } }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'], amplo: true });
+  assert.equal(r.provedor, 'claude'); assert.equal(r.promocoes.length, 1); assert.equal(r.fontes[0].url, 'https://pp.com/a');
+  const c = g.__claude[0];
+  assert.equal(c.chave, 'sk-ant'); assert.equal(c.versao, '2023-06-01'); assert.equal(c.corpo.model, 'claude-sonnet-5-5');
+  assert.equal(c.corpo.tools[0].type, 'web_search_20250305');
+  assert.equal(g.__gemini.length, 0);
+  assert.equal(Object.keys(g.__props).filter(k => /^CLAUDE_USO_/.test(k)).map(k => g.__props[k])[0], '1');
+  // busca automática (não ampla): Gemini primeiro
+  const a = g.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'] });
+  assert.equal(a.provedor, 'gemini'); assert.equal(g.__claude.length, 1);
+  // sem crédito no Claude: cai no Gemini
+  const g2 = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claude: 'sem_credito', gemini: promo }); g2.setup();
+  const b = g2.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'], amplo: true });
+  assert.equal(b.ok, true); assert.equal(b.provedor, 'gemini'); assert.equal(b.promocoes.length, 1);
+  // Gemini sem cota na busca automática: usa o Claude
+  const g3 = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claude: promo, limitados: ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.6-flash-lite', 'gemini-3.1-pro'] }); g3.setup();
+  assert.equal(g3.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'] }).provedor, 'claude');
+  // trava de gasto do mês
+  const g4 = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant', CLAUDE_LIMITE_MES: '0' }, claude: promo, gemini: promo }); g4.setup();
+  assert.equal(g4.post({ token: 'T-OK', acao: 'ia_promocoes', rotas: [], programas: ['Livelo'], amplo: true }).provedor, 'gemini'); assert.equal(g4.__claude.length, 0);
+  // sem chave do Claude: só Gemini, como antes
+  const g5 = amb({ props: { GEMINI_KEY: 'k' }, gemini: promo }); g5.setup();
+  assert.equal(g5.post({ token: 'T-OK', acao: 'ia_noticias', programas: [], amplo: true }).provedor, 'gemini');
+});
+
+test('leva 8: novidades por RSS (português e inglês), organizadas pelo Gemini sem pesquisa', () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const rss = (itens) => '<?xml version="1.0"?><rss><channel>' + itens.map(i => '<item><title><![CDATA[' + i[0] + ']]></title><link>' + i[1] + '</link><pubDate>' + new Date().toUTCString() + '</pubDate><description><![CDATA[<p>' + i[2] + '</p>]]></description></item>').join('') + '</channel></rss>';
+  const feeds = {
+    'passageirodeprimeira.com': rss([['Livelo dá 100% de bônus para a Smiles', 'https://pp.com/livelo-smiles', 'Até 08/12 para clientes Clube.'], ['Riyadh Air revela cabines', 'https://pp.com/riyadh', 'Aviação.']]),
+    'onemileatatime.com': '<feed><entry><title>AAdvantage business class sweet spot to Asia &amp; more</title><link href="https://omaat.com/aa"/><updated>' + new Date().toISOString() + '</updated><summary>Fly JAL business for 60k miles.</summary></entry></feed>'
+  };
+  const g = amb({ props: { GEMINI_KEY: 'k' }, feeds, gemini: (corpo) => {
+    const t = corpo.contents[0].parts[0].text;
+    assert.match(t, /MAXIMIZAR/); assert.equal(corpo.tools, undefined);   // sem pesquisa no Google
+    const id = (s) => Number((t.match(new RegExp('\\[(\\d+)\\][^\\n]*' + s)) || [])[1]);
+    return { itens: [
+      { id: id('Livelo dá 100%'), util: true, tipo: 'transferencia', titulo: 'Livelo → Smiles com 100%', resumo: 'Clube', programas: ['Livelo', 'Smiles'], origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, fim: '2026-12-08' },
+      { id: id('AAdvantage business'), util: true, tipo: 'resgate', titulo: 'Executiva para a Ásia por 60 mil AAdvantage', resumo: 'JAL', programas: ['AAdvantage'], pontos: 60000, valor_usd: 4500, classe: 'executiva' },
+      { id: id('Riyadh'), util: false }] };
+  } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['Livelo', 'Smiles', 'Aadvantage'] });
+  assert.equal(r.ok, true); assert.equal(r.provedor, 'rss'); assert.equal(r.organizado, true);
+  assert.equal(r.itens.length, 2);
+  const aa = r.itens.find(x => x.tipo === 'resgate');
+  assert.equal(aa.idioma, 'en'); assert.equal(aa.fonte, 'https://omaat.com/aa'); assert.equal(aa.valor_usd, 4500);
+  assert.equal(r.promocoes.length, 1); assert.equal(r.promocoes[0].bonus_pct, 100); assert.equal(r.promocoes[0].fonte, 'https://pp.com/livelo-smiles');
+  assert.ok(r.fontes.find(f => f.nome === 'Passageiro de Primeira').ok); assert.ok(!r.fontes.find(f => f.nome === 'Melhores Destinos').ok);
+  assert.equal(g.__gemini.length, 1);
+  g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['Livelo', 'Smiles', 'Aadvantage'] }); assert.equal(g.__fetchAll, 1);   // feeds guardados por 1 h
+  // sem IA (sem chave): ainda traz as matérias de milhas, com tipo aproximado
+  const g2 = amb({ feeds }); g2.setup();
+  const r2 = g2.post({ token: 'T-OK', acao: 'noticias_rss', programas: [] });
+  assert.equal(r2.organizado, false); assert.ok(r2.itens.some(x => x.tipo === 'transferencia')); assert.ok(r2.itens.some(x => x.tipo === 'resgate'));
+});
+
+test('leva 8.1: buscas nos sites usam os programas cadastrados e o e-mail lembra os benefícios do clube', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const f = g.feedsDosProgramas_(['Livelo', 'Iberia Plus', 'Avios']);
+  assert.equal(f.length, 2); assert.match(f[0][1], /%22Iberia\+Plus%22/); assert.equal(f[1][2], 'en');
+  g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['Iberia Plus'] });
+  assert.ok(g.__drive !== undefined);
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
+  const addM = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'clubes', registro: { id: 'kb', nome: 'ALL Signature', membro_id: 'm_eu', programa_id: 'p_accor', pts_mes: 1000, dia: 15, inicio: hoje, ativo: true, assinado_em: addM(-16), ben_nome: 'Experiência Absolute', ben_cada: 4, ben_validade: 12, ben_niveis: 3, atualizado_em: t } }] });
+  g.resumoDiario();
+  const html = g.__emails[0].htmlBody;
+  assert.match(html, /Benefícios do clube para usar/); assert.match(html, /nível 3/);
+  assert.match(g.__emails[0].subject, /benefício do clube/);   // o nível 1 vence em menos de 30 dias
+});
+
+test('leva 8.2: IA pesquisa as salas VIP do cartão (salas próprias + programas) por aeroporto', () => {
+  const resp = { resumo: 'Centurion ilimitada', beneficios: [{ nome: 'The Centurion Lounge', acessos_ano: null, acompanhantes: '2' }, { nome: 'Priority Pass', acessos_ano: 0, acompanhantes: '' }],
+    salas: [{ beneficio: 'The Centurion Lounge', aeroporto: 'gru', cidade: 'Guarulhos', pais: 'Brasil', sala: 'The Centurion Lounge', terminal: 'T3' },
+            { beneficio: 'Priority Pass', aeroporto: 'LIS-1', cidade: 'Lisboa', pais: 'Portugal', sala: 'ANA Lounge' }, { aeroporto: 'XXX' }, { sala: 'sem aeroporto' }] };
+  const g = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk-ant' }, claude: resp }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_salas', cartao: 'Amex Platinum', banco: 'Bradesco', acessos: ['Priority Pass ilimitado'], amplo: true });
+  assert.equal(r.ok, true); assert.equal(r.provedor, 'claude');
+  assert.equal(r.salas.length, 2); assert.equal(r.salas[0].aeroporto, 'GRU'); assert.equal(r.salas[1].aeroporto, 'LIS');
+  assert.equal(r.beneficios[0].acessos_ano, ''); assert.equal(r.fontes[0].url, 'https://pp.com/a');
+  const prompt = JSON.stringify(g.__claude[0].corpo);
+  assert.ok(/Amex Platinum/.test(prompt) && /Bradesco/.test(prompt) && /Priority Pass ilimitado/.test(prompt) && /Centurion/.test(prompt));
+  assert.equal(g.post({ token: 'T-OK', acao: 'ia_salas', cartao: '' }).erro, 'ia_salas');
+  // sem Claude: Gemini responde
+  const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp }); g2.setup();
+  assert.equal(g2.post({ token: 'T-OK', acao: 'ia_salas', cartao: 'LATAM Pass Black' }).provedor, 'gemini');
+  // colunas novas no fim
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-2), ['vip_extras', 'vip_salas']);
+  assert.equal(g.__sheets.SalaVIP.data[0].slice(-1)[0], 'cartao_item');
+});
+
+test('leva 8.3: data fixa de vencimento e número no programa ficam como texto', () => {
+  const g = amb(); g.setup();
+  assert.equal(g.__sheets.Programas.data[0].slice(-1)[0], 'regra_data_fixa');
+  assert.equal(g.__sheets.Contas.data[0].slice(-1)[0], 'numero');
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'programas', registro: { id: 'p_stix', codigo: 'ST', nome: 'Stix', tipo: 'outro', cor: '#000', regra_data_fixa: '09-01', ordem: 9, atualizado_em: new Date(Date.now() + 5000).toISOString() } },
+    { tabela: 'contas', registro: { id: 'c_stix', membro_id: 'm_eu', programa_id: 'p_stix', numero: '000123456789', atualizado_em: new Date(Date.now() + 5000).toISOString() } }] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const p = g.__sheets.Programas.data.find(l => l[0] === 'p_stix'), cab = g.__sheets.Programas.data[0];
+  assert.equal(p[cab.indexOf('regra_data_fixa')], '09-01');
+  const c = g.__sheets.Contas.data.find(l => l[0] === 'c_stix'), cc = g.__sheets.Contas.data[0];
+  assert.equal(c[cc.indexOf('numero')], '000123456789');
 });

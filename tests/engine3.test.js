@@ -267,3 +267,52 @@ test('leva 6.2: catálogo de caminhos casa com os programas cadastrados', () => 
   const tr = E.calcularTransferencia ? E.calcularTransferencia(7000, 1 / 3.5, 0) : null;
   if (tr) assert.equal(tr.base, 2000);
 });
+
+test('leva 7.1: promoção na reserva — multiplica a base ou soma pontos', () => {
+  const prog = { ganho_moeda: 'EUR', ganho_pts: 25, niveis: JSON.stringify([{ nome: 'Classic', min: 0, bonus: 0 }, { nome: 'Gold', min: 7000, bonus: 48 }]) };
+  const r = { valor: 100, moeda: 'EUR', pts_por_10: 25 };
+  assert.equal(E.previsaoReserva(r, prog, {}).total, 250);
+  const m = E.previsaoReserva(Object.assign({}, r, { promo_tipo: 'mult', promo_valor: 4 }), prog, { status_nivel: 'Gold' });
+  assert.equal(m.base, 250); assert.equal(m.bonus, 120); assert.equal(m.promo, 750); assert.equal(m.total, 1120); assert.equal(m.statusPts, 250);
+  assert.equal(E.previsaoReserva(Object.assign({}, r, { promo_tipo: 'fixo', promo_valor: 2000 }), prog, {}).total, 2250);
+  assert.equal(E.previsaoReserva(Object.assign({}, r, { promo_tipo: 'mult', promo_valor: 1 }), prog, {}).total, 250);
+});
+
+test('leva 8.1: experiências do clube — nível 1, 2, 3, validade de 12 meses e prazo de desistência', () => {
+  const c = { id: 'k', ben_nome: 'Experiência Absolute', ben_cada: 4, ben_validade: 12, ben_niveis: 3, assinado_em: '2025-10-10' };
+  const l = E.beneficiosClube(c, '2026-12-06');
+  assert.deepEqual(l.map(x => x.liberado + ':' + x.nivel + ':' + x.situacao), ['2026-02-10:1:disponivel', '2026-06-10:2:disponivel', '2026-10-10:3:disponivel']);
+  assert.equal(l[1].vence, '2027-06-10'); assert.deepEqual(l.proximo, { liberado: '2027-02-10', nivel: 3 });
+  assert.equal(E.beneficiosClube(c, '2027-02-11')[0].situacao, 'perdido');
+  const ag = Object.assign({}, c, { ben_usos: JSON.stringify({ ben_k_202606: { agendado_em: '2026-12-06', data_exp: '2026-12-20', obs: 'Jantar' }, ben_k_202602: { usado_em: '2026-03-01' } }) });
+  const m = E.beneficiosClube(ag, '2026-12-06');
+  assert.equal(m[0].situacao, 'usado'); assert.equal(m[1].situacao, 'agendado');
+  assert.equal(m[1].desistir_ate, '2026-12-13'); assert.equal(m[1].pode_desistir, true);
+  const perto = E.beneficiosClube(Object.assign({}, c, { ben_usos: JSON.stringify({ ben_k_202606: { agendado_em: '2026-12-06', data_exp: '2026-12-08' } }) }), '2026-12-06')[1];
+  assert.equal(perto.desistir_ate, '2026-12-05'); assert.equal(perto.pode_desistir, false);   // menos de 72 h antes
+  assert.equal(E.beneficiosClube(Object.assign({}, c, { cancelado_em: '2026-07-01' }), '2026-12-06').length, 2);
+  assert.deepEqual(E.beneficiosClube({ id: 'x', assinado_em: '2025-01-01' }, '2026-12-06'), []);
+});
+
+test('leva 8.3: vencimento em data fixa anual (Stix: tudo vence em 01/09, usar até 31/08)', () => {
+  const stix = { id: 'p_stix', nome: 'Stix', regra_data_fixa: '09-01', regra_meses: 24, regra_renova: true };
+  assert.equal(E.mmdd('01/09'), '09-01'); assert.equal(E.mmdd('09-01'), '09-01'); assert.equal(E.mmdd('32/01'), null); assert.equal(E.mmdd(''), null);
+  assert.equal(E.vencDataFixa('2026-03-10', '09-01'), '2026-08-31');
+  assert.equal(E.vencDataFixa('2026-08-31', '09-01'), '2026-08-31');
+  assert.equal(E.vencDataFixa('2026-09-01', '09-01'), '2027-08-31');
+  assert.equal(E.vencDataFixa('2026-12-06', '09-01'), '2027-08-31');
+  const movs = [{ id: 'a', conta_id: 'c', data: '2026-02-01', tipo: 'credito', pontos: 1000 }, { id: 'b', conta_id: 'c', data: '2026-10-05', tipo: 'credito', pontos: 500 },
+    { id: 'x', conta_id: 'c', data: '2026-11-01', tipo: 'debito', pontos: 200, atividade: true }];
+  const c = E.conta(movs, { id: 'c', ultima_atividade: '2026-11-01' }, stix, {}, '2026-12-06');
+  assert.equal(c.saldo, 1300);
+  assert.equal(c.vencidos, 800);   // o de fevereiro venceu em 01/09/2026 (o débito consome o lote mais antigo)
+  assert.deepEqual(c.lotes.filter(l => !l.vencido).map(l => [l.venc, l.restante, l.motivo]), [['2027-08-31', 500, 'anual']]);
+  assert.equal(c.proximo.venc, '2027-08-31');
+  const ex = E.explicar(stix, {}, {}, '2026-12-06', '2026-12-06');
+  assert.equal(ex.venc, '2027-08-31'); assert.match(ex.texto, /01\/09.*31\/08\/2027/);
+  // validade informada no lançamento continua valendo
+  const c2 = E.conta([{ id: 'v', data: '2026-10-01', tipo: 'credito', pontos: 10, validade: '2027-01-15' }], {}, stix, {}, '2026-12-06');
+  assert.equal(c2.lotes[0].venc, '2027-01-15');
+  // clube/nunca ainda protegem
+  assert.equal(E.conta(movs, {}, Object.assign({}, stix, { regra_nunca: true }), {}, '2026-12-06').proximo, null);
+});

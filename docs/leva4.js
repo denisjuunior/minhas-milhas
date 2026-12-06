@@ -540,7 +540,7 @@
     if (!r.contas.length) return h + '<div class="vazio">' + ic('extrato', 40, '#C5B8F5', 1.5) + '<span>Nenhum lançamento nesse filtro.</span></div></article>';
     r.contas.forEach(function (c) {
       var p = c.programa, pc = p.cor || cor;
-      h += '<section class="dx-conta" style="--pc:' + esc(pc) + '"><div class="dx-conta-cab"><div style="display:flex;gap:10px;align-items:center">' + H.tile(p, 34, 10) + '<div><b>' + esc(p.nome) + (p.empresa ? ' <small>· ' + esc(p.empresa) + '</small>' : '') + '</b><span>' + esc(c.membro.nome) + '</span></div></div><div class="dx-final"><span>Saldo</span><b class="num">' + pts(c.final) + '</b></div></div>';
+      h += '<section class="dx-conta" style="--pc:' + esc(pc) + '"><div class="dx-conta-cab"><div style="display:flex;gap:10px;align-items:center">' + H.tile(p, 34, 10) + '<div><b>' + esc(p.nome) + (p.empresa ? ' <small>· ' + esc(p.empresa) + '</small>' : '') + '</b><span>' + esc(c.membro.nome) + (c.conta && c.conta.numero ? ' · nº ' + esc(c.conta.numero) : '') + '</span></div></div><div class="dx-final"><span>Saldo</span><b class="num">' + pts(c.final) + '</b></div></div>';
       h += '<table class="dx-tab"><thead><tr><th>Data</th><th>Lançamento</th><th class="n">Entrada</th><th class="n">Saída</th><th class="n">Saldo</th></tr></thead><tbody>';
       h += '<tr class="dx-ant"><td>' + (r.de > '1900-01-01' ? E.dataBR(E.addDias(r.de, -1)) : '') + '</td><td>Saldo anterior</td><td></td><td></td><td class="n num">' + pts(c.anterior) + '</td></tr>';
       c.linhas.forEach(function (l) {
