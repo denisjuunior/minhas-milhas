@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.14.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.15.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -440,6 +440,16 @@ try:
         ok(pg.locator('.aviso[data-t="vip"]').count() == 1, 'tocando no olhinho aparecem de novo')
         pg.click('[data-a="atalhosOlho"]'); pg.wait_for_timeout(250)
         ok(pg.locator('.aviso[data-t="vip"]').count() == 0, 'e escondem de novo')
+
+        # ---- 9.14: Mais → resumo por e-mail com status e "Enviar agora"
+        r = pg.evaluate("""(()=>{ const m=MMStore.meta, antes=m.modo; m.modo='nuvem';
+          MMStore.salvar('config',{id:'resumo_status',valor:JSON.stringify({em:new Date(Date.now()-30*3600e3).toISOString(),ok:true,para:'eu@x.com'})});
+          window._res=null; MMStore.ia=function(a,d){ window._res=a; return Promise.resolve({assunto:'ok',para:'eu@x.com',gatilho_recriado:true}); };
+          const h=MMApp.TELAS.mais(); MMApp.A.resumoAgora(); m.modo=antes;
+          return [h.indexOf('não saiu nas últimas 24 h')>=0, h.indexOf('data-a="resumoAgora"')>=0]; })()""")
+        pg.wait_for_timeout(300)
+        ok(r == [True, True], 'Mais mostra o status do resumo e o botão Enviar agora (%s)' % r)
+        ok(pg.evaluate("window._res") == 'resumo_agora', 'Enviar agora chama o servidor')
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

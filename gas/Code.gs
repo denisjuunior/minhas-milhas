@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.14.0';
+var VERSAO_API = '1.15.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -86,6 +86,7 @@ function doPost(e) {
     else if (req.acao === 'ia_noticias') r = iaNoticias_(req);
     else if (req.acao === 'noticias_rss') r = noticiasRss_(req);
     else if (req.acao === 'traduzir') r = traduzir_(req);
+    else if (req.acao === 'resumo_agora') r = resumoAgora_();
     else if (req.acao === 'ia_salas') r = iaSalas_(req);
     else if (req.acao === 'ia_uso') r = iaUso_();
     else if (req.acao === 'ia_cartao') r = iaCartao_(req);
@@ -1192,7 +1193,11 @@ function montarResumo_(d, hoje, appUrl) {
   var vouchers = (d.vouchers || []).filter(function (v) { return E.vivo(v) && v.situacao !== 'usado' && E.valida(v.validade) && v.validade >= hoje && E.diasEntre(hoje, v.validade) <= 45; });
   var metas = (d.metas || []).filter(function (m) { return E.vivo(m) && !E.bool(m.concluida); }).map(function (m) { return { m: m, p: E.progressoMeta(m, res, rotas, hoje) }; });
   var cfgN = (d.config || []).filter(function (c) { return c.id === 'noticias_ia' && E.vivo(c); })[0], noticias = [];
-  try { noticias = (JSON.parse(cfgN ? cfgN.valor : '{}').itens || []).filter(function (x) { return (!x.validade || x.validade >= hoje) && x.tipo !== 'noticia'; }).slice(0, 5); } catch (e) {}
+  try {   // até 10, primeiro o que é dos seus programas; notícia comum só se for de um programa seu
+    var ehMeu = function (x) { return (x.programas || []).some(function (n) { return E.casarPrograma(n, progs); }); };
+    noticias = (JSON.parse(cfgN ? cfgN.valor : '{}').itens || []).filter(function (x) { return (!x.validade || x.validade >= hoje) && (!x.data || E.diasEntre(x.data, hoje) <= 3) && (x.tipo !== 'noticia' || ehMeu(x)); })
+      .map(function (x) { return { x: x, m: ehMeu(x) ? 1 : 0 }; }).sort(function (a, b) { return b.m - a.m || String(b.x.data || '').localeCompare(String(a.x.data || '')); }).map(function (o) { return o.x; }).slice(0, 10);
+  } catch (e) {}
   var cfgC = (d.config || []).filter(function (c) { return c.id === 'cotacoes' && E.vivo(c); })[0], usdBRL = 0;
   try { usdBRL = Number(JSON.parse(cfgC ? cfgC.valor : '{}').USD) || 0; } catch (e) {}
   var prog = function (id) { return progs.filter(function (p) { return p.id === id; })[0] || { nome: '?', cor: '#5F3DC4' }; };
@@ -1223,15 +1228,25 @@ function montarResumo_(d, hoje, appUrl) {
   var ops = (d.planos || []).filter(function (p) { return E.vivo(p) && E.bool(p.acompanhar); }).map(function (p) {
     return { p: p, o: E.oportunidadesPlano(p, { noticias: todasNot, promocoes: d.promocoes || [], programas: progs, hoje: hoje }) };
   }).filter(function (x) { return x.o.total; });
+  // resgates nas notícias que valem mais que o seu custo do milheiro
+  var bons = todasNot.filter(function (x) { return x.tipo === 'resgate' && x.pontos && (!x.validade || x.validade >= hoje) && (!x.data || E.diasEntre(x.data, hoje) <= 10); }).map(function (x) {
+    var reais = x.valor_reais || (x.valor_usd && usdBRL ? x.valor_usd * usdBRL : 0); return { x: x, mil: reais ? reais / x.pontos * 1000 : 0 };
+  }).filter(function (o) { return o.mil && (!custo || o.mil > custo); }).sort(function (a, b) { return b.mil - a.mil; }).slice(0, 4);
+  // cartões com anuidade por meta de gasto sem o gasto do mês passado
+  var ymAnt = E.addMeses(hoje.slice(0, 7) + '-01', -1).slice(0, 7);
+  var semGasto = (d.cartoes || []).filter(function (c) { return E.vivo(c) && c.anuidade_tipo === 'meta' && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje) && !E.anuidadeDoMes(c, ymAnt).informado; });
   var secOps = '';
-  if (ops.length) {
-    secOps = secao('Oportunidades para suas viagens', '#5F3DC4', ops.map(function (x) {
+  if (ops.length || bons.length) {
+    secOps = secao('Oportunidades', '#5F3DC4', bons.map(function (o) {
+      return '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + (o.x.fonte ? '<a href="' + h_(o.x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(o.x.titulo) + '</a>' : h_(o.x.titulo)) + '</div>' +
+        '<div style="font-size:12.5px;color:#2B8A3E">cada 1.000 pts vale <b>' + fmtR_(o.mil) + '</b>' + (custo ? ' (seu custo: ' + fmtR_(custo) + ')' : '') + '</div></div>';
+    }).join('') + ops.map(function (x) {
       var o = x.o, t = '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + h_(String(x.p.pedido).slice(0, 70)) + '</div>';
       o.awards.slice(0, 4).forEach(function (a) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">✈ <b>' + fmtN_(a.milhas) + '</b> ' + h_(a.programa) + ' · ' + h_(a.cabine) + ' · ' + h_(a.origem) + '→' + h_(a.destino) + ' em ' + br_(a.data) + (a.assentos ? ' · ' + a.assentos + ' assento(s)' : '') + (a.direto ? ' · direto' : '') + '</div>'; });
       o.promocoes.slice(0, 3).forEach(function (pr) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">↗ ' + h_(pr.origem) + ' → ' + h_(pr.destino) + ' <b>+' + pr.bonus_pct + '%</b>' + (pr.fim ? ' até ' + br_(pr.fim) : '') + '</div>'; });
       o.noticias.slice(0, 3).forEach(function (n) { t += '<div style="font-size:12.5px;margin-top:3px">• ' + (n.fonte ? '<a href="' + h_(n.fonte) + '" style="color:#5F3DC4">' + h_(n.titulo) + '</a>' : h_(n.titulo)) + '</div>'; });
       return t + '</div>';
-    }).join(''), ops.length + ' viagem(ns)');
+    }).join(''), [bons.length ? bons.length + ' resgate(s) bons' : '', ops.length ? ops.length + ' viagem(ns)' : ''].filter(Boolean).join(' · '));
   }
 
   var alertas = [];
@@ -1239,6 +1254,8 @@ function montarResumo_(d, hoje, appUrl) {
   if (bens.some(function (x) { return x.b.dias <= 30; })) alertas.push('<b>benefício do clube</b> vence em menos de 30 dias');
   if (urg) alertas.push('<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
   if (reclamar.length) alertas.push('<b>' + reclamar.length + ' compra(s)</b> para reclamar');
+  if (bons.length) alertas.push('<b>' + bons.length + ' resgate(s)</b> valendo mais que o seu custo do milheiro');
+  semGasto.forEach(function (c) { alertas.push('informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
   if (promo.vigentes.length) alertas.push('<b>' + promo.vigentes.length + ' promoção(ões)</b> de transferência em vigor');
   metas.forEach(function (x) { if (x.p.promoFecha) alertas.push('a promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
   if (alertas.length) corpo += '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" style="background:#FFF6E0;border-radius:14px"><tr><td style="padding:14px 16px;' + F + 'font-size:13.5px;line-height:1.6;color:#5C3D00">⚑ Hoje: ' + alertas.join(' · ') + '</td></tr></table></td></tr>';
@@ -1284,6 +1301,13 @@ function montarResumo_(d, hoje, appUrl) {
       '<div style="font-size:12.5px;color:#6B6880;line-height:1.5">' + h_(x.resumo || '') + (mil ? ' <b style="color:#2B8A3E">' + mil + '</b>' : '') + '</div></div>';
   }).join(''));
 
+  // lançamentos das últimas 24 h
+  var ontem = new Date(Date.now() - 864e5).toISOString(), contasId = {}; (d.contas || []).forEach(function (c) { contasId[c.id] = c; });
+  var recentes = (d.movimentos || []).filter(function (m) { return E.vivo(m) && contasId[m.conta_id] && String(m.criado_em || '') >= ontem; }).sort(function (a, b) { return String(b.criado_em).localeCompare(String(a.criado_em)); });
+  if (recentes.length) corpo += secao('Lançamentos das últimas 24 h', '#868E96', tabela(recentes.slice(0, 10).map(function (m) {
+    var c = contasId[m.conta_id], ent = E.ENTRADAS[m.tipo];
+    return linha(chip(prog(c.programa_id)) + h_(prog(c.programa_id).nome) + ' · ' + h_(membro(c.membro_id).nome), '<span style="color:' + (ent ? '#2B8A3E' : '#C92A2A') + '">' + (ent ? '+' : '−') + fmtN_(m.pontos) + '</span>', br_(m.data) + (m.descricao ? ' · ' + h_(m.descricao) : ''));
+  }).join('')), recentes.length + ' lançamento(s)');
   // saldos por programa
   var porProg = {};
   res.contas.forEach(function (x) { var k = x.programa.id; porProg[k] = porProg[k] || { p: x.programa, s: 0 }; porProg[k].s += x.calc.saldo; });
@@ -1307,14 +1331,38 @@ function montarResumo_(d, hoje, appUrl) {
 
 /** Gatilho diário (7h): manda o resumo por e-mail; no dia 1 guarda uma cópia da planilha no Drive. */
 function resumoDiario() {
-  var props = PropertiesService.getScriptProperties(), hoje = hojeSP_();
-  var d = semPrivados_(pull_('').dados);
-  atualizarNoticias_(d);
-  try { verificarPlanos_(d); } catch (e) { Logger.log('Planos: ' + e); }
-  var r = montarResumo_(d, hoje, props.getProperty('APP_URL') || APP_PADRAO);
-  MailApp.sendEmail({ to: props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, subject: r.assunto, htmlBody: r.html, name: 'Minhas Milhas' });
+  var props = PropertiesService.getScriptProperties(), hoje = hojeSP_(), para = props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, r;
+  try {
+    var d = semPrivados_(pull_('').dados);
+    try { atualizarNoticias_(d, true); } catch (e) { Logger.log('Novidades: ' + e); }   // notícias lidas na hora, para o e-mail sair com as de hoje
+    try { verificarPlanos_(d); } catch (e) { Logger.log('Planos: ' + e); }
+    r = montarResumo_(d, hoje, props.getProperty('APP_URL') || APP_PADRAO);
+    MailApp.sendEmail({ to: para, subject: r.assunto, htmlBody: r.html, name: 'Minhas Milhas' });
+    statusResumo_({ ok: true, assunto: r.assunto, para: para });
+  } catch (e) {
+    // não deixa o dia passar em branco: manda um aviso simples com o erro
+    var msg = String(e && (e.mensagem || e.message) || e);
+    Logger.log('Resumo diário falhou: ' + msg);
+    try { MailApp.sendEmail({ to: para, subject: 'Minhas Milhas · o resumo de ' + br_(hoje) + ' não pôde ser montado', htmlBody: '<p>O resumo diário deu erro: <b>' + h_(msg) + '</b></p><p>Abra o Apps Script → Execuções para ver o detalhe, ou me mande este e-mail.</p>', name: 'Minhas Milhas' }); } catch (e2) { Logger.log('Nem o aviso saiu: ' + e2); }
+    statusResumo_({ ok: false, erro: msg.slice(0, 200), para: para });
+    return 'erro: ' + msg;
+  }
   if (hoje.slice(8, 10) === '01') { try { backupMensal_(); } catch (e) { Logger.log('Backup: ' + e); } }
   return r.assunto;
+}
+/* Leva 9.14: o app mostra quando o último resumo saiu (ou o erro) e tem o botão "Enviar agora". */
+function statusResumo_(st) {
+  try {
+    var reg = { id: 'resumo_status', valor: JSON.stringify(Object.assign({ em: new Date().toISOString(), gatilho: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'resumoDiario'; }) }, st)), atualizado_em: agoraISO_(), excluido: false };
+    push_([{ tabela: 'config', registro: reg }]);
+  } catch (e) { Logger.log('Status do resumo: ' + e); }
+}
+function resumoAgora_() {
+  var tem = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'resumoDiario'; });
+  if (!tem) { try { instalarGatilhos(); } catch (e) { Logger.log('Gatilhos: ' + e); } }   // gatilho sumido: recria
+  var a = resumoDiario();
+  if (/^erro: /.test(a)) throw erro_('resumo', a.slice(6));
+  return { assunto: a, para: PropertiesService.getScriptProperties().getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, gatilho_recriado: !tem };
 }
 /** Rode no editor para receber o resumo agora (teste). */
 function testarResumo() { Logger.log('Enviado: ' + resumoDiario()); }

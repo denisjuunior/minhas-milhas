@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.14.0';
+  var API_MIN = '1.15.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   APP.gancho('carteira', function () {
     if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';
@@ -652,6 +652,25 @@
     '.olho-atalhos{display:flex;align-items:center;gap:8px;border:1px dashed #DCD6EA;background:transparent;border-radius:12px;padding:8px 12px;font:inherit;font-size:12.5px;color:var(--cinza);cursor:pointer;text-align:left}' +
     '.olho-atalhos span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
   document.head.appendChild(estTicker);
+
+  // ==================================================================== 9.14 — RESUMO POR E-MAIL: quando saiu e "enviar agora"
+  function statusResumo() { var r = porId('config', 'resumo_status'); if (!r || !E.vivo(r)) return null; try { return JSON.parse(r.valor); } catch (e) { return null; } }
+  APP.gancho('mais', function () {
+    if (!admin() || S.meta.modo === 'local') return '';
+    var r = statusResumo(), quando = r && isFinite(Date.parse(r.em)) ? new Date(r.em) : null, velho = !quando || Date.now() - quando.getTime() > 26 * 3600e3;
+    var txt = !r ? 'ainda sem registro — toque em Enviar agora para testar' : !r.ok ? 'deu erro em ' + quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ': ' + esc(r.erro || '')
+      : 'último enviado ' + quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (r.para ? ' para ' + esc(r.para) : '') + (velho ? ' — não saiu nas últimas 24 h' : '');
+    var cor = r && r.ok && !velho ? 'var(--verde)' : r && !r.ok ? '#C92A2A' : 'var(--alerta)';
+    return '<div class="linha" data-resumo="1"><div class="tile" style="width:40px;height:40px;background:#F3F0FF;color:#5F3DC4">' + ic('email', 20) + '</div><span class="meio"><span class="n">Resumo diário por e-mail</span><span class="s" style="color:' + cor + '">' + txt + '</span></span>' +
+      '<button class="btn sec peq" data-a="resumoAgora"' + (st.resumoEnviando ? ' disabled' : '') + ' style="flex:none">' + (st.resumoEnviando ? 'Enviando…' : 'Enviar agora') + '</button></div>';
+  });
+  A.resumoAgora = function () {
+    st.resumoEnviando = true; APP.render();
+    S.ia('resumo_agora', {}).then(function (r) {
+      st.resumoEnviando = false; H.toast('Resumo enviado para ' + (r.para || 'o seu e-mail') + (r.gatilho_recriado ? ' · o envio das 7h foi religado' : ''));
+      if (S.sync) S.sync(); APP.render();
+    }).catch(function (e) { st.resumoEnviando = false; APP.render(); H.toast(e.message || 'Não consegui enviar'); });
+  };
 
   // ==================================================================== 9.9 — PESSOA PRIVADA: o dono não vê as contas dela (só o que dividiu com ela)
   function purgarPrivados() {

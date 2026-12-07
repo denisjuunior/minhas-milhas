@@ -697,7 +697,7 @@ test('leva 9: assentos com milhas pelo seats.aero (chave opcional) e oportunidad
   const assunto = g.resumoDiario();
   assert.match(assunto, /oportunidade/);
   const mail = g.__emails[g.__emails.length - 1].htmlBody;
-  assert.match(mail, /Oportunidades para suas viagens/); assert.match(mail, /85\.000/); assert.ok(!/150\.000/.test(mail), 'acima do limite de milhas não entra');
+  assert.match(mail, />Oportunidades</); assert.match(mail, /85\.000/); assert.ok(!/150\.000/.test(mail), 'acima do limite de milhas não entra');
   const p = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.planos.find(x => x.id === 'pl1');
   assert.equal(JSON.parse(p.award).itens.length, 2); assert.ok(p.award_em);
   // award_plano pelo app
@@ -821,4 +821,33 @@ test('leva 9.13: notícia em inglês chega traduzida (sem IA também) e há aç�
   assert.equal(x.titulo, 'PT: The best way to earn Aeroplan points now'); assert.equal(x.traduzido, true);
   const t = g.post({ token: 'T-OK', acao: 'traduzir', textos: ['Award sale to Asia', 'Livelo dá 100% de bônus na Smiles'] });
   assert.deepEqual(t.textos, ['PT: Award sale to Asia', 'Livelo dá 100% de bônus na Smiles']);   // o que já está em português não vai ao tradutor
+});
+
+test('leva 9.14: resumo diário completo, com status para o app, "enviar agora" e aviso se der erro', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
+  const ymAnt = (() => { const d = new Date(hoje.slice(0, 7) + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'contas', registro: { id: 'c9', membro_id: 'm_eu', programa_id: 'p_smiles', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'mv9', conta_id: 'c9', data: hoje, tipo: 'credito', origem: 'cartao', descricao: 'fatura dez', pontos: 4321, criado_em: new Date().toISOString(), atualizado_em: t } },
+    { tabela: 'cartoes', registro: { id: 'k9', membro_id: 'm_eu', nome: 'Bradesco Infinite', anuidade: 1260, anuidade_tipo: 'meta', anuidade_faixas: '[{"gasto":10000,"desconto":100}]', gastos: '{}', atualizado_em: t } },
+    { tabela: 'config', registro: { id: 'noticias_ia', valor: JSON.stringify({ data: hoje, itens: [
+      { tipo: 'resgate', titulo: 'Executiva para Paris por 70 mil Smiles', programas: ['Smiles'], pontos: 70000, valor_reais: 35000, data: hoje, fonte: 'https://x/paris' },
+      { tipo: 'promocao', titulo: 'Smiles com 20% de desconto', programas: ['Smiles'], data: hoje, fonte: 'https://x/smiles' },
+      { tipo: 'noticia', titulo: 'Notícia de aviação qualquer', programas: [], data: hoje, fonte: 'https://x/av' }] }), atualizado_em: t } }] });
+  const r = g.post({ token: 'T-OK', acao: 'resumo_agora' });
+  assert.equal(r.ok, true); assert.match(r.assunto, /Minhas Milhas/); assert.equal(r.gatilho_recriado, false);
+  const mail = g.__emails[g.__emails.length - 1].htmlBody;
+  assert.match(mail, />Oportunidades</); assert.match(mail, /Executiva para Paris/); assert.match(mail, /R\$ 500,00/);   // 35.000 / 70 mil, acima do custo
+  assert.match(mail, /Lançamentos das últimas 24 h/); assert.match(mail, /4\.321/);
+  assert.match(mail, /Bradesco Infinite/); assert.match(mail, new RegExp(ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4)));
+  assert.match(mail, /Smiles com 20% de desconto/); assert.doesNotMatch(mail, /aviação qualquer/);
+  const st = JSON.parse(g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.config.find(c => c.id === 'resumo_status').valor);
+  assert.equal(st.ok, true); assert.ok(st.em); assert.equal(st.gatilho, true);
+  // se montar o resumo falhar, chega um aviso com o erro e o status fica registrado
+  const orig = g.montarResumo_; g.montarResumo_ = () => { throw new Error('quebrou'); };
+  const n = g.__emails.length; const a = g.resumoDiario(); g.montarResumo_ = orig;
+  assert.match(a, /^erro: quebrou/); assert.equal(g.__emails.length, n + 1); assert.match(g.__emails[n].subject, /não pôde ser montado/);
+  const st2 = JSON.parse(g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.config.find(c => c.id === 'resumo_status').valor);
+  assert.equal(st2.ok, false); assert.match(st2.erro, /quebrou/);
 });
