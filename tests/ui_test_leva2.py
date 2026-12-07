@@ -172,7 +172,10 @@ try:
         pg.click('.nav button:has-text("Carteira")')
         acc = pg.locator('.linha:has-text("Accor ALL")').inner_text()
         ok('1.370' in acc, 'Accor: 1.000 + 370 creditados = 1.370')
+        ok('pontos de reservas' in pg.locator('[data-a="atalhosOlho"]').inner_text(), 'pontos de hotel ficam atrás do olhinho (leva 9.13)')
+        pg.click('[data-a="atalhosOlho"]'); pg.wait_for_timeout(200)
         ok('1.480' in main_txt(pg), 'carteira mostra pontos a receber de hotel')
+        pg.click('[data-a="atalhosOlho"]'); pg.wait_for_timeout(200)
         pg.screenshot(path=f'{OUT}/09-carteira.png', full_page=True)
 
         # ---------------- Desktop: janela centralizada

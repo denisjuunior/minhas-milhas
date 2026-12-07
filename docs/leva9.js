@@ -530,12 +530,128 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.12.0';
+  var API_MIN = '1.14.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   APP.gancho('carteira', function () {
     if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';
     return '<div class="aviso ambar"><span class="tag" style="background:var(--ambar)">!</span><span><b>Atualize o servidor</b>: o Apps Script publicado' + (S.meta.versaoApi ? ' (versão ' + esc(S.meta.versaoApi) + ')' : '') + ' é mais antigo que o app. Substitua o Code.gs e o Engine.gs, rode o setup e publique uma <b>nova versão</b> da implantação — senão funções novas dão “ação desconhecida”.</span></div>';
   });
+
+  // ==================================================================== 9.12 — ÚLTIMOS LANÇAMENTOS (Carteira → Extrato em ordem de lançamento)
+  var telaExtrato912 = T.extrato;
+  function chipsModo(m) { return '<div class="chips" data-modo-extrato="1">' + [['programa', 'Por programa'], ['ultimos', 'Últimos lançamentos']].map(function (o) { return '<button class="chip ' + (m === o[0] ? 'on' : '') + '" data-a="extModo" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
+  T.extrato = function () {
+    var x = H.extratoCfg(), modo = x.modo || 'programa', h = telaExtrato912();
+    var alvo = '<div class="no-print" style="display:flex;flex-direction:column;gap:10px">';
+    h = h.replace(alvo, alvo + chipsModo(modo));
+    if (modo !== 'ultimos') return h;
+    h = h.replace(/<button class="btn peq" data-a="extratoPdf"[^>]*>[\s\S]*?<\/button>/, '');
+    var i = h.indexOf('<article class="doc-extrato">');
+    return (i > 0 ? h.slice(0, i) : h.replace(/<\/main>$/, '')) + listaUltimos(x) + '</main>';
+  };
+  function listaUltimos(x) {
+    var f = st.filtro && H.membro(st.filtro) ? st.filtro : '', contas = {};
+    (S.db.contas || []).forEach(function (c) { if (E.vivo(c) && (!f || c.membro_id === f) && (!x.programa || c.programa_id === x.programa)) contas[c.id] = c; });
+    var quando = function (m) { return String(m.criado_em || m.atualizado_em || m.data || ''); };
+    var movs = (S.db.movimentos || []).filter(function (m) { return E.vivo(m) && contas[m.conta_id] && (!x.de || m.data >= x.de) && (!x.ate || m.data <= x.ate); })
+      .sort(function (a, b) { return quando(b) < quando(a) ? -1 : quando(b) > quando(a) ? 1 : (b.data < a.data ? -1 : 1); });
+    if (!movs.length) return '<div class="vazio">' + ic('extrato', 40, '#C5B8F5', 1.5) + '<span>Nenhum lançamento nesse filtro.</span></div>';
+    var n = st.ultN || 50, cortes = E.cortesSaldoInicial(movs);
+    var h = '<p style="margin:0;font-size:12.5px;color:var(--cinza)">Do mais recente para o mais antigo, na ordem em que foram lançados. Toque para abrir o programa.</p><section class="cartao" style="padding:4px 14px;gap:0">';
+    h += movs.slice(0, n).map(function (m) {
+      var c = contas[m.conta_id], p = H.programa(c.programa_id) || { nome: '?' }, mb = H.membro(c.membro_id), ent = E.ENTRADAS[m.tipo], antigo = E.antesDoSaldoInicial(m, cortes);
+      var lanc = quando(m).length > 10 ? new Date(quando(m)) : null;
+      var lancTxt = lanc && !isNaN(lanc) ? 'lançado ' + lanc.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + lanc.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      return '<button class="linha" data-a="ir" data-t="programa" data-id="' + esc(p.id || '') + '" style="gap:10px;padding:9px 0' + (antigo ? ';opacity:.7' : '') + '">' + H.tile(p, 34, 10) +
+        '<span class="meio"><span class="n" style="font-size:14px">' + esc(p.nome) + ' · <span style="font-weight:500">' + esc(H.rotuloMov(m)) + '</span></span>' +
+        '<span class="s">' + E.dataBR(m.data) + (mb ? ' · ' + esc(mb.nome) : '') + (lancTxt ? ' · ' + lancTxt : '') + (antigo ? ' · já no saldo inicial' : '') + '</span></span>' +
+        '<span class="v num" style="color:' + (antigo ? 'var(--cinza);text-decoration:line-through' : ent ? 'var(--verde)' : '#A51111') + '">' + (ent ? '+' : '−') + pts(m.pontos) + '</span></button>';
+    }).join('') + '</section>';
+    if (movs.length > n) h += '<button class="btn sec" data-a="ultMais">Ver mais (' + (movs.length - n) + ')</button>';
+    return h;
+  }
+  A.ultimosLanc = function () { var x = H.extratoCfg(); x.modo = 'ultimos'; x.programa = ''; st.ultN = 50; H.ir('extrato'); };
+  A.extModo = function (d) { H.extratoCfg().modo = d.v; st.ultN = 50; APP.render(); };
+  A.ultMais = function () { st.ultN = (st.ultN || 50) + 50; APP.render(); };
+  var verExtrato912 = A.verExtrato;
+  A.verExtrato = function () { H.extratoCfg().modo = 'programa'; return verExtrato912.apply(this, arguments); };
+
+  // ==================================================================== 9.13 — BARRA DE NOTÍCIAS NA CARTEIRA + ATALHOS COM "OLHINHO"
+  function notCfg() { var r = porId('config', 'noticias_ia'); if (!r || !E.vivo(r)) return { itens: [] }; try { return JSON.parse(r.valor) || { itens: [] }; } catch (e) { return { itens: [] }; } }
+  var RE_EN = /\b(the|and|for|with|from|your|you|now|new|how|why|what|miles|points|award|awards|sale|deal|deals|bonus|get|offer|card|status|match|lounge|flight|flights|hotel|business|class|first|best|is|are|to|of|on|in)\b/gi;
+  function pareceIngles(t) { t = String(t || ''); if (/[ãõçáéíóúâêô]/i.test(t)) return false; var m = t.match(RE_EN) || []; return m.length >= 2 || (m.length === 1 && t.split(/\s+/).length <= 4); }
+  function itensTicker() {
+    var hj = hoje(), progs = H.programas(), n = notCfg();
+    return (n.itens || []).filter(function (x) { return x.titulo && (!x.validade || x.validade >= hj) && (!x.data || E.diasEntre(x.data, hj) <= 10); })
+      .map(function (x) { var meus = (x.programas || []).some(function (p) { return E.casarPrograma(p, progs); }); return { x: x, peso: (meus ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; })
+      .sort(function (a, b) { return b.peso - a.peso || String(b.x.data || '').localeCompare(String(a.x.data || '')); }).slice(0, 12).map(function (o) { return o.x; });
+  }
+  var TK_TIPO = { transferencia: ['transferência', '#F59F00', '#17151F'], promocao: ['promoção', '#FFD8A8', '#17151F'], status: ['status', '#7048E8', '#fff'], resgate: ['resgate', '#2B8A3E', '#fff'], regra: ['mudança', '#C92A2A', '#fff'], noticia: ['notícia', '#868E96', '#fff'] };
+  function tickerHTML() {
+    var l = itensTicker(); if (!l.length) return '';
+    var item = function (x) {
+      var t = TK_TIPO[x.tipo] || TK_TIPO.noticia, tag = x.fonte ? 'a href="' + esc(x.fonte) + '" target="_blank" rel="noopener"' : 'button data-a="ir" data-t="novidades"';
+      return '<' + tag + ' class="tk-item"><span class="tk-tipo" style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>' + esc(x.titulo) + '</' + tag.split(' ')[0] + '>';
+    };
+    var faixa = l.map(item).join('<span class="tk-sep">•</span>');
+    return '<div class="ticker" role="region" aria-label="Novidades das milhas"><button class="tk-rot" data-a="ir" data-t="novidades">' + ic('ia', 14, '#fff') + 'Novidades</button>' +
+      '<div class="tk-janela"><div class="tk-faixa" style="animation-duration:' + Math.max(25, l.length * 9) + 's">' + faixa + '<span class="tk-sep">•</span><span aria-hidden="true" style="display:contents">' + faixa + '</span><span class="tk-sep">•</span></div></div></div>';
+  }
+  H.tickerHTML = tickerHTML;
+  var ATALHOS = { vip: 'Sala VIP', reservas: 'pontos de reservas', vouchers: 'vouchers', compras: 'pontos a creditar' };
+  function atalhosOcultos() { try { return localStorage.getItem('mm_atalhos_ocultos') !== '0'; } catch (e) { return true; } }
+  var telaCarteira913 = T.carteira;
+  T.carteira = function () {
+    var h = telaCarteira913(), tk = tickerHTML();
+    if (tk) {
+      var i = h.indexOf('<div class="chips">'), j = h.indexOf('<section class="total">'), k = i > 0 && (j < 0 || i < j) ? i : j;
+      h = k > 0 ? h.slice(0, k) + tk + h.slice(k) : h;
+    }
+    // Sala VIP, pontos de reservas, vouchers e pontos a creditar: escondidos atrás do olhinho (avisos urgentes continuam aparecendo)
+    var achados = [], ocultos = atalhosOcultos(), pos = -1;
+    h = h.replace(/<button class="aviso (\w+)" data-a="ir" data-t="(vip|reservas|vouchers|compras)"[\s\S]*?<\/button>/g, function (bloco, cor, t, off) {
+      if (cor === 'vermelho' || cor === 'ambar') return bloco;
+      achados.push(t); if (pos < 0) pos = off;
+      return ocultos ? '<!--atalho-->' : bloco;
+    });
+    if (!achados.length) return h;
+    var linha = '<button class="olho-atalhos" data-a="atalhosOlho" aria-pressed="' + (!ocultos) + '">' + ic('olho', 16) + '<span>' + (ocultos ? esc(achados.map(function (t) { return ATALHOS[t]; }).join(' · ')) : 'Ocultar Sala VIP, reservas, vouchers e a creditar') + '</span></button>';
+    if (ocultos) { var a = h.indexOf('<!--atalho-->'); h = h.slice(0, a) + linha + h.slice(a).replace(/<!--atalho-->/g, ''); }
+    else { var b = h.indexOf('<button class="aviso', pos); h = b >= 0 ? h.slice(0, b) + linha + h.slice(b) : h; }
+    return h;
+  };
+  A.atalhosOlho = function () { try { localStorage.setItem('mm_atalhos_ocultos', atalhosOcultos() ? '0' : '1'); } catch (e) {} APP.render(); };
+  // notícias guardadas ainda em inglês: traduz uma vez (Google Tradutor do Apps Script, grátis)
+  var traduzindo = false;
+  function traduzirGuardadas() {
+    if (traduzindo || !admin() || S.meta.modo === 'local' || !navigator.onLine || !S.meta.ultimaSync || !S.db || !Array.isArray(S.db.config)) return;
+    var n = notCfg(), alvo = (n.itens || []).filter(function (x) { return !x.traduzido && (x.idioma === 'en' || pareceIngles(x.titulo)) && (pareceIngles(x.titulo) || pareceIngles(x.resumo)); }).slice(0, 20);
+    if (!alvo.length) return;
+    traduzindo = true;
+    var textos = []; alvo.forEach(function (x) { textos.push(x.titulo || '', x.resumo || ''); });
+    S.ia('traduzir', { textos: textos }).then(function (r) {
+      var t = r.textos || [], atual = notCfg(), mapa = {};
+      alvo.forEach(function (x, i) { mapa[x.fonte || x.titulo] = { titulo: t[i * 2] || x.titulo, resumo: t[i * 2 + 1] || x.resumo }; });
+      atual.itens = (atual.itens || []).map(function (x) { var m = mapa[x.fonte || x.titulo]; return m ? Object.assign({}, x, m, { traduzido: true }) : x; });
+      S.salvar('config', { id: 'noticias_ia', valor: JSON.stringify(atual) }); traduzindo = false; APP.render();
+    }).catch(function () { traduzindo = false; });
+  }
+  H.traduzirGuardadas = traduzirGuardadas;
+  setTimeout(traduzirGuardadas, 6000);
+  S.on(function () { setTimeout(traduzirGuardadas, 1500); });
+  var estTicker = document.createElement('style');
+  estTicker.textContent = '.ticker{display:flex;align-items:stretch;background:#17151F;border-radius:14px;overflow:hidden;min-height:40px}' +
+    '.tk-rot{flex:none;display:flex;align-items:center;gap:6px;border:none;background:#5F3DC4;color:#fff;font:inherit;font-size:12px;font-weight:800;padding:0 12px;cursor:pointer;text-transform:uppercase;letter-spacing:.04em}' +
+    '.tk-janela{flex:1;overflow:hidden;position:relative;display:flex;align-items:center;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 24px),transparent)}' +
+    '.tk-faixa{display:inline-flex;align-items:center;white-space:nowrap;animation:tkAndar linear infinite;will-change:transform}' +
+    '.ticker:hover .tk-faixa,.ticker:focus-within .tk-faixa,.tk-faixa:active{animation-play-state:paused}' +
+    '.tk-item{display:inline-flex;align-items:center;gap:7px;color:#F1EEFA;text-decoration:none;font-size:13px;font-weight:600;border:none;background:none;font-family:inherit;cursor:pointer;padding:0}' +
+    '.tk-tipo{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;border-radius:6px;padding:2px 6px}.tk-sep{color:#6B6880;margin:0 14px}' +
+    '@keyframes tkAndar{from{transform:translateX(0)}to{transform:translateX(-50%)}}' +
+    '@media (prefers-reduced-motion:reduce){.tk-faixa{animation:none}.tk-janela{overflow-x:auto}}' +
+    '.olho-atalhos{display:flex;align-items:center;gap:8px;border:1px dashed #DCD6EA;background:transparent;border-radius:12px;padding:8px 12px;font:inherit;font-size:12.5px;color:var(--cinza);cursor:pointer;text-align:left}' +
+    '.olho-atalhos span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+  document.head.appendChild(estTicker);
 
   // ==================================================================== 9.9 — PESSOA PRIVADA: o dono não vê as contas dela (só o que dividiu com ela)
   function purgarPrivados() {

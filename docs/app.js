@@ -260,7 +260,8 @@
       return '<span style="display:block;font-size:11px;' + (n > 60 ? 'color:var(--alerta);font-weight:700' : 'color:var(--cinza)') + '">' + (n <= 0 ? 'atualizado hoje' : 'atualizado há ' + n + ' dia' + (n === 1 ? '' : 's')) + '</span>';
     }
 
-    h += '<div class="topo"><span class="lbl">Programas</span>' + (S.meta.ultimaSync ? '<span class="lbl" style="text-transform:none;letter-spacing:0;font-weight:500">' + esc(horaSync()) + '</span>' : '') + '</div>';
+    h += '<div class="topo"><span class="lbl">Programas</span><span style="display:flex;align-items:center;gap:10px">' + (S.meta.ultimaSync ? '<span class="lbl" style="text-transform:none;letter-spacing:0;font-weight:500">' + esc(horaSync()) + '</span>' : '') +
+      (lista.length ? '<button class="btn sec peq" data-a="ultimosLanc" style="height:32px;padding:0 10px;font-size:12.5px;white-space:nowrap;flex:none">' + ic('extrato', 14) + ' Últimos lançamentos</button>' : '') + '</span></div>';
     if (!lista.length) {
       h += '<div class="vazio">' + ic('carteira', 40, '#B9A8F5', 1.5) + '<span>Comece informando quanto você e a sua família têm hoje em cada programa.</span><button class="btn" data-a="inicial">Cadastrar saldo atual</button></div>';
     } else {

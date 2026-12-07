@@ -38,6 +38,7 @@ function criarAmbiente(opts = {}) {
   };
   const ctx = {
     console,
+    LanguageApp: { translate: (t, de, para) => { ctx.__traduzidos = (ctx.__traduzidos || 0) + 1; return 'PT: ' + t; } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     CacheService: { getScriptCache: () => ({ get: k => cacheMem[k] || null, put: (k, v) => { cacheMem[k] = v; } }) },
     Utilities: {
@@ -82,7 +83,7 @@ function criarAmbiente(opts = {}) {
   ctx.__emails = []; ctx.__gatilhos = [];
   ctx.MailApp = { sendEmail: (o) => ctx.__emails.push(o) };
   ctx.ScriptApp = { getProjectTriggers: () => ctx.__gatilhos, deleteTrigger: (t) => { ctx.__gatilhos = ctx.__gatilhos.filter(x => x !== t); },
-    newTrigger: (f) => { const t = { f, getHandlerFunction: () => f }; const b = { timeBased: () => b, everyDays: () => b, atHour: (h) => { t.h = h; return b; }, inTimezone: (z) => { t.tz = z; return b; }, create: () => { ctx.__gatilhos.push(t); return t; } }; return b; } };
+    newTrigger: (f) => { const t = { f, getHandlerFunction: () => f }; const b = { timeBased: () => b, everyDays: () => b, everyHours: (n) => { t.horas = n; return b; }, atHour: (h) => { t.h = h; return b; }, inTimezone: (z) => { t.tz = z; return b; }, create: () => { ctx.__gatilhos.push(t); return t; } }; return b; } };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Engine.gs'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
@@ -485,8 +486,8 @@ test('leva 7: acesso do Acácio — só a parte dele e só leitura', () => {
 
 test('leva 7: resumo diário por e-mail, rico em HTML, e gatilho das 7h', () => {
   const g = amb(); g.setup();
-  assert.equal(g.__gatilhos.length, 1); assert.equal(g.__gatilhos[0].h, 7); assert.equal(g.__gatilhos[0].tz, 'America/Sao_Paulo');
-  g.instalarGatilhos(); assert.equal(g.__gatilhos.length, 1);
+  assert.equal(g.__gatilhos.length, 2); assert.equal(g.__gatilhos[0].h, 7); assert.equal(g.__gatilhos[0].tz, 'America/Sao_Paulo'); assert.equal(g.__gatilhos[1].horas, 4);
+  g.instalarGatilhos(); assert.equal(g.__gatilhos.length, 2);
   const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
   const addD = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   g.post({ token: 'T-OK', acao: 'push', ops: [
@@ -788,4 +789,36 @@ test('leva 9.10: novidades lêem a lista atual do site (wp-json), sem cache, e p
   assert.ok(g.__urls.some(u => /passageirodeprimeira\.com\/feed\/\?mm=\d+/.test(u)), 'Atualizar pede o feed sem cache');
   assert.ok(g.__urls.every(u => u.indexOf('news.google.com') < 0 || u.indexOf('mm=') < 0));
   const f = r.fontes.find(x => x.nome === 'Passageiro de Primeira (site)'); assert.ok(f.ok); assert.ok(f.recente);
+});
+
+test('leva 9.11: novidades a cada 4 h com e-mail na hora (só o importante dos seus programas, uma vez)', () => {
+  const agora = new Date().toISOString().slice(0, 19);
+  const wp = JSON.stringify([
+    { date_gmt: agora, link: 'https://pp.com/accor-5000', title: { rendered: 'ALL Accor lança promoção com 5.000 pontos bônus' }, excerpt: { rendered: 'Reserve até 31/12.' } },
+    { date_gmt: agora, link: 'https://pp.com/riyadh', title: { rendered: 'Riyadh Air revela cabines' }, excerpt: { rendered: 'Aviação, milhas.' } }]);
+  const g = amb({ props: { GEMINI_KEY: 'k' }, feeds: { 'wp-json': wp }, gemini: () => ({ itens: [
+    { id: 0, util: true, tipo: 'promocao', titulo: 'ALL Accor: 5.000 pontos bônus', resumo: 'Sem estadia mínima', programas: ['ALL Accor'] },
+    { id: 1, util: true, tipo: 'noticia', titulo: 'Riyadh Air', resumo: '', programas: [] }] }) });
+  g.setup();
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'programas', registro: { id: 'p_all', nome: 'ALL Accor', atualizado_em: new Date(Date.now() + 5000).toISOString() } }] });
+  assert.ok(g.__gatilhos.some(t => t.f === 'novidadesAgendadas' && t.horas === 4));
+  const h = Number(g.Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'H'));
+  const r = g.novidadesAgendadas();
+  if (isNaN(h) || !(h < 6 || h >= 23)) {
+    assert.match(r, /1 aviso/);
+    const e = g.__emails[g.__emails.length - 1]; assert.match(e.subject, /ALL Accor/); assert.doesNotMatch(e.htmlBody, /Riyadh/);
+    const cfg = JSON.parse(g.__sheets[Object.keys(g.__sheets).find(k => /onfig/.test(k))].data.slice(1).find(l => l[0] === 'noticias_ia')[1]);
+    assert.ok(cfg.lido_em); assert.equal(cfg.itens.length, 2);
+    const n = g.__emails.length; g.__props.__x = 1; g.novidadesAgendadas(); assert.equal(g.__emails.length, n);   // não repete o aviso
+  }
+});
+
+test('leva 9.13: notícia em inglês chega traduzida (sem IA também) e há ação para traduzir as guardadas', () => {
+  const feeds = { 'onemileatatime.com': '<feed><entry><title>The best way to earn Aeroplan points now</title><link href="https://omaat.com/aeroplan"/><updated>' + new Date().toISOString() + '</updated><summary>Transfer bonus for miles.</summary></entry></feed>' };
+  const g = amb({ props: {}, feeds }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['Aeroplan'] });
+  const x = r.itens.find(i => i.fonte === 'https://omaat.com/aeroplan');
+  assert.equal(x.titulo, 'PT: The best way to earn Aeroplan points now'); assert.equal(x.traduzido, true);
+  const t = g.post({ token: 'T-OK', acao: 'traduzir', textos: ['Award sale to Asia', 'Livelo dá 100% de bônus na Smiles'] });
+  assert.deepEqual(t.textos, ['PT: Award sale to Asia', 'Livelo dá 100% de bônus na Smiles']);   // o que já está em português não vai ao tradutor
 });

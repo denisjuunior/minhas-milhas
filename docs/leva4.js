@@ -628,6 +628,7 @@
     var o = NOME_ORIGEM[l.origem] || (l.tipo === 'debito' ? 'Saída' : 'Crédito');
     return l.descricao && l.descricao !== o ? o + ' · ' + l.descricao : o;
   }
+  H.rotuloMov = rotuloMov; H.extratoCfg = ext;
   T.extrato = function () {
     var x = ext(), f = filtroAtual(), m = f && H.membro(f);
     var r = E.extrato(S.db, { membro: f, programa: x.programa, de: x.de, ate: x.ate }, hoje());

@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.12.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.14.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -396,6 +396,50 @@ try:
         ir('custo')
         if not pg.locator('details[data-sanfona="custoCartoes"][open]').count(): pg.click('details[data-sanfona="custoCartoes"] > summary'); pg.wait_for_timeout(150)
         ok('parcela R$ 105,00 · isento em 0 de' in txt(pg).replace('\xa0', ' '), 'custo do milheiro mostra a parcela e os meses isentos')
+
+        # ---- 9.11: novidades relidas sozinhas quando a última leitura passou de 3 h
+        r = pg.evaluate("""(()=>{ const m=MMStore.meta, antes=m.modo; m.modo='nuvem';
+          const ler=(h)=>{ MMStore.salvar('config',{id:'noticias_ia',valor:JSON.stringify({data:MMEngine.hojeISO(),itens:[],lido_em:new Date(Date.now()-h*3600e3).toISOString()})}); return MMApp.H.noticiasVelhas(); };
+          const r=[ler(4), ler(1)]; m.modo=antes; return r; })()""")
+        ok(r == [True, False], 'relê sozinho só quando a última leitura tem mais de 3 h (%s)' % r)
+        ir('novidades')
+        ok('Atualiza sozinho' in txt(pg) and ' às ' in txt(pg), 'Novidades mostra a hora da leitura e que atualiza sozinho')
+
+        # ---- 9.12: Carteira → Últimos lançamentos
+        pg.evaluate("""(()=>{ const c=MMStore.db.contas.find(c=>c.programa_id==='p_smiles'&&!c.excluido);
+          MMStore.salvar('movimentos',{id:'mv_ult1',conta_id:c.id,data:MMEngine.hojeISO(),tipo:'credito',origem:'cartao',descricao:'fatura velha',pontos:111});
+          MMStore.salvar('movimentos',{id:'mv_ult2',conta_id:c.id,data:MMEngine.addDias(MMEngine.hojeISO(),-20),tipo:'credito',origem:'bonus',descricao:'bônus lançado agora',pontos:222});
+          MMStore.db.movimentos.find(m=>m.id==='mv_ult1').criado_em=new Date(Date.now()-3600e3).toISOString(); return true; })()""")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(250)
+        pg.click('[data-a="ultimosLanc"]'); pg.wait_for_timeout(300)
+        t = txt(pg)
+        ok('Últimos lançamentos' in t and 'Do mais recente' in t, 'botão da Carteira abre o Extrato nos últimos lançamentos')
+        ok(0 <= t.find('bônus lançado agora') < t.find('fatura velha'), 'ordem de lançamento: o último lançado vem primeiro, mesmo com data mais antiga')
+        ok(pg.locator('[data-a="extratoPdf"]').count() == 0, 'sem botão de PDF nesse modo')
+        pg.screenshot(path=f'{OUT}/13-ultimos.png', full_page=True)
+        pg.click('[data-a="extModo"][data-v="programa"]'); pg.wait_for_timeout(250)
+        ok(pg.locator('.doc-extrato').count() == 1, 'volta para o extrato por programa')
+
+        # ---- 9.13: barra de notícias andando na Carteira, notícias em inglês traduzidas, atalhos com olhinho
+        pg.evaluate("""(()=>{ const hj=MMEngine.hojeISO();
+          MMStore.salvar('config',{id:'noticias_ia',valor:JSON.stringify({data:hj,lido_em:new Date().toISOString(),itens:[
+            {tipo:'promocao',titulo:'ALL Accor: 5.000 pontos bônus',programas:['Accor ALL'],data:hj,fonte:'https://pp.com/accor',traduzido:true},
+            {tipo:'resgate',titulo:'The best award sale to Asia',resumo:'Business class for 60k miles',programas:['AAdvantage'],data:hj,fonte:'https://omaat.com/x',idioma:'en'}]})});
+          window._trad=null; MMStore.ia=function(a,d){ window._trad={a:a,d:d}; return Promise.resolve({textos:d.textos.map(t=>'Tradução: '+t)}); };
+          MMStore.meta.modo='nuvem'; MMStore.meta.ultimaSync=new Date().toISOString(); MMApp.H.traduzirGuardadas(); return true; })()""")
+        pg.wait_for_timeout(300)
+        ok(pg.evaluate("window._trad && window._trad.a") == 'traduzir', 'notícia guardada em inglês vai para o tradutor')
+        pg.evaluate("MMStore.meta.modo='local'; true")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(300)
+        tk = pg.locator('.ticker').inner_text()
+        ok(pg.locator('.ticker .tk-faixa').count() == 1 and 'ALL Accor: 5.000 pontos bônus' in tk and 'Tradução: The best award sale' in tk, 'barra de notícias andando na Carteira, já traduzida')
+        ok(pg.evaluate("getComputedStyle(document.querySelector('.tk-faixa')).animationName") == 'tkAndar', 'a barra anda (animação)')
+        ok(pg.locator('.aviso[data-t="vip"]').count() == 0 and pg.locator('[data-a="atalhosOlho"]').count() == 1, 'Sala VIP e afins ficam escondidos atrás do olhinho')
+        pg.screenshot(path=f'{OUT}/14-carteira-ticker.png', full_page=False)
+        pg.click('[data-a="atalhosOlho"]'); pg.wait_for_timeout(250)
+        ok(pg.locator('.aviso[data-t="vip"]').count() == 1, 'tocando no olhinho aparecem de novo')
+        pg.click('[data-a="atalhosOlho"]'); pg.wait_for_timeout(250)
+        ok(pg.locator('.aviso[data-t="vip"]').count() == 0, 'e escondem de novo')
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

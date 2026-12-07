@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.12.0';
+var VERSAO_API = '1.14.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -85,6 +85,7 @@ function doPost(e) {
     else if (req.acao === 'ia_rotas') r = iaRotas_(req);
     else if (req.acao === 'ia_noticias') r = iaNoticias_(req);
     else if (req.acao === 'noticias_rss') r = noticiasRss_(req);
+    else if (req.acao === 'traduzir') r = traduzir_(req);
     else if (req.acao === 'ia_salas') r = iaSalas_(req);
     else if (req.acao === 'ia_uso') r = iaUso_();
     else if (req.acao === 'ia_cartao') r = iaCartao_(req);
@@ -987,6 +988,23 @@ function classificarFeeds_(itens, programas) {
       classe: /^(economica|executiva|primeira)$/.test(x.classe) ? x.classe : '', fonte: n.link, fonte_nome: n.fonte_nome, idioma: n.idioma };
   });
 }
+/* Leva 9.13: matéria em inglês chega em português. A IA já traduz quando organiza; o que escapou (ou veio sem IA) passa pelo Google Tradutor do Apps Script (grátis). */
+var RE_INGLES_ = /\b(the|and|for|with|from|your|you|now|new|how|why|what|miles|points|award|awards|sale|deal|deals|bonus|get|offer|card|status|match|lounge|flight|flights|hotel|business|class|first|best|is|are|to|of|on|in)\b/gi;
+function pareceIngles_(t) { t = String(t || ''); if (/[ãõçáéíóúâêô]/i.test(t)) return false; var m = t.match(RE_INGLES_) || []; return m.length >= 2 || (m.length === 1 && t.split(/\s+/).length <= 4); }
+function traduzirTexto_(t) {
+  if (!t || !pareceIngles_(t)) return t;
+  try { return LanguageApp.translate(String(t).slice(0, 900), 'en', 'pt'); } catch (e) { return t; }
+}
+function traduzirItens_(itens) {
+  var n = 0;
+  return (itens || []).map(function (x) {
+    if (x.traduzido || n >= 60 || !(x.idioma === 'en' || pareceIngles_(x.titulo))) return Object.assign({}, x, { traduzido: true });
+    n++;
+    return Object.assign({}, x, { titulo: traduzirTexto_(x.titulo), resumo: traduzirTexto_(x.resumo), traduzido: true });
+  });
+}
+/** req: { textos: [..] } → { textos: [..] } em português (até 40). */
+function traduzir_(req) { return { textos: (req.textos || []).slice(0, 40).map(function (t) { return traduzirTexto_(String(t == null ? '' : t)); }) }; }
 /** req: { programas: [nomes], forcar } → novidades organizadas + promoções de transferência achadas nelas. */
 function noticiasRss_(req) {
   var progs = (req.programas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 40); });
@@ -1000,6 +1018,7 @@ function noticiasRss_(req) {
   var itens, organizado = true;
   try { itens = classificarFeeds_(candidatos, progs); }
   catch (e) { organizado = false; Logger.log('Organizar com IA falhou: ' + (e.mensagem || e)); itens = candidatos.slice(0, 60).map(classificarSimples_); }
+  itens = traduzirItens_(itens);
   var promocoes = itens.filter(function (x) { return x.tipo === 'transferencia' && x.origem && x.destino && x.bonus_pct; }).map(function (x) {
     return { origem: x.origem, destino: x.destino, bonus_pct: x.bonus_pct, inicio: x.inicio || x.data, fim: x.fim || x.validade, condicao: x.resumo.slice(0, 160), fonte: x.fonte };
   });
@@ -1094,22 +1113,56 @@ function verificarPlanos_(d) {
   return n;
 }
 /** Diário: lê os sites de milhas pelo servidor (sem abrir o app) e junta às novidades guardadas. */
-function atualizarNoticias_(d) {
+function atualizarNoticias_(d, forcar) {
   try {
     var progs = (d.programas || []).filter(function (p) { return !p.excluido; }).map(function (p) { return p.nome; });
-    var r = noticiasRss_({ programas: progs, forcar: false }), hoje = hojeSP_();
+    var r = noticiasRss_({ programas: progs, forcar: !!forcar }), hoje = hojeSP_();
     var cfg = (d.config || []).filter(function (c) { return c.id === 'noticias_ia'; })[0], atual = {};
     try { atual = JSON.parse(cfg ? cfg.valor : '{}') || {}; } catch (e) { atual = {}; }
     var antes = atual.itens || [], ja = {}, ch = function (x) { return String(x.fonte || x.titulo || '').toLowerCase(); };
     antes.forEach(function (x) { ja[ch(x)] = 1; });
     var novos = (r.itens || []).filter(function (x) { return !ja[ch(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje }, x); });
-    if (!novos.length) return 0;
     var lista = novos.concat(antes).slice(0, 80);
-    var reg = { id: 'noticias_ia', valor: JSON.stringify(Object.assign({}, atual, { data: hoje, itens: lista })), atualizado_em: tsDepois_(cfg), excluido: false };
-    push_([{ tabela: 'config', registro: reg }]);
+    var extra = { data: hoje, itens: lista, lido_em: new Date().toISOString(), fontes: r.fontes || atual.fontes || [], organizado: r.organizado !== false, lidas: r.lidas || 0, provedor: r.provedor || '' };
+    var reg = { id: 'noticias_ia', valor: JSON.stringify(Object.assign({}, atual, extra)), atualizado_em: tsDepois_(cfg), excluido: false };
+    push_([{ tabela: 'config', registro: reg }]);   // grava também quando não há nada novo: o app vê a hora da leitura e não relê à toa
     d.config = (d.config || []).filter(function (c) { return c.id !== 'noticias_ia'; }).concat([reg]);
-    return novos.length;
-  } catch (e) { Logger.log('Novidades no servidor: ' + (e.mensagem || e)); return 0; }
+    return novos;
+  } catch (e) { Logger.log('Novidades no servidor: ' + (e.mensagem || e)); return []; }
+}
+/* Leva 9.11: a cada 4 h lê os sites (com o app fechado) e manda e-mail na hora quando aparece algo importante para os seus programas.
+   Para desligar o e-mail: propriedade AVISO_NOVIDADES = nao. */
+function novidadesAgendadas() {
+  var h = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'H'));
+  if (h < 6 || h >= 23) return 'madrugada: fica para depois';
+  var d = semPrivados_(pull_('').dados), novos = atualizarNoticias_(d, true) || [];
+  var props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('AVISO_NOVIDADES') || '').toLowerCase() === 'nao') return novos.length + ' novidade(s), sem e-mail';
+  var imp = importantes_(novos, d);
+  var avisados = []; try { avisados = JSON.parse(props.getProperty('NOVIDADES_AVISADAS') || '[]'); } catch (e) { avisados = []; }
+  imp = imp.filter(function (x) { return avisados.indexOf(x.fonte || x.titulo) < 0; });
+  if (!imp.length) return novos.length + ' novidade(s), nada urgente';
+  var url = props.getProperty('APP_URL') || APP_PADRAO;
+  var html = '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#17151F;max-width:560px">' +
+    '<h2 style="margin:0 0 12px;color:#5F3DC4">Novidade nas suas milhas</h2>' + imp.map(function (x) {
+      return '<div style="border:1px solid #E9E5F2;border-radius:12px;padding:12px;margin-bottom:10px"><div style="font-size:11px;font-weight:bold;color:#868E96;text-transform:uppercase">' + h_({ transferencia: 'transferência bonificada', promocao: 'promoção', status: 'status' }[x.tipo] || x.tipo) + (x.fonte_nome ? ' · ' + h_(x.fonte_nome) : '') + '</div>' +
+        '<div style="font-size:15px;font-weight:bold;margin:4px 0">' + h_(x.titulo) + '</div>' + (x.resumo ? '<div style="font-size:13px;color:#495057">' + h_(x.resumo) + '</div>' : '') +
+        (x.validade ? '<div style="font-size:12px;color:#868E96;margin-top:4px">vale até ' + br_(x.validade) + '</div>' : '') + (x.fonte ? '<a href="' + h_(x.fonte) + '" style="font-size:13px;color:#5F3DC4">Ler a matéria</a>' : '') + '</div>';
+    }).join('') + '<p><a href="' + h_(url) + '" style="color:#5F3DC4">Abrir o Minhas Milhas</a></p></body></html>';
+  MailApp.sendEmail({ to: props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, subject: (imp.length > 1 ? imp.length + ' novidades: ' : 'Novidade: ') + imp[0].titulo, htmlBody: html, name: 'Minhas Milhas' });
+  props.setProperty('NOVIDADES_AVISADAS', JSON.stringify(imp.map(function (x) { return x.fonte || x.titulo; }).concat(avisados).slice(0, 200)));
+  return imp.length + ' aviso(s) por e-mail';
+}
+/** O que vale e-mail na hora: transferência bonificada, promoção ou status, de um programa ou banco que você usa, ainda válido. */
+function importantes_(itens, d) {
+  var nomes = (d.programas || []).filter(function (p) { return !p.excluido; }).map(function (p) { return p.nome; })
+    .concat((d.cartoes || []).filter(function (c) { return !c.excluido && c.banco; }).map(function (c) { return c.banco; }))
+    .map(function (n) { return String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').trim(); }).filter(function (n) { return n.length > 2; });
+  if (!nomes.length) return [];
+  var re = new RegExp(nomes.join('|'), 'i'), hoje = hojeSP_();
+  return (itens || []).filter(function (x) {
+    return /^(transferencia|promocao|status)$/.test(x.tipo) && (!x.validade || x.validade >= hoje) && re.test([x.titulo, x.resumo, (x.programas || []).join(' '), x.origem, x.destino].join(' '));
+  }).slice(0, 6);
 }
 
 // ---------------------------------------------------------------- leva 7: resumo diário por e-mail + backup mensal
@@ -1283,7 +1336,9 @@ function subpastaNome_(nome) {
 function instalarGatilhos() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'resumoDiario') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('resumoDiario').timeBased().everyDays(1).atHour(7).inTimezone('America/Sao_Paulo').create();
-  return 'Resumo diário às 7h para ' + (PropertiesService.getScriptProperties().getProperty('EMAIL_RESUMO') || EMAIL_PADRAO);
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'novidadesAgendadas') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('novidadesAgendadas').timeBased().everyHours(4).create();
+  return 'Resumo diário às 7h e novidades a cada 4 h para ' + (PropertiesService.getScriptProperties().getProperty('EMAIL_RESUMO') || EMAIL_PADRAO);
 }
 
 // ---------------------------------------------------------------- instalação

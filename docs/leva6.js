@@ -682,7 +682,7 @@
     var pedido = ampla ? S.ia('ia_noticias', { programas: progs.concat(bancos), amplo: true }) : S.ia('noticias_rss', { programas: progs.concat(bancos), forcar: !silencioso });
     return pedido.then(function (r) {
       st.notBuscando = false;
-      var n = guardarNoticias(r.itens, { provedor: r.provedor || '', fontes: r.fontes || (noticias().fontes || []), organizado: r.organizado !== false, lidas: r.lidas || 0 });
+      var n = guardarNoticias(r.itens, { lido_em: new Date().toISOString(), provedor: r.provedor || '', fontes: r.fontes || (noticias().fontes || []), organizado: r.organizado !== false, lidas: r.lidas || 0 });
       var np = 0;
       if (r.promocoes && r.promocoes.length) { np = registrarPromos(r.promocoes, 'ia'); aplicarPromocoes(); S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: hoje(), fontes: (r.fontes || []).filter(function (f) { return f.ok; }).map(function (f) { return { url: '', titulo: f.nome }; }), provedor: r.provedor || '' }) }); }
       APP.render();
@@ -698,7 +698,7 @@
   T.novidades = function () {
     var n = noticias(), f = st.notFiltro || '', custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
     var h = '<main class="tela"><div class="topo"><h1>Novidades</h1><button class="btn peq" data-a="notBuscar"' + (st.notBuscando ? ' disabled' : '') + '>' + ic('ia', 16, '#fff') + (st.notBuscando === 'rss' ? ' Lendo…' : ' Atualizar') + '</button></div>';
-    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">O app lê os sites de milhas do Brasil e de fora (One Mile at a Time, View from the Wing, Frequent Miler, The Points Guy…) e a IA traduz e separa o que ajuda a <b>maximizar suas milhas</b>: transferências bonificadas, promoções, status match/challenge e resgates com ótimo custo-benefício — primeiro o que envolve os seus programas.' + (n.data ? ' Atualizado em ' + E.dataBR(n.data) + nomeProvedor(n.provedor) + '.' : '') + '</p>';
+    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">O app lê os sites de milhas do Brasil e de fora (One Mile at a Time, View from the Wing, Frequent Miler, The Points Guy…) e a IA traduz e separa o que ajuda a <b>maximizar suas milhas</b>: transferências bonificadas, promoções, status match/challenge e resgates com ótimo custo-benefício — primeiro o que envolve os seus programas.' + (n.data ? ' Atualizado em ' + E.dataBR(n.data) + (isFinite(Date.parse(n.lido_em || '')) ? ' às ' + new Date(n.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') + nomeProvedor(n.provedor) + '. Atualiza sozinho ao abrir o app (a cada 3 h) e no servidor a cada 4 h, com e-mail quando aparece algo importante.' : '') + '</p>';
     var fs = n.fontes || [], fOk = fs.filter(function (x) { return x.ok; });
     h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (fs.length ? '<details style="font-size:11.5px;color:var(--cinza);flex:1" data-fontes="1"><summary style="cursor:pointer">Fontes lidas: ' + fOk.length + ' de ' + fs.length + (n.lidas ? ' · ' + n.lidas + ' matérias' : '') + (n.organizado === false ? ' · sem organização da IA agora (mostrando pelo título)' : '') + '</summary>' +
       '<div style="display:grid;gap:2px;margin-top:4px">' + fs.map(function (x) { return '<span>' + (x.ok ? '✓ ' : '✗ ') + esc(x.nome) + (x.ok ? ' — ' + x.itens + ' matéria(s)' + (x.recente ? ', a mais nova de ' + esc(x.recente) : '') : ' — não respondeu') + '</span>'; }).join('') + '</div></details>' : '<span style="flex:1"></span>') +
@@ -737,6 +737,14 @@
     migrarRotas();
     atualizarCotacoes();
     // uma leitura automática dos sites por dia (grátis; a IA só organiza o texto)
-    if (S.meta.modo !== 'local' && S.meta.papel !== 'membro' && navigator.onLine && noticias().data !== hoje()) setTimeout(function () { buscarNoticias(true, false); }, 4000);
+    // leva 9.11: relê sozinho ao abrir (ou voltar para) o app quando a última leitura tem mais de 3 h — do app ou do servidor
+    if (noticiasVelhas()) setTimeout(function () { buscarNoticias(true, false); }, 4000);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && noticiasVelhas()) buscarNoticias(true, false); });
   }, 500);
+  function noticiasVelhas() {
+    if (S.meta.modo === 'local' || S.meta.papel === 'membro' || !navigator.onLine || st.notBuscando) return false;
+    var n = noticias(), t = Date.parse(n.lido_em || '');
+    return isFinite(t) ? Date.now() - t > 3 * 3600e3 : n.data !== hoje();
+  }
+  H.noticiasVelhas = noticiasVelhas;
 })();
