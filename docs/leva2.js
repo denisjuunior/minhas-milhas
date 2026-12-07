@@ -261,6 +261,10 @@
       var anu = (function () {
         var cheia = E.num(c.anuidade), ef = E.anuidadeEfetiva(c, H.hoje());
         if (cancelado) return 'cancelado em ' + E.dataBR(c.cancelado_em);
+        if (c.anuidade_tipo === 'meta' && E.anuidadeDoMes) {   // leva 9.10
+          var ym = E.addMeses(H.hoje().slice(0, 7) + '-01', -1).slice(0, 7), am = E.anuidadeDoMes(c, ym), mn = H.mesNome ? H.mesNome(ym) : ym;
+          return 'meta de gasto: ' + (!am.informado ? 'informe o gasto de ' + mn : am.desconto >= 100 ? 'isento em ' + mn : brl(am.valor) + ' em ' + mn);
+        }
         if (!cheia) return 'anuidade isenta';
         if (ef === cheia) return 'anuidade ' + brl(cheia);
         return 'anuidade <s>' + brl(cheia) + '</s> ' + (ef ? brl(ef) : 'isenta') + (c.anuidade_cond ? ' (' + esc(c.anuidade_cond) + ')' : '');

@@ -309,6 +309,79 @@
     return r;
   };
 
+  // ==================================================================== 9.10 — ANUIDADE COM META DE GASTO NO MÊS (paga num mês, isento no outro)
+  function valorBR(v) { var t = String(v == null ? '' : v).trim().replace(/[R$\s]/g, ''); if (!t) return ''; if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); var n = Number(t); return isFinite(n) && n >= 0 ? n : ''; }
+  function brl2(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function mesNome(ym) { var m = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(ym.slice(5, 7)) - 1]; return m + '/' + ym.slice(2, 4); }
+  function mesAnterior(d) { return E.addMeses((d || hoje()).slice(0, 7) + '-01', -1).slice(0, 7); }
+  function mesesRecentes(n) { var l = [], m = mesAnterior(); for (var i = 0; i < n; i++) { l.push(m); m = E.addMeses(m + '-01', -1).slice(0, 7); } return l; }
+  function prepMeta(f) {
+    if (f._fxN !== undefined) return;
+    var fx = E.faixasAnuidade(f); if (!fx.length) fx = [{ gasto: 5000, desconto: 50 }, { gasto: 10000, desconto: 100 }];
+    f._fxN = fx.length; fx.forEach(function (x, i) { f['_fxg' + i] = String(x.gasto); f['_fxd' + i] = String(x.desconto); });
+    var g = E.gastosCartao(f); Object.keys(g).forEach(function (k) { f['_gm' + k] = String(g[k]); });
+  }
+  function metaHTML(f) {
+    prepMeta(f);
+    var parc = E.parcelaAnuidade({ anuidade: f.anuidade, anuidade_mensal: valorBR(f.anuidade_mensal) });
+    var h = '<div class="lado" data-anuidade="1">' + campo('cAm', 'Parcela por mês (R$)', '<input id="cAm" data-f="anuidade_mensal" inputmode="decimal" maxlength="12" value="' + esc(f.anuidade_mensal || '') + '" placeholder="' + (E.num(f.anuidade) ? 'anuidade ÷ 12 = ' + brl2(E.num(f.anuidade) / 12).replace('R$ ', '') : 'ex.: 105,00') + '">') +
+      campo('cAc', 'Condição (opcional)', '<input id="cAc" data-f="anuidade_cond" maxlength="80" value="' + esc(f.anuidade_cond || '') + '" placeholder="ex.: gasto na fatura do mês">') + '</div>';
+    h += '<div class="campo" data-anuidade="1" data-faixas="1"><span class="lbl">Desconto conforme o gasto do mês</span>';
+    for (var i = 0; i < f._fxN; i++) {
+      h += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:13px;color:var(--cinza);flex:none">gastou ≥ R$</span><input id="fxg' + i + '" data-f="_fxg' + i + '" inputmode="decimal" maxlength="12" value="' + esc(f['_fxg' + i] || '') + '" style="flex:1;min-width:0" aria-label="Gasto mínimo da faixa ' + (i + 1) + '">' +
+        '<span style="font-size:13px;color:var(--cinza);flex:none">→</span><input id="fxd' + i + '" data-f="_fxd' + i + '" inputmode="numeric" maxlength="3" value="' + esc(f['_fxd' + i] || '') + '" style="width:64px;flex:none" aria-label="Desconto da faixa ' + (i + 1) + ' em %"><span style="font-size:13px;color:var(--cinza);flex:none">%</span>' +
+        '<button class="btn sec peq" style="height:40px;flex:none;padding:0 10px" data-a="faixaTirar" data-i="' + i + '" aria-label="Tirar faixa">×</button></div>';
+    }
+    h += '<button class="btn sec peq" data-a="faixaAdd" style="align-self:flex-start">+ Faixa</button>' +
+      '<span style="font-size:11.5px;color:var(--cinza);line-height:1.45;margin-top:4px">Ex.: gastou R$ 5 mil → 50% da parcela; R$ 10 mil → isento (100%). Todo mês o app pergunta quanto você gastou e calcula o que pagou.</span></div>';
+    var ms = mesesRecentes(6), pago = 0, isentos = 0, inf = 0;
+    var linhas = ms.map(function (ym) {
+      var c = { anuidade: f.anuidade, anuidade_tipo: 'meta', anuidade_mensal: valorBR(f.anuidade_mensal), anuidade_faixas: metaSalvar(f).anuidade_faixas, gastos: '{}' };
+      var g = valorBR(f['_gm' + ym]), gs = {}; if (g !== '') gs[ym] = g; c.gastos = JSON.stringify(gs);
+      var am = E.anuidadeDoMes(c, ym); if (am.informado) { inf++; pago += am.valor; if (am.desconto >= 100) isentos++; }
+      return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><label for="gm' + ym + '" style="font-size:13px;width:56px;flex:none">' + mesNome(ym) + '</label><input id="gm' + ym + '" data-f="_gm' + ym + '" data-live="1" inputmode="decimal" maxlength="12" value="' + esc(f['_gm' + ym] || '') + '" placeholder="gasto R$" style="flex:1;min-width:0">' +
+        '<span style="font-size:12px;flex:none;min-width:92px;text-align:right;color:' + (!am.informado ? 'var(--cinza)' : am.desconto >= 100 ? 'var(--verde)' : 'var(--texto)') + '">' + (!am.informado ? '—' : am.desconto >= 100 ? 'isento' : brl2(am.valor) + (am.desconto ? ' (−' + am.desconto + '%)' : '')) + '</span></div>';
+    }).join('');
+    h += H.sanfona('cartaoGastos', 'Gastos por mês', inf ? (isentos ? 'isento em ' + isentos + ' de ' + inf : brl2(pago) + ' em ' + inf + ' mês(es)') : 'parcela ' + brl2(parc), '<div data-anuidade="1">' + linhas + '<span style="font-size:11.5px;color:var(--cinza)">Mês sem gasto informado conta a parcela cheia no custo do milheiro.</span></div>', true).replace('<details', '<details data-anuidade="1"');
+    return h;
+  }
+  function metaSalvar(f) {
+    prepMeta(f);
+    var fx = []; for (var i = 0; i < f._fxN; i++) { var g = valorBR(f['_fxg' + i]), d = Math.min(100, Number(H.soDigitos(f['_fxd' + i])) || 0); if (g && d) fx.push({ gasto: g, desconto: d }); }
+    fx.sort(function (a, b) { return a.gasto - b.gasto; });
+    var gs = E.gastosCartao(f);   // mantém meses antigos que não aparecem na lista
+    Object.keys(f).forEach(function (k) { if (k.indexOf('_gm') === 0) { var v = valorBR(f[k]); if (v === '') delete gs[k.slice(3)]; else gs[k.slice(3)] = v; } });
+    return { anuidade_mensal: valorBR(f.anuidade_mensal), anuidade_faixas: JSON.stringify(fx), gastos: JSON.stringify(gs) };
+  }
+  A.faixaAdd = function () { var f = st.f; prepMeta(f); var i = f._fxN++; f['_fxg' + i] = ''; f['_fxd' + i] = ''; APP.render(); };
+  A.faixaTirar = function (d) {
+    var f = st.f, i = Number(d.i); prepMeta(f);
+    for (var j = i; j < f._fxN - 1; j++) { f['_fxg' + j] = f['_fxg' + (j + 1)]; f['_fxd' + j] = f['_fxd' + (j + 1)]; }
+    f._fxN--; delete f['_fxg' + f._fxN]; delete f['_fxd' + f._fxN]; APP.render();
+  };
+  // carteira: no começo de cada mês pergunta o gasto do mês anterior nos cartões com meta
+  function cartoesMeta() { return (S.db.cartoes || []).filter(function (c) { return E.vivo(c) && c.anuidade_tipo === 'meta' && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje()) && (admin() || (H.podeEditar && H.podeEditar('cartoes', c))); }); }
+  APP.gancho('carteira', function () {
+    var ym = mesAnterior(), l = cartoesMeta().filter(function (c) { var g = E.gastosCartao(c)[ym]; return (g === undefined || g === '' || g === null) && !(st.gastoPulado || {})[c.id + ym]; });
+    if (!l.length) return '';
+    var c = l[0];
+    return '<div class="aviso azul" data-gasto-mes="' + esc(c.id) + '" style="display:block"><b>Quanto você gastou no ' + esc(c.nome) + ' em ' + mesNome(ym) + '?</b>' +
+      '<span style="display:block;font-size:12px;color:var(--suave);margin:2px 0 8px">É o que define se a parcela da anuidade foi cheia, com desconto ou isenta.' + (l.length > 1 ? ' (+' + (l.length - 1) + ' cartão(ões))' : '') + '</span>' +
+      '<div style="display:flex;gap:8px"><input id="gastoMes" inputmode="decimal" maxlength="12" placeholder="R$" aria-label="Gasto em ' + mesNome(ym) + '" style="flex:1;min-width:0;height:42px">' +
+      '<button class="btn peq" style="height:42px;flex:none" data-a="gastoMesSalvar" data-id="' + esc(c.id) + '">Salvar</button><button class="btn sec peq" style="height:42px;flex:none" data-a="gastoMesPular" data-id="' + esc(c.id) + '">Depois</button></div></div>';
+  });
+  A.gastoMesSalvar = function (d) {
+    var el = document.getElementById('gastoMes'), v = valorBR(el && el.value), c = porId('cartoes', d.id), ym = mesAnterior();
+    if (v === '' || !c) { H.toast('Informe quanto gastou (pode ser 0)'); return; }
+    var gs = E.gastosCartao(c); gs[ym] = v;
+    var n = Object.assign({}, c, { gastos: JSON.stringify(gs) }); S.salvar('cartoes', n);
+    var am = E.anuidadeDoMes(n, ym);
+    H.toast(am.desconto >= 100 ? 'Isento em ' + mesNome(ym) + ' 🎉' : am.desconto ? 'Desconto de ' + am.desconto + '%: ' + brl2(am.valor) : 'Parcela cheia: ' + brl2(am.valor));
+    APP.render();
+  };
+  A.gastoMesPular = function (d) { st.gastoPulado = st.gastoPulado || {}; st.gastoPulado[d.id + mesAnterior()] = 1; APP.render(); };
+  H.mesNome = mesNome;
+
   // ==================================================================== 9.6 — CARTÃO: link com IA, desconto/isenção de anuidade, em etapas
   var VIP_CHIPS = ['LoungeKey', 'Priority Pass', 'Visa Airport Companion'];
   var folhaCartao96 = APP.FOLHAS.cartao;
@@ -324,8 +397,9 @@
     h = h.indexOf(alvoNome) >= 0 ? h.replace(alvoNome, lk + alvoNome) : h;
     // anuidade: cheia, com desconto ou isenta (etapa 2)
     var t = f.anuidade_tipo || 'cheia', cheia = E.num(f.anuidade);
-    var an = '<div class="campo" data-anuidade="1"><span class="lbl">Na prática</span><div class="seg" style="grid-template-columns:repeat(3,1fr)">' + [['cheia', 'Paga cheia'], ['desconto', 'Com desconto'], ['isenta', 'Isenta']].map(function (o) { return '<button class="' + (t === o[0] ? 'on' : '') + '" data-a="cartaoAnuidade" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
-    if (t !== 'cheia') {
+    var an = '<div class="campo" data-anuidade="1"><span class="lbl">Na prática</span><div class="seg" style="grid-template-columns:repeat(4,1fr)">' + [['cheia', 'Paga cheia'], ['desconto', 'Com desconto'], ['meta', 'Meta de gasto'], ['isenta', 'Isenta']].map(function (o) { return '<button class="' + (t === o[0] ? 'on' : '') + '" data-a="cartaoAnuidade" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
+    if (t === 'meta') an += metaHTML(f);
+    else if (t !== 'cheia') {
       an += '<div class="grade3" data-anuidade="1">' + (t === 'desconto' ? campo('cAd', 'Desconto (%)', '<input id="cAd" data-f="anuidade_desc" inputmode="numeric" maxlength="3" data-live="1" value="' + esc(f.anuidade_desc || '') + '" placeholder="ex.: 50">') : '') +
         campo('cAc', 'Condição', '<input id="cAc" data-f="anuidade_cond" maxlength="80" value="' + esc(f.anuidade_cond || '') + '" placeholder="ex.: gasto de R$ 5 mil/mês">') +
         campo('cAa', 'Vale até (opcional)', '<input id="cAa" type="date" data-f="anuidade_ate" data-r="1" value="' + esc(f.anuidade_ate || '') + '">') + '</div>';
@@ -355,10 +429,11 @@
   var cartaoSalvar96 = A.cartaoSalvar;
   A.cartaoSalvar = function () {
     var f = st.f, id = f.id, antes = (S.db.cartoes || []).length;
-    var t = f.anuidade_tipo === 'desconto' || f.anuidade_tipo === 'isenta' ? f.anuidade_tipo : '';
+    var t = f.anuidade_tipo === 'desconto' || f.anuidade_tipo === 'isenta' || f.anuidade_tipo === 'meta' ? f.anuidade_tipo : '';
     var extra = { link: /^https?:\/\//i.test(String(f.link || '').trim()) ? String(f.link).trim() : '', anuidade_tipo: t, anuidade_desc: t === 'desconto' ? Math.min(100, Number(H.soDigitos(f.anuidade_desc)) || 0) || '' : '',
       anuidade_cond: t ? String(f.anuidade_cond || '').trim().slice(0, 80) : '', anuidade_ate: t && E.valida(f.anuidade_ate) ? f.anuidade_ate : '',
       anuidade_inicio: E.valida(f.anuidade_inicio) ? f.anuidade_inicio : '', cancelado_em: E.valida(f.cancelado_em) ? f.cancelado_em : '' };
+    if (t === 'meta') Object.assign(extra, metaSalvar(f)); else Object.assign(extra, { anuidade_mensal: '', anuidade_faixas: '' });
     cartaoSalvar96.apply(this, arguments);
     var c = id ? porId('cartoes', id) : ((S.db.cartoes || []).length > antes ? S.db.cartoes[S.db.cartoes.length - 1] : null);
     if (c) S.salvar('cartoes', Object.assign({}, c, extra));
@@ -377,7 +452,8 @@
       else if (d.programa) achou.push('programa ' + d.programa + ' (não cadastrado)');
       if (d.pts_por_dolar) { f.pts_por_dolar = String(d.pts_por_dolar); achou.push(String(d.pts_por_dolar).replace('.', ',') + ' pts/US$'); }
       if (d.anuidade) { f.anuidade = String(d.anuidade); achou.push('anuidade'); }
-      if (d.anuidade_tipo && d.anuidade_tipo !== 'cheia') { f.anuidade_tipo = d.anuidade_tipo; if (d.anuidade_desc) f.anuidade_desc = String(d.anuidade_desc); if (d.anuidade_cond) f.anuidade_cond = d.anuidade_cond; achou.push(d.anuidade_tipo === 'isenta' ? 'isenção' : 'desconto'); }
+      if (d.anuidade_tipo === 'meta' && (d.anuidade_faixas || []).length) { delete f._fxN; f.anuidade_faixas = JSON.stringify(d.anuidade_faixas); }
+      if (d.anuidade_tipo && d.anuidade_tipo !== 'cheia') { f.anuidade_tipo = d.anuidade_tipo; if (d.anuidade_desc) f.anuidade_desc = String(d.anuidade_desc); if (d.anuidade_cond) f.anuidade_cond = d.anuidade_cond; achou.push(d.anuidade_tipo === 'isenta' ? 'isenção' : d.anuidade_tipo === 'meta' ? 'meta de gasto' : 'desconto'); }
       if (d.vip_programa) {
         var nomeVip = VIP_CHIPS.filter(function (n) { return n.toLowerCase().indexOf(String(d.vip_programa).toLowerCase().split(' ')[0]) === 0; })[0] || d.vip_programa;
         f.vip_programa = nomeVip; f._vipOutro = VIP_CHIPS.indexOf(nomeVip) < 0; f.vip_acessos = d.vip_acessos ? String(d.vip_acessos) : ''; achou.push('sala VIP');
@@ -404,7 +480,8 @@
       var b = '<details class="sanfona" data-sanfona="custoCartoes"' + (st.sanfonas && st.sanfonas.custoCartoes ? ' open' : '') + '><summary><span class="sf-t">Anuidade por cartão</span><span class="sf-r">' + c.cartoes.length + ' cartão(ões)</span></summary><div class="sf-c">' +
         c.cartoes.map(function (k) {
           return '<div class="linha" style="padding:6px 0"><span class="meio"><span class="n" style="font-size:14px">' + esc(k.nome || 'Cartão') + (k.cancelado ? ' <span class="badge" style="background:#F1F3F5;color:#868E96">cancelado</span>' : '') + '</span><span class="s">' +
-            (k.mensal ? 'R$ ' + k.mensal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '/mês' : 'isenta') + ' × ' + k.meses + ' ' + (k.meses === 1 ? 'mês' : 'meses') + '</span></span><b class="num">R$ ' + k.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b></div>';
+            (k.meta ? 'parcela R$ ' + k.mensal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' · isento em ' + k.isentos + ' de ' + k.meses + ' ' + (k.meses === 1 ? 'mês' : 'meses') + (k.semGasto ? ' · ' + k.semGasto + ' sem gasto informado (conta cheia)' : '')
+              : (k.mensal ? 'R$ ' + k.mensal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '/mês' : 'isenta') + ' × ' + k.meses + ' ' + (k.meses === 1 ? 'mês' : 'meses')) + '</span></span><b class="num">R$ ' + k.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b></div>';
         }).join('') + '</div></details>';
       var alvo = '<p style="margin:0;font-size:12px;line-height:1.6;color:var(--cinza)">Não entram';
       h = h.indexOf(alvo) >= 0 ? h.replace(alvo, b + alvo) : h;
@@ -453,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.11.0';
+  var API_MIN = '1.12.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   APP.gancho('carteira', function () {
     if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';

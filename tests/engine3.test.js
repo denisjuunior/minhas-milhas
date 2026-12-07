@@ -429,3 +429,19 @@ test('leva 9.7: anuidade entra mês a mês — desde o início no app, até o ca
   d = base(); d.cartoes = [{ id: 'k', membro_id: 'eu', anuidade: 1200, anuidade_inicio: '2027-09-20' }];
   assert.equal(E.custoMilheiro(d, '2027-12-01').anuidades, 400);
 });
+
+test('leva 9.10: anuidade com meta de gasto no mês — paga num mês, isento no outro', () => {
+  const c = { id: 'k', membro_id: 'eu', nome: 'Bradesco Visa Infinite', anuidade: 1260, anuidade_tipo: 'meta',
+    anuidade_faixas: JSON.stringify([{ gasto: 10000, desconto: 100 }, { gasto: 5000, desconto: 50 }]), gastos: JSON.stringify({ '2026-10': 12000, '2026-11': 6000, '2026-12': 2000 }) };
+  assert.equal(E.parcelaAnuidade(c), 105);
+  assert.deepEqual(E.anuidadeDoMes(c, '2026-10'), { valor: 0, desconto: 100, gasto: 12000, informado: true });
+  assert.equal(E.anuidadeDoMes(c, '2026-11').valor, 52.5);
+  assert.equal(E.anuidadeDoMes(c, '2026-12').valor, 105);
+  assert.deepEqual(E.anuidadeDoMes(c, '2027-01'), { valor: 105, desconto: 0, gasto: null, informado: false });   // sem gasto informado: conta a parcela cheia
+  assert.equal(E.anuidadeDoMes(Object.assign({}, c, { anuidade_mensal: 90 }), '2026-11').valor, 45);
+  const db = { membros: [{ id: 'eu' }], programas: [{ id: 'p' }], contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'p' }], clubes: [], compras: [], cartoes: [c],
+    movimentos: [mov('i', 'c1', 1000, { tipo: 'saldo_inicial', data: '2026-10-01' }), mov('a', 'c1', 5000, { data: '2026-12-06' })] };
+  const r = E.custoMilheiro(db, '2026-12-07');
+  assert.equal(r.anuidades, 157.5);   // out isento + nov 52,50 + dez 105
+  assert.equal(r.cartoes[0].isentos, 1); assert.equal(r.cartoes[0].meta, true); assert.equal(r.cartoes[0].semGasto, 0);
+});

@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.11.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.12.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -364,6 +364,38 @@ try:
           const html=MMApp.TELAS.carteira();
           m.papel=antes.p; m.acesso=antes.a; m.membroAcesso=antes.id; return [okConta, okMov, bloqueado, html.indexOf('seu espaço')>=0]; })()""")
         ok(r == [True, True, True, True], 'Acácio grava conta e pontos dele, não mexe no que é seu, e vê "seu espaço" (%s)' % r)
+
+        # ---- 9.10: anuidade com meta de gasto no mês
+        ym = pg.evaluate("MMEngine.addMeses(MMEngine.hojeISO().slice(0,7)+'-01',-1).slice(0,7)")
+        ir('cartoes')
+        pg.click('[data-a="cartaoEditar"][data-id=""]'); pg.wait_for_timeout(200)
+        pg.fill('#cn', 'Bradesco Visa Infinite')
+        pg.click('[data-a="cartaoProximo"]'); pg.wait_for_timeout(200)
+        pg.fill('#cA', ''); pg.type('#cA', '126000'); pg.locator('#cA').dispatch_event('change')
+        pg.click('[data-a="cartaoAnuidade"][data-v="meta"]'); pg.wait_for_timeout(200)
+        ok(pg.locator('#fxg0').input_value() == '5000' and pg.locator('#fxd1').input_value() == '100', 'meta de gasto já sugere as faixas 5 mil → 50% e 10 mil → isento')
+        ok(pg.locator('#cAm').get_attribute('placeholder').endswith('105,00'), 'parcela sugerida = anuidade / 12 (%s / %s)' % (pg.locator('#cAm').get_attribute('placeholder'), pg.evaluate('MMApp.st.f.anuidade')))
+        pg.fill('#gm' + ym, '12.000'); pg.wait_for_timeout(900)
+        ok('isento em 1 de 1' in folha(pg), 'gasto de 12 mil no mês: isento')
+        pg.click('[data-a="faixaAdd"]'); pg.wait_for_timeout(150)
+        ok(pg.locator('#fxg2').count() == 1, 'dá para incluir outra faixa')
+        pg.click('[data-a="faixaTirar"][data-i="2"]'); pg.wait_for_timeout(150)
+        pg.screenshot(path=f'{OUT}/12-cartao-meta.png', full_page=True)
+        etapa(pg, 2); pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
+        k = pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Bradesco Visa Infinite')")
+        ok(k['anuidade_tipo'] == 'meta' and json.loads(k['anuidade_faixas']) == [{'gasto': 5000, 'desconto': 50}, {'gasto': 10000, 'desconto': 100}] and json.loads(k['gastos']) == {ym: 12000}, 'salva tipo meta, faixas e gasto do mês (%s)' % k.get('gastos'))
+        ok('isento em' in pg.locator('button[data-a="cartaoEditar"]:has-text("Bradesco Visa Infinite")').inner_text(), 'lista mostra "isento" no mês passado')
+        # carteira pergunta o gasto do mês anterior
+        pg.evaluate("""(()=>{ const c=MMStore.db.cartoes.find(c=>c.nome==='Bradesco Visa Infinite'); MMStore.salvar('cartoes',Object.assign({},c,{gastos:'{}'})); return true; })()""")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(250)
+        ok('Quanto você gastou no Bradesco Visa Infinite' in txt(pg), 'carteira pergunta o gasto do mês anterior')
+        pg.fill('#gastoMes', '6000'); pg.click('[data-a="gastoMesSalvar"]'); pg.wait_for_timeout(300)
+        r = pg.evaluate("(()=>{ const c=MMStore.db.cartoes.find(c=>c.nome==='Bradesco Visa Infinite'); return MMEngine.anuidadeDoMes(c, '%s'); })()" % ym)
+        ok(r['desconto'] == 50 and r['valor'] == 52.5, 'gasto de 6 mil: parcela com 50%% (%s)' % r)
+        ok('Quanto você gastou no Bradesco' not in txt(pg), 'pergunta some depois de responder')
+        ir('custo')
+        if not pg.locator('details[data-sanfona="custoCartoes"][open]').count(): pg.click('details[data-sanfona="custoCartoes"] > summary'); pg.wait_for_timeout(150)
+        ok('parcela R$ 105,00 · isento em 0 de' in txt(pg).replace('\xa0', ' '), 'custo do milheiro mostra a parcela e os meses isentos')
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

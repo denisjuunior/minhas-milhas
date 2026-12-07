@@ -560,7 +560,7 @@
   // ==================================================================== MÁSCARAS: pontos 0.000 e valores 0.000,00
   /* Pontos mostram 18.000. Valores funcionam como no app do banco: os números entram pela direita
      (digite 30960 → 309,60), sem precisar digitar a vírgula. Por baixo fica o número puro (18000 / 309.6). */
-  var MASK_BRL = { valor: 1, valor_mes: 1, valor_pago: 1, valor_pontos: 1, anuidade: 1, uso_valor: 1 };
+  var MASK_BRL = { valor: 1, valor_mes: 1, valor_pago: 1, valor_pontos: 1, anuidade: 1, anuidade_mensal: 1, uso_valor: 1 };
   var MASK_PTS = { pts_mes: 1, pts_usados: 1, pts_manual: 1 };
   function tipoMascara(el) {
     if (!el.dataset || !el.dataset.f || el.dataset.c || el.tagName !== 'INPUT') return '';

@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.11.0';
+var VERSAO_API = '1.12.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -25,7 +25,7 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido', 'cartao_item'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
   reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar', 'promo_tipo', 'promo_valor', 'promo_obs', 'reservado_em'],
@@ -49,7 +49,7 @@ var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
   clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas', planos: 'Planos_Viagem' };
 var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1, privado: 1 };
-var CAMPOS_NUM = { anuidade_desc: 1, milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
+var CAMPOS_NUM = { anuidade_desc: 1, anuidade_mensal: 1, milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
@@ -769,7 +769,7 @@ function iaCartao_(req) {
   var pedido = 'Página de um cartão de crédito brasileiro' + (req.nome ? ' (o usuário chama de "' + String(req.nome).slice(0, 60) + '")' : '') + '. Link: ' + url + '.\n' +
     'Extraia o máximo de informações úteis para quem acumula milhas. Responda SÓ com JSON: {"nome": nome comercial do cartão, "banco": emissor, "bandeira": Visa/Mastercard/Elo/Amex, "categoria": ex. Infinite/Black/Platinum, ' +
     '"programa": programa de pontos para onde os pontos vão (ex.: Livelo, Esfera, Átomos, Smiles, LATAM Pass, TudoAzul) ou null se for cashback, "pts_por_dolar": pontos por dólar gasto (número) ou null, "cobranded": true se for cartão de uma companhia/programa, ' +
-    '"anuidade": valor anual cheio em reais (número) ou null, "anuidade_tipo": "isenta" se há isenção (condicional ou não), "desconto" se há desconto, ou "cheia", "anuidade_desc": % de desconto (número) ou null, "anuidade_cond": condição da isenção/desconto em até 80 caracteres (ex.: "gasto de R$ 5 mil/mês" ou "investimento de R$ 50 mil"), ' +
+    '"anuidade": valor anual cheio em reais (número) ou null, "anuidade_tipo": "meta" se a isenção/desconto depende do gasto de cada mês (ex.: gastou R$ 5 mil no mês, não paga a parcela), "isenta" se há outra isenção, "desconto" se há desconto, ou "cheia", "anuidade_faixas": se for "meta", lista [{"gasto": valor mínimo no mês, "desconto": %}] ou null, "anuidade_desc": % de desconto (número) ou null, "anuidade_cond": condição da isenção/desconto em até 80 caracteres (ex.: "gasto de R$ 5 mil/mês" ou "investimento de R$ 50 mil"), ' +
     '"sala_vip": {"programa": "LoungeKey" | "Priority Pass" | "Visa Airport Companion" | outro | null, "acessos_ano": número ou null (null = ilimitado)}, "salas_proprias": [ex.: "The Centurion Lounge (Amex)", "Salas VIP LATAM"], ' +
     '"beneficios": [até 6 benefícios curtos], "imagem": a URL da lista abaixo que mais parece a FOTO DO CARTÃO (frente do cartão) ou null}. Não invente: se não estiver na página, use null.\n' +
     'Imagens da página: ' + JSON.stringify(imagens.slice(0, 20).map(function (i) { return i.url; })) + '\nTexto da página:\n' + texto;
@@ -808,7 +808,7 @@ function iaCartao_(req) {
   return {
     dados: { nome: String(r.nome || '').slice(0, 40), banco: String(r.banco || '').slice(0, 30), bandeira: String(r.bandeira || '').slice(0, 20), categoria: String(r.categoria || '').slice(0, 20),
       programa: String(r.programa || '').slice(0, 40), pts_por_dolar: n(r.pts_por_dolar), cobranded: r.cobranded === true, anuidade: n(r.anuidade),
-      anuidade_tipo: /^(isenta|desconto|cheia)$/.test(r.anuidade_tipo) ? r.anuidade_tipo : '', anuidade_desc: n(r.anuidade_desc), anuidade_cond: String(r.anuidade_cond || '').slice(0, 80),
+      anuidade_tipo: /^(isenta|desconto|cheia|meta)$/.test(r.anuidade_tipo) ? r.anuidade_tipo : '', anuidade_faixas: Array.isArray(r.anuidade_faixas) ? r.anuidade_faixas.map(function (x) { return { gasto: n(x && x.gasto), desconto: n(x && x.desconto) }; }).filter(function (x) { return x.gasto && x.desconto; }).slice(0, 5) : [], anuidade_desc: n(r.anuidade_desc), anuidade_cond: String(r.anuidade_cond || '').slice(0, 80),
       vip_programa: String(vip.programa || '').slice(0, 40), vip_acessos: n(vip.acessos_ano), salas_proprias: (Array.isArray(r.salas_proprias) ? r.salas_proprias : []).slice(0, 4).map(function (x) { return String(x).slice(0, 40); }),
       beneficios: (Array.isArray(r.beneficios) ? r.beneficios : []).slice(0, 6).map(function (x) { return String(x).slice(0, 120); }) },
     foto: foto, via_pesquisa: viaPesquisa, provedor: PROVEDOR_, fontes: viaPesquisa ? FONTES_.slice(0, 5) : [{ url: url }]
@@ -855,6 +855,7 @@ function cotacoes_() {
 
 var FEEDS_MILHAS = [
   ['Passageiro de Primeira', 'https://passageirodeprimeira.com/feed/', 'pt'],
+  ['Passageiro de Primeira (site)', 'https://passageirodeprimeira.com/wp-json/wp/v2/posts?per_page=40&_fields=date_gmt,link,title,excerpt', 'pt'],
   ['Melhores Destinos', 'https://www.melhoresdestinos.com.br/feed', 'pt'],
   ['Pontos pra Voar', 'https://pontospravoar.com/feed/', 'pt'],
   ['Mestre das Milhas', 'https://mestredasmilhas.com/feed/', 'pt'],
@@ -893,6 +894,14 @@ function tagFeed_(b, nomes) {
 /** RSS 2.0 / Atom → [{titulo, link, data, resumo}] */
 function lerFeed_(xml) {
   xml = String(xml || '');
+  if (/^\s*\[/.test(xml)) {   // WordPress REST (wp-json/wp/v2/posts): a lista atual do site, sem o cache do /feed/
+    var posts; try { posts = JSON.parse(xml); } catch (e) { posts = []; }
+    return (Array.isArray(posts) ? posts : []).map(function (p) {
+      var dt = new Date(String(p.date_gmt || '') + (p.date_gmt && !/Z$/.test(p.date_gmt) ? 'Z' : ''));
+      return { titulo: semTags_(p.title && p.title.rendered || p.title || ''), link: String(p.link || '').trim(), data: isNaN(dt.getTime()) ? '' : Utilities.formatDate(dt, 'America/Sao_Paulo', 'yyyy-MM-dd'),
+        ts: isNaN(dt.getTime()) ? 0 : dt.getTime(), resumo: semTags_(p.excerpt && p.excerpt.rendered || '').slice(0, 420), veiculo: '' };
+    }).filter(function (n) { return n.titulo && /^https?:\/\//.test(n.link); });
+  }
   var blocos = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
   return blocos.map(function (b) {
     var titulo = semTags_(tagFeed_(b, ['title'])), link = tagFeed_(b, ['link']);
@@ -900,7 +909,7 @@ function lerFeed_(xml) {
     var src = semTags_(tagFeed_(b, ['source']));
     if (src && titulo.slice(-src.length - 3) === ' - ' + src) titulo = titulo.slice(0, -src.length - 3).trim();
     var dt = new Date(tagFeed_(b, ['pubDate', 'published', 'updated', 'dc:date']));
-    return { titulo: titulo, link: entidades_(link).trim(), data: isNaN(dt.getTime()) ? '' : Utilities.formatDate(dt, 'America/Sao_Paulo', 'yyyy-MM-dd'),
+    return { titulo: titulo, link: entidades_(link).trim(), data: isNaN(dt.getTime()) ? '' : Utilities.formatDate(dt, 'America/Sao_Paulo', 'yyyy-MM-dd'), ts: isNaN(dt.getTime()) ? 0 : dt.getTime(),
       resumo: semTags_(tagFeed_(b, ['description', 'summary', 'content:encoded'])).slice(0, 420), veiculo: src };
   }).filter(function (n) { return n.titulo && /^https?:\/\//.test(n.link); });
 }
@@ -922,13 +931,16 @@ function coletarFeeds_(forcar, programas) {
   var cache = CacheService.getScriptCache(), chaveC = 'feeds_milhas_' + (function (t) { var h = 0; for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })(String((programas || []).join('|')));
   if (!forcar) { var c = cache.get(chaveC); if (c) return JSON.parse(c); }
   var feeds = feedsMilhas_().concat(feedsDosProgramas_(programas)), hoje = hojeSP_(), lim = Utilities.formatDate(new Date(Date.now() - 14 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
-  var resps; try { resps = UrlFetchApp.fetchAll(feeds.map(function (f) { return { url: f[1], muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (MinhasMilhas; leitor RSS)' } }; })); }
+  var agora = Date.now();   // "Atualizar": pede a versão de agora (alguns sites devolvem o feed guardado em cache por horas)
+  var resps; try { resps = UrlFetchApp.fetchAll(feeds.map(function (f) { return { url: forcar && f[1].indexOf('news.google.com') < 0 ? f[1] + (f[1].indexOf('?') >= 0 ? '&' : '?') + 'mm=' + agora : f[1], muteHttpExceptions: true, followRedirects: true,
+    headers: { 'User-Agent': 'Mozilla/5.0 (MinhasMilhas; leitor RSS)', 'Cache-Control': 'no-cache', Pragma: 'no-cache' } }; })); }
   catch (e) { resps = feeds.map(function () { return null; }); }
   var itens = [], vistos = {}, status = [];
   feeds.forEach(function (f, i) {
     var r = resps[i], l = [];
     try { if (r && r.getResponseCode() === 200) l = lerFeed_(r.getContentText()); } catch (e) { l = []; }
-    status.push({ nome: f[0], ok: l.length > 0, itens: l.length, idioma: f[2] });
+    var maisNova = l.reduce(function (m, n) { return Math.max(m, n.ts || 0); }, 0);
+    status.push({ nome: f[0], ok: l.length > 0, itens: l.length, idioma: f[2], recente: maisNova ? Utilities.formatDate(new Date(maisNova), 'America/Sao_Paulo', 'dd/MM HH:mm') : '' });
     l.forEach(function (n) {
       if (n.data && n.data < lim) return;
       var k = n.link.replace(/[?#].*$/, '') + '|' + n.titulo.toLowerCase().slice(0, 60);
@@ -936,8 +948,8 @@ function coletarFeeds_(forcar, programas) {
       n.fonte_nome = n.veiculo || f[0]; n.idioma = f[2]; delete n.veiculo; itens.push(n);
     });
   });
-  itens.sort(function (a, b) { return String(b.data).localeCompare(String(a.data)); });
-  var out = { itens: itens.slice(0, 120), status: status, coletado: hoje };
+  itens.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0) || String(b.data).localeCompare(String(a.data)); });
+  var out = { itens: itens.slice(0, 160), status: status, coletado: hoje };
   try { cache.put(chaveC, JSON.stringify(out), 3600); } catch (e) { /* grande demais: só não guarda */ }
   return out;
 }
@@ -950,6 +962,11 @@ function classificarSimples_(n) {
 }
 /** Organiza as matérias com o Gemini (sem pesquisa): o que importa para maximizar as milhas, traduzido para português. */
 function classificarFeeds_(itens, programas) {
+  if (itens.length > 60) {   // não deixa matéria de hoje de fora: organiza em dois lotes
+    var a = classificarFeeds_(itens.slice(0, 60), programas), b = [];
+    try { b = classificarFeeds_(itens.slice(60, 120), programas); } catch (e) { Logger.log('2º lote: ' + (e.mensagem || e)); }
+    return a.concat(b);
+  }
   var lote = itens.slice(0, 60);
   var texto = 'Abaixo estão matérias de sites de milhas (português e inglês). Meus programas: ' + programas.join(', ') + '. Meu objetivo é MAXIMIZAR o uso das milhas. ' +
     'Para cada matéria diga se é útil para isso (promoções de compra/transferência de pontos, transferências bonificadas, status match/challenge, resgates com ótimo custo-benefício/sweet spots, ' +
@@ -976,9 +993,13 @@ function noticiasRss_(req) {
   var col = coletarFeeds_(!!req.forcar, progs);
   var nomesRe = progs.length ? new RegExp(progs.map(function (p) { return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'i') : null;
   var candidatos = col.itens.filter(function (n) { var t = n.titulo + ' ' + n.resumo; return RE_MILHAS_.test(t) || (nomesRe && nomesRe.test(t)); });
+  // primeiro o que é dos últimos 3 dias, em português e dos seus programas; depois o resto (mais novo antes)
+  var lim3 = Utilities.formatDate(new Date(Date.now() - 3 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var peso = function (n) { var t = n.titulo + ' ' + n.resumo; return (n.data >= lim3 ? 4 : 0) + (n.idioma === 'pt' ? 2 : 0) + (nomesRe && nomesRe.test(t) ? 1 : 0); };
+  candidatos = candidatos.map(function (n, i) { return { n: n, p: peso(n), i: i }; }).sort(function (a, b) { return b.p - a.p || a.i - b.i; }).map(function (x) { return x.n; });
   var itens, organizado = true;
   try { itens = classificarFeeds_(candidatos, progs); }
-  catch (e) { organizado = false; Logger.log('Organizar com IA falhou: ' + (e.mensagem || e)); itens = candidatos.slice(0, 40).map(classificarSimples_); }
+  catch (e) { organizado = false; Logger.log('Organizar com IA falhou: ' + (e.mensagem || e)); itens = candidatos.slice(0, 60).map(classificarSimples_); }
   var promocoes = itens.filter(function (x) { return x.tipo === 'transferencia' && x.origem && x.destino && x.bonus_pct; }).map(function (x) {
     return { origem: x.origem, destino: x.destino, bonus_pct: x.bonus_pct, inicio: x.inicio || x.data, fim: x.fim || x.validade, condicao: x.resumo.slice(0, 160), fonte: x.fonte };
   });

@@ -48,7 +48,7 @@ function criarAmbiente(opts = {}) {
       base64Decode: (b) => Buffer.from(b, 'base64'),
       newBlob: (bytes, mime, nome) => ({ bytes, mime, nome }), sleep: () => {}
     },
-    UrlFetchApp: { fetchAll: (reqs) => { ctx.__fetchAll = (ctx.__fetchAll || 0) + 1; return reqs.map(r => { const k = Object.keys(opts.feeds || {}).find(k => r.url.indexOf(k) >= 0);
+    UrlFetchApp: { fetchAll: (reqs) => { ctx.__fetchAll = (ctx.__fetchAll || 0) + 1; ctx.__urls = reqs.map(r => r.url); return reqs.map(r => { const k = Object.keys(opts.feeds || {}).find(k => r.url.indexOf(k) >= 0);
         return k ? { getResponseCode: () => 200, getContentText: () => opts.feeds[k] } : { getResponseCode: () => 404, getContentText: () => '' }; }); },
       fetch: (url, o) => { fetches.push(url);
       if (opts.paginas && opts.paginas[url]) { const pg = opts.paginas[url]; return { getResponseCode: () => pg.codigo, getContentText: () => pg.texto || '',
@@ -381,7 +381,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'cancelado_em');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'gastos');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -719,7 +719,7 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-7), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em']);
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-10), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
 });
 
 
@@ -770,4 +770,22 @@ test('leva 9.9: foto do cartão vem da página da fonte quando o site do banco n
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(r.via_pesquisa, true); assert.equal(r.dados.nome, 'Bradesco Visa Infinite');
   assert.match(r.foto || '', /^data:image\/jpeg;base64,/);
+});
+
+test('leva 9.10: novidades lêem a lista atual do site (wp-json), sem cache, e põem as de hoje em português primeiro', () => {
+  const agora = new Date().toISOString().slice(0, 19);
+  const wp = JSON.stringify([{ date_gmt: agora, link: 'https://passageirodeprimeira.com/all-accor-5000', title: { rendered: 'ALL Accor lança promoção com 5.000 pontos bônus e sem estadia mínima' }, excerpt: { rendered: '<p>Reserve até 31/12.</p>' } }]);
+  const velho = '<rss><channel><item><title>Lounge da Turkish</title><link>https://pp.com/turkish</link><pubDate>' + new Date(Date.now() - 864e5).toUTCString() + '</pubDate><description>Sala VIP</description></item></channel></rss>';
+  let visto = '';
+  const g = amb({ props: { GEMINI_KEY: 'k' }, feeds: { 'wp-json': wp, 'passageirodeprimeira.com/feed': velho }, gemini: (corpo) => {
+    visto = corpo.contents[0].parts[0].text;
+    return { itens: [{ id: 0, util: true, tipo: 'promocao', titulo: 'ALL Accor: 5.000 pontos bônus', resumo: 'Sem estadia mínima', programas: ['ALL Accor'] }] };
+  } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['ALL Accor'], forcar: true });
+  assert.match(visto, /\[0\][^\n]*ALL Accor lança promoção/);   // a de hoje vai primeiro para a IA
+  assert.equal(r.itens[0].fonte, 'https://passageirodeprimeira.com/all-accor-5000');
+  assert.ok(g.__urls.some(u => /passageirodeprimeira\.com\/feed\/\?mm=\d+/.test(u)), 'Atualizar pede o feed sem cache');
+  assert.ok(g.__urls.every(u => u.indexOf('news.google.com') < 0 || u.indexOf('mm=') < 0));
+  const f = r.fontes.find(x => x.nome === 'Passageiro de Primeira (site)'); assert.ok(f.ok); assert.ok(f.recente);
 });

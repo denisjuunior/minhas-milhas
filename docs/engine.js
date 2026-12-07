@@ -407,11 +407,29 @@
      Bônus periódico: bonus_pct a cada bonus_cada meses contados da assinatura (ex.: Accor dobra a cada 4 meses = 100% a cada 4;
      Azul 80% todo mês = 80% a cada 1), opcionalmente só até bonus_ate. */
   /* Anuidade que você paga de fato: cheia, com desconto (%) ou isenta — desconto/isenção valem até anuidade_ate (vazio = sem prazo). */
+  /* Leva 9.10: isenção por meta de gasto no mês (ex.: R$ 5 mil → 50%, R$ 10 mil → 100%).
+     anuidade_faixas: JSON [{gasto, desconto}], gastos: JSON {"AAAA-MM": valor}, anuidade_mensal: parcela (vazio = anuidade/12). */
+  function faixasAnuidade(c) {
+    var l = c && c.anuidade_faixas; if (typeof l === 'string') { try { l = JSON.parse(l || '[]'); } catch (e) { l = []; } }
+    return (Array.isArray(l) ? l : []).map(function (f) { return { gasto: num(f.gasto), desconto: Math.min(100, num(f.desconto)) }; }).filter(function (f) { return f.gasto > 0 && f.desconto > 0; }).sort(function (a, b) { return a.gasto - b.gasto; });
+  }
+  function gastosCartao(c) { var g = c && c.gastos; if (typeof g === 'string') { try { g = JSON.parse(g || '{}'); } catch (e) { g = {}; } } return g && typeof g === 'object' ? g : {}; }
+  function parcelaAnuidade(c) { return num(c && c.anuidade_mensal) || Math.round(num(c && c.anuidade) / 12 * 100) / 100; }
+  /* O que a anuidade custou num mês ("AAAA-MM"): {valor, desconto, gasto, informado} */
+  function anuidadeDoMes(c, ym) {
+    if (c && c.anuidade_tipo === 'meta') {
+      var parc = parcelaAnuidade(c), g = gastosCartao(c)[ym], informado = g !== undefined && g !== '' && g !== null;
+      var desc = 0; if (informado) faixasAnuidade(c).forEach(function (f) { if (num(g) >= f.gasto) desc = f.desconto; });
+      return { valor: Math.round(parc * (1 - desc / 100) * 100) / 100, desconto: desc, gasto: informado ? num(g) : null, informado: informado };
+    }
+    return { valor: Math.round(anuidadeEfetiva(c, ym + '-15') / 12 * 100) / 100, desconto: 0, gasto: null, informado: true };
+  }
   function anuidadeEfetiva(c, hoje) {
     var cheia = num(c && c.anuidade), tipo = c && c.anuidade_tipo;
     if (!cheia || !tipo || tipo === 'cheia') return cheia;
     if (valida(c.anuidade_ate) && c.anuidade_ate < (hoje || hojeISO())) return cheia;
     if (tipo === 'isenta') return 0;
+    if (tipo === 'meta') return Math.round(parcelaAnuidade(c) * 12 * 100) / 100;
     if (tipo === 'desconto') return Math.max(0, Math.round(cheia * (1 - Math.min(100, num(c.anuidade_desc)) / 100) * 100) / 100);
     return cheia;
   }
@@ -503,12 +521,16 @@
       var ate = valida(c.cancelado_em) && c.cancelado_em < hoje ? c.cancelado_em : hoje;
       var valor = 0, meses = 0;
       // do mês mais recente para trás, no máximo 12 meses
+      var isentos = 0, semGasto = 0;
       for (var m = ate.slice(0, 7); m >= de.slice(0, 7) && meses < 12; m = addMeses(m + '-01', -1).slice(0, 7)) {
-        valor += anuidadeEfetiva(c, m === de.slice(0, 7) ? de : m + '-01') / 12; meses++;
+        if (c.anuidade_tipo === 'meta') { var am = anuidadeDoMes(c, m); valor += am.valor; if (am.desconto >= 100) isentos++; if (!am.informado) semGasto++; }
+        else valor += anuidadeEfetiva(c, m === de.slice(0, 7) ? de : m + '-01') / 12;
+        meses++;
       }
       valor = Math.round(valor * 100) / 100;
       anuidades += valor;
-      if (num(c.anuidade)) detalhe.push({ id: c.id, nome: c.nome, meses: meses, valor: valor, mensal: Math.round(anuidadeEfetiva(c, hoje) / 12 * 100) / 100, cancelado: valida(c.cancelado_em) && c.cancelado_em <= hoje });
+      if (num(c.anuidade) || num(c.anuidade_mensal)) detalhe.push({ id: c.id, nome: c.nome, meses: meses, valor: valor, mensal: c.anuidade_tipo === 'meta' ? parcelaAnuidade(c) : Math.round(anuidadeEfetiva(c, hoje) / 12 * 100) / 100,
+        meta: c.anuidade_tipo === 'meta', isentos: isentos, semGasto: semGasto, cancelado: valida(c.cancelado_em) && c.cancelado_em <= hoje });
     });
     semAntigos(movsVivos).forEach(function (m) {
       var c = contas[m.conta_id]; if (!c) return;
@@ -855,7 +877,7 @@
 
   return {
     hojeISO: hojeISO, addMeses: addMeses, addDias: addDias, diasEntre: diasEntre, dataBR: dataBR, valida: valida,
-    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, anuidadeEfetiva: anuidadeEfetiva, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
+    oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, anuidadeEfetiva: anuidadeEfetiva, anuidadeDoMes: anuidadeDoMes, faixasAnuidade: faixasAnuidade, gastosCartao: gastosCartao, parcelaAnuidade: parcelaAnuidade, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
