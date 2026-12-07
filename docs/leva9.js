@@ -412,6 +412,71 @@
     return h;
   };
 
+
+  // ==================================================================== 9.8 — SEUS BANCOS: promoções e buscas olham os bancos dos seus cartões e contas
+  function normB(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function bancosManuais() { var c = porId('config', 'bancos'); return (c && E.vivo(c) && json(c.valor, [])) || []; }
+  function meusBancos() {
+    var vistos = {}, out = [];
+    (S.db.cartoes || []).filter(function (c) { return E.vivo(c) && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje()); }).map(function (c) { return String(c.banco || '').trim(); })
+      .concat(bancosManuais()).forEach(function (b) { var k = normB(b); if (k && !vistos[k]) { vistos[k] = 1; out.push(b); } });
+    return out;
+  }
+  H.meusBancos = meusBancos;
+  // "C6 Bank" casa com "C6", "Banco C6", "C6 Átomos"; "Itaú" com "Itaú Personnalité"
+  var GENERICAS = { banco: 1, bank: 1, cartao: 1, cartoes: 1, do: 1, da: 1, de: 1, s: 1, a: 1 };
+  function chaveBanco(b) { return normB(b).split(' ').filter(function (w) { return w && !GENERICAS[w]; })[0] || ''; }
+  H.bancoDaPromo = function (p) {
+    var txt = ' ' + normB((p.origem || '') + ' ' + (p.destino || '') + ' ' + (p.condicao || '')) + ' ';
+    return meusBancos().filter(function (b) { var k = chaveBanco(b); return k && txt.indexOf(' ' + k + ' ') >= 0; })[0] || '';
+  };
+  var telaPromos98 = T.promocoes;
+  T.promocoes = function () {
+    var h = telaPromos98(), auto = (S.db.cartoes || []).filter(E.vivo).map(function (c) { return String(c.banco || '').trim(); }).filter(Boolean), man = bancosManuais();
+    var vistos = {}, autoU = auto.filter(function (b) { var k = normB(b); if (vistos[k]) return false; vistos[k] = 1; return true; });
+    var b = '<span style="font-size:12px;color:var(--cinza);line-height:1.5">As buscas (sites de milhas e IA) também procuram promoções desses bancos, e as promoções deles ganham a marca “você tem”. Os bancos dos seus cartões entram sozinhos; acrescente os bancos em que você só tem conta.</span>' +
+      '<div class="chips">' + autoU.map(function (x) { return '<span class="chip on" title="do cadastro de cartões">' + ic('cartao', 12) + ' ' + esc(x) + '</span>'; }).join('') +
+      man.map(function (x, i) { return '<button class="chip on" data-a="bancoTirar" data-i="' + i + '" aria-label="Tirar ' + esc(x) + '">' + esc(x) + ' ✕</button>'; }).join('') + '</div>' +
+      (admin() ? '<div class="campo"><label class="lbl" for="bnNovo">Banco em que você tem conta</label><div style="display:flex;gap:8px"><input id="bnNovo" type="text" maxlength="40" placeholder="ex.: C6 Bank, Inter, Nubank" style="flex:1;min-width:0"><button class="btn peq" style="height:46px;flex:none" data-a="bancoAdd">Adicionar</button></div></div>' : '');
+    var sec = H.sanfona('meusBancos', 'Seus bancos e cartões', (autoU.length + man.length) + ' banco(s)', b, false);
+    if ((st.promoAba || 'painel') !== 'painel') return h;
+    // logo depois do texto explicativo, antes de "Em vigor"
+    var j = h.indexOf('<h2 style="margin:8px 0 0');
+    return j > 0 ? h.slice(0, j) + sec + h.slice(j) : h.replace('</main>', sec + '</main>');
+  };
+  A.bancoAdd = function () {
+    var el = document.getElementById('bnNovo'), n = el ? String(el.value || '').trim() : '';
+    if (!n) { H.toast('Escreva o nome do banco'); return; }
+    var l = bancosManuais(); if (!l.some(function (x) { return normB(x) === normB(n); }) && !meusBancos().some(function (x) { return normB(x) === normB(n); })) l.push(n.slice(0, 40));
+    S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); H.toast(n + ' incluído nas buscas');
+  };
+  A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
+
+  // servidor publicado mais velho que o app: avisa na carteira
+  var API_MIN = '1.11.0';
+  function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
+  APP.gancho('carteira', function () {
+    if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';
+    return '<div class="aviso ambar"><span class="tag" style="background:var(--ambar)">!</span><span><b>Atualize o servidor</b>: o Apps Script publicado' + (S.meta.versaoApi ? ' (versão ' + esc(S.meta.versaoApi) + ')' : '') + ' é mais antigo que o app. Substitua o Code.gs e o Engine.gs, rode o setup e publique uma <b>nova versão</b> da implantação — senão funções novas dão “ação desconhecida”.</span></div>';
+  });
+
+  // ==================================================================== 9.9 — PESSOA PRIVADA: o dono não vê as contas dela (só o que dividiu com ela)
+  function purgarPrivados() {
+    if (!admin()) return;
+    var priv = {}; (S.db.membros || []).forEach(function (m) { if (E.vivo(m) && (m.privado === true || m.privado === 'true')) priv[m.id] = 1; });
+    if (!Object.keys(priv).length) return;
+    var contasPriv = {}; (S.db.contas || []).forEach(function (c) { if (priv[c.membro_id]) contasPriv[c.id] = 1; });
+    var vipsPriv = {}; (S.db.vip || []).forEach(function (v) { if (priv[v.membro_id]) vipsPriv[v.id] = 1; });
+    var mudou = false, tira = function (t, fn) { var antes = (S.db[t] || []).length; S.db[t] = (S.db[t] || []).filter(function (r) { return !fn(r); }); if (S.db[t].length !== antes) mudou = true; };
+    tira('contas', function (c) { return contasPriv[c.id]; });
+    tira('movimentos', function (m) { return contasPriv[m.conta_id]; });
+    ['cartoes', 'vip', 'vouchers', 'compras', 'reservas', 'metas', 'clubes', 'transferencias', 'vinculos'].forEach(function (t) { tira(t, function (r) { return priv[r.membro_id]; }); });
+    tira('vip_usos', function (u) { return vipsPriv[u.vip_id]; });
+    return mudou;
+  }
+  H.purgarPrivados = purgarPrivados;
+  purgarPrivados();
+  S.on(function () { if (purgarPrivados()) APP.render(); });
   var estPassos = document.createElement('style');
   estPassos.textContent = '.passos{display:flex;gap:6px;background:var(--fundo2);border-radius:14px;padding:4px}' +
     '.passos .passo{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:none;background:none;border-radius:11px;padding:8px 6px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cinza);cursor:pointer;min-height:40px}' +

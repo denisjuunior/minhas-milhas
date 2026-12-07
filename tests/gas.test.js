@@ -52,7 +52,7 @@ function criarAmbiente(opts = {}) {
         return k ? { getResponseCode: () => 200, getContentText: () => opts.feeds[k] } : { getResponseCode: () => 404, getContentText: () => '' }; }); },
       fetch: (url, o) => { fetches.push(url);
       if (opts.paginas && opts.paginas[url]) { const pg = opts.paginas[url]; return { getResponseCode: () => pg.codigo, getContentText: () => pg.texto || '',
-        getBlob: () => ({ getContentType: () => pg.imagem || 'text/html', getBytes: () => [1, 2, 3, 4] }) }; }
+        getBlob: () => ({ getContentType: () => pg.imagem || 'text/html', getBytes: () => new Array(pg.tamanho || 4).fill(7) }) }; }
       if (/seats\.aero/.test(url)) { ctx.__seats = (ctx.__seats || []).concat([{ url, chave: o.headers['Partner-Authorization'] }]); const r = opts.seats || { data: [] }; return { getResponseCode: () => r.codigo || 200, getContentText: () => JSON.stringify(r) }; }
       if (/api\.anthropic\.com/.test(url) && opts.claudeSeq) { const corpo = JSON.parse(o.payload); ctx.__claude.push({ corpo }); const passo = opts.claudeSeq[Math.min(ctx.__claude.length - 1, opts.claudeSeq.length - 1)];
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: passo.stop, content: [{ type: 'text', text: passo.text }] }) }; }
@@ -464,7 +464,7 @@ test('leva 7: acesso do Acácio — só a parte dele e só leitura', () => {
   assert.equal(g.post({ token: 'T-ACA', acao: 'pull' }).erro, 'sem_permissao');
   const t = new Date(Date.now() + 5000).toISOString();
   g.post({ token: 'T-OK', acao: 'push', ops: [
-    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'Acacio@exemplo.com', atualizado_em: t } },
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'Acacio@exemplo.com', acesso: 'leitura', atualizado_em: t } },
     { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_eu', programa_id: 'p_accor', atualizado_em: t } },
     { tabela: 'contas', registro: { id: 'c_aca', membro_id: 'm_aca', programa_id: 'p_livelo', atualizado_em: t } },
     { tabela: 'movimentos', registro: { id: 'mv1', conta_id: 'c_eu', data: '2026-12-01', tipo: 'credito', pontos: 9000, origem: 'clube', divide_com: 'm_aca', divide_pct: 50, atualizado_em: t } },
@@ -720,4 +720,54 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
   assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-7), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em']);
+});
+
+
+test('leva 9.9: Acácio lança os próprios pontos e cartões; o dono não vê as contas dele (só o que dividiu)', () => {
+  const fut = Math.floor(Date.now() / 1000) + 3600;
+  const tokens = Object.assign(tokOk(fut), { 'T-ACA': { aud: 'cid.apps.googleusercontent.com', email: 'acacio@exemplo.com', email_verified: 'true', exp: String(fut) } });
+  const g = criarAmbiente({ tokens }); g.setup();
+  const t = () => new Date(Date.now() + 5000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'acacio@exemplo.com', acesso: 'proprio', privado: true, atualizado_em: t() } },
+    { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_eu', programa_id: 'p_accor', atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'mv_clube', conta_id: 'c_eu', data: '2026-12-01', tipo: 'credito', pontos: 9000, origem: 'clube', divide_com: 'm_aca', divide_pct: 50, atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'mv_meu', conta_id: 'c_eu', data: '2026-12-02', tipo: 'credito', pontos: 1000, origem: 'cartao', atualizado_em: t() } }] });
+  const p0 = g.post({ token: 'T-ACA', acao: 'ping' });
+  assert.equal(p0.papel, 'membro'); assert.equal(p0.acesso, 'proprio');
+  // Acácio grava o que é dele; o que é do Denilson é ignorado (sem travar)
+  const r = g.post({ token: 'T-ACA', acao: 'push', ops: [
+    { tabela: 'contas', registro: { id: 'c_aca', membro_id: 'm_aca', programa_id: 'p_livelo', atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'mv_aca', conta_id: 'c_aca', data: '2026-12-05', tipo: 'saldo_inicial', pontos: 30000, atualizado_em: t() } },
+    { tabela: 'cartoes', registro: { id: 'k_aca', membro_id: 'm_aca', nome: 'Nubank Ultravioleta', atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'mv_meu', conta_id: 'c_eu', data: '2026-12-02', tipo: 'credito', pontos: 1, atualizado_em: t() } },
+    { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_aca', programa_id: 'p_accor', atualizado_em: t() } },
+    { tabela: 'cartoes', registro: { id: 'k_eu', membro_id: 'm_eu', nome: 'do Denilson', atualizado_em: t() } },
+    { tabela: 'config', registro: { id: 'favoritos', valor: '[]', atualizado_em: t() } },
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', privado: false, atualizado_em: t() } }] });
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.gravados, 3);
+  const dono = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.equal(dono.movimentos.find(m => m.id === 'mv_meu').pontos, 1000, 'não mexeu no que é do dono');
+  assert.equal(dono.contas.find(c => c.id === 'c_eu').membro_id, 'm_eu');
+  assert.ok(!dono.contas.some(c => c.id === 'c_aca') && !dono.movimentos.some(m => m.id === 'mv_aca') && !dono.cartoes.some(c => c.id === 'k_aca'), 'o dono não vê as contas/cartões do Acácio');
+  assert.ok(dono.movimentos.some(m => m.id === 'mv_clube'), 'o que foi dividido continua com o dono');
+  assert.equal(dono.membros.find(m => m.id === 'm_aca').privado, true);
+  const dele = g.post({ token: 'T-ACA', acao: 'pull' }).dados;
+  assert.deepEqual(dele.movimentos.map(m => m.id).sort(), ['mv_aca', 'mv_clube']);
+  assert.deepEqual(dele.cartoes.map(c => c.id), ['k_aca']);
+  assert.equal(g.post({ token: 'T-ACA', acao: 'ia_promocoes' }).erro, 'somente_leitura');
+  assert.equal(g.post({ token: 'T-ACA', acao: 'ia_cartao', url: 'x' }).erro, 'ia_cartao');   // cartão pelo link: liberado
+});
+
+
+test('leva 9.9: foto do cartão vem da página da fonte quando o site do banco não mostra', () => {
+  const resp = { nome: 'Bradesco Visa Infinite', banco: 'Bradesco', programa: 'Livelo', anuidade: 1260, anuidade_tipo: 'desconto' };
+  const g = amb({ props: { GEMINI_KEY: 'k', ANTHROPIC_KEY: 'sk' }, claude: resp, paginas: {
+    'https://soliciteseucartao.bradesco/home/cartoes/cartao-visa-infinite': { codigo: 200, texto: '<html><body><div id="root"></div><script>app()</script></body></html>' },
+    'https://pp.com/a': { codigo: 200, texto: '<html><head><meta property="og:image" content="https://img.pp.com/visa-infinite.jpg"></head></html>' },
+    'https://img.pp.com/visa-infinite.jpg': { codigo: 200, imagem: 'image/jpeg', tamanho: 5000 } } }); g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://soliciteseucartao.bradesco/home/cartoes/cartao-visa-infinite', amplo: true });
+  assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.equal(r.via_pesquisa, true); assert.equal(r.dados.nome, 'Bradesco Visa Infinite');
+  assert.match(r.foto || '', /^data:image\/jpeg;base64,/);
 });

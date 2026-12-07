@@ -296,7 +296,7 @@ try:
         pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
         k = pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Azul Itaucard Infinite')")
         ok(k['anuidade_tipo'] == 'isenta' and k['link'] == 'https://www.itau.com.br/cartoes/azul' and k['anuidade'] == 1200, 'cartão salvo com link e isenção')
-        t = pg.locator('section.cartao:has-text("Azul Itaucard Infinite")').inner_text()
+        t = pg.locator('button[data-a="cartaoEditar"]:has-text("Azul Itaucard Infinite")').inner_text()
         ok('isenta' in t and '1.200' in t, 'lista mostra a anuidade cheia riscada e "isenta"')
         ok(pg.evaluate("MMEngine.custoMilheiro(MMStore.db, MMEngine.hojeISO()).anuidades") == pg.evaluate("MMStore.db.cartoes.filter(c=>!c.excluido&&c.nome!=='Azul Itaucard Infinite').reduce((s,c)=>s+MMEngine.anuidadeEfetiva(c,MMEngine.hojeISO()),0)"), 'cartão isento não pesa no custo do milheiro')
 
@@ -313,12 +313,57 @@ try:
         ok('Anuidade por cartão' in t and 'isenta × 1 mês' in t and 'mês a mês' in t, 'custo do milheiro mostra a anuidade mês a mês por cartão')
         pg.screenshot(path=f'{OUT}/09-custo.png', full_page=True)
         ir('cartoes')
-        pg.click('section.cartao:has-text("Azul Itaucard Infinite") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        pg.click('button[data-a="cartaoEditar"]:has-text("Azul Itaucard Infinite")'); pg.wait_for_timeout(200)
         etapa(pg, 1)
         pg.fill('#cAx', pg.evaluate("MMEngine.hojeISO()")); pg.locator('#cAx').dispatch_event('change'); pg.wait_for_timeout(150)
         pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
         ok(pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Azul Itaucard Infinite').cancelado_em") == pg.evaluate("MMEngine.hojeISO()"), 'data de cancelamento gravada no cartão')
-        ok('cancelado' in pg.locator('section.cartao:has-text("Azul Itaucard Infinite")').inner_text(), 'lista mostra o cartão cancelado')
+        ok('cancelado' in pg.locator('button[data-a="cartaoEditar"]:has-text("Azul Itaucard Infinite")').inner_text(), 'lista mostra o cartão cancelado')
+
+        # ---- 9.8: promoções olham os bancos dos seus cartões; servidor antigo avisa
+        pg.evaluate("""MMStore.salvar('cartoes',{id:'kc6',nome:'C6 Carbon',banco:'C6 Bank',membro_id:MMStore.db.membros[0].id});
+          MMStore.salvar('promocoes',{id:'prc6',origem:'C6 Bank',destino:'TudoAzul',destino_id:'p_azul',bonus_pct:100,inicio:MMEngine.addDias(MMEngine.hojeISO(),-1),fim:MMEngine.addDias(MMEngine.hojeISO(),2),encontrada_em:MMEngine.hojeISO()});
+          MMStore.salvar('config',{id:'promocoes_ia',valor:JSON.stringify({data:MMEngine.hojeISO(),fontes:[]})}); true""")
+        ir('promocoes')
+        sec = pg.locator('section.cartao:has-text("C6 Bank")')
+        ok(sec.count() >= 1 and 'você tem C6 Bank' in sec.first.inner_text(), 'promoção do C6 mostra que você tem cartão do banco')
+        pg.click('details[data-sanfona="meusBancos"] > summary'); pg.wait_for_timeout(150)
+        pg.fill('#bnNovo', 'Inter'); pg.click('[data-a="bancoAdd"]'); pg.wait_for_timeout(200)
+        ok(pg.evaluate("MMApp.H.meusBancos()") == ['C6 Bank', 'Inter'] or 'Inter' in pg.evaluate("MMApp.H.meusBancos()"), 'banco sem cartão incluído nas buscas')
+        pg.evaluate("window._pedidos=[]; MMStore.ia=function(a,d){ window._pedidos.push({a:a,d:d}); return Promise.resolve({promocoes:[],fontes:[]}); }; true")
+        pg.click('[data-a="promoAmpla"]'); pg.wait_for_timeout(300)
+        pd = [x for x in pg.evaluate("window._pedidos") if x['a'] == 'ia_promocoes']
+        ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
+        pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
+        aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.11.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
+        ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
+
+        # ---- 9.9: Família — acesso "lança os próprios pontos" e "não mostrar os pontos dele"
+        pg.evaluate("""MMStore.salvar('membros',{id:'m_aca',nome:'Acacio',cor:'#0CA678',ordem:9});
+          MMStore.salvar('contas',{id:'c_aca9',membro_id:'m_aca',programa_id:'p_livelo'});
+          MMStore.salvar('movimentos',{id:'mv_aca9',conta_id:'c_aca9',data:'2026-12-01',tipo:'saldo_inicial',pontos:30000});
+          MMStore.salvar('cartoes',{id:'k_aca9',membro_id:'m_aca',nome:'Nubank do Acacio'}); true""")
+        ir('membros')
+        pg.fill('#me_m_aca', 'acacio@exemplo.com'); pg.locator('#me_m_aca').dispatch_event('change'); pg.wait_for_timeout(250)
+        ok(pg.locator('[data-a="membroAcesso"][data-id="m_aca"][data-v="proprio"].on').count() == 1, 'com e-mail: padrão é lançar os próprios pontos')
+        pg.click('[data-a="membroPrivado"][data-id="m_aca"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.membros.find(m=>m.id==='m_aca').privado") is True, 'marcado: não mostrar os pontos do Acácio')
+        ok(pg.evaluate("!MMStore.db.contas.some(c=>c.id==='c_aca9') && !MMStore.db.cartoes.some(c=>c.id==='k_aca9')"), 'as contas e cartões do Acácio somem do seu aparelho')
+        pg.screenshot(path=f'{OUT}/11-familia.png', full_page=True)
+        # visão do Acácio (acesso próprio)
+        r = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={p:m.papel,a:m.acesso,id:m.membroAcesso};
+          m.papel='membro'; m.acesso='proprio'; m.membroAcesso='m_aca';
+          const conta=MMStore.salvar('contas',{id:'c_aca_novo',membro_id:'m_aca',programa_id:'p_smiles'});
+          const okConta=MMStore.db.contas.some(c=>c.id==='c_aca_novo');
+          const okMov=(MMStore.salvar('movimentos',{id:'mv_aca_novo',conta_id:'c_aca_novo',data:'2026-12-07',tipo:'credito',pontos:500}), MMStore.db.movimentos.some(x=>x.id==='mv_aca_novo'));
+          const antesCartao=JSON.stringify(MMStore.db.cartoes.find(c=>c.membro_id!=='m_aca')||{});
+          const alvo=MMStore.db.cartoes.find(c=>c.membro_id!=='m_aca'); if (alvo) MMStore.salvar('cartoes',Object.assign({},alvo,{nome:'HACK'}));
+          const bloqueado=JSON.stringify(MMStore.db.cartoes.find(c=>c.membro_id!=='m_aca')||{})===antesCartao;
+          const html=MMApp.TELAS.carteira();
+          m.papel=antes.p; m.acesso=antes.a; m.membroAcesso=antes.id; return [okConta, okMov, bloqueado, html.indexOf('seu espaço')>=0]; })()""")
+        ok(r == [True, True, True, True], 'Acácio grava conta e pontos dele, não mexe no que é seu, e vê "seu espaço" (%s)' % r)
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

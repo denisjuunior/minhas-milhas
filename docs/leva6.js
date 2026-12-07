@@ -240,7 +240,7 @@
     if (!ampla) { st.promoBuscando = true; if (!silencioso) APP.render(); return buscarNoticias(true, false).then(function (r) { st.promoBuscando = false; APP.render(); if (!silencioso && r) { var v = analisar().vigentes.length; H.toast(v ? v + ' promoção(ões) em vigor · Potencial atualizado' : 'Nenhuma promoção em vigor nos sites agora'); } }); }
     var rotas = (S.db.rotas || []).filter(E.vivo).map(nomeRota).filter(Boolean);
     st.promoBuscando = true; if (!silencioso) APP.render();
-    return S.ia('ia_promocoes', { hoje: hoje(), rotas: rotas, programas: H.programas().map(function (p) { return p.nome; }), amplo: true }).then(function (r) {
+    return S.ia('ia_promocoes', { hoje: hoje(), rotas: rotas, programas: H.programas().map(function (p) { return p.nome; }), bancos: H.meusBancos ? H.meusBancos() : [], amplo: true }).then(function (r) {
       st.promoBuscando = false;
       S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: hoje(), fontes: r.fontes || [], provedor: r.provedor || '' }) });
       var novas = registrarPromos(r.promocoes || [], 'ia');
@@ -266,7 +266,12 @@
       '<div style="font-size:12px;color:var(--suave)">' + per + (p.condicao ? ' · ' + esc(p.condicao) : '') + '</div>' +
       '<div class="chips" style="align-items:center">' + (p.fonte ? '<a class="badge" style="background:var(--fundo2);color:var(--texto);text-decoration:none" href="' + esc(p.fonte) + '" target="_blank" rel="noopener">' + ic('abrir', 12) + ' fonte</a>' : '') +
       (!x.rota && x.origem && x.destino && tipo !== 'ant' ? '<button class="btn sec peq" data-a="promoCriarRota" data-id="' + esc(p.id) + '">Criar este caminho</button>' : '') +
-      (!x.origem || !x.destino ? '<span style="font-size:11.5px;color:var(--cinza)">programa não cadastrado</span>' : '') + '</div></section>';
+      (function () {
+        var b = H.bancoDaPromo ? H.bancoDaPromo(p) : '';
+        if (b && (!x.origem || !x.destino)) return '<span class="badge" style="background:var(--verde-claro);color:var(--verde)">' + ic('cartao', 12) + ' você tem ' + esc(b) + '</span><span style="font-size:11.5px;color:var(--cinza)">cadastre o programa de pontos do banco para entrar no Potencial</span>';
+        if (b) return '<span class="badge" style="background:var(--verde-claro);color:var(--verde)">' + ic('cartao', 12) + ' você tem ' + esc(b) + '</span>';
+        return !x.origem || !x.destino ? '<span style="font-size:11.5px;color:var(--cinza)">programa não cadastrado</span>' : '';
+      })() + '</div></section>';
   }
   /* Resumo por caminho: quantas promoções, melhor e média (ajuda a decidir se vale esperar a próxima). */
   function resumoCaminhos(lista) {
@@ -673,7 +678,8 @@
   function buscarNoticias(silencioso, ampla) {
     st.notBuscando = ampla ? 'ampla' : 'rss'; if (!silencioso) APP.render();
     var progs = H.programas().map(function (p) { return p.nome; });
-    var pedido = ampla ? S.ia('ia_noticias', { programas: progs, amplo: true }) : S.ia('noticias_rss', { programas: progs, forcar: !silencioso });
+    var bancos = H.meusBancos ? H.meusBancos() : [];
+    var pedido = ampla ? S.ia('ia_noticias', { programas: progs.concat(bancos), amplo: true }) : S.ia('noticias_rss', { programas: progs.concat(bancos), forcar: !silencioso });
     return pedido.then(function (r) {
       st.notBuscando = false;
       var n = guardarNoticias(r.itens, { provedor: r.provedor || '', fontes: r.fontes || (noticias().fontes || []), organizado: r.organizado !== false, lidas: r.lidas || 0 });

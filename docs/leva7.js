@@ -18,11 +18,31 @@
   /* Quem entra com um e-mail cadastrado numa pessoa (ex.: Acácio) vê só a parte dele e não altera nada. */
   var membrosOrig = H.membros, salvarOrig = S.salvar, excluirOrig = S.excluir, ultimoAviso = 0;
   H.membros = function () { var l = membrosOrig(); return admin() ? l : l.filter(function (m) { return m.id === S.meta.membroAcesso; }); };
-  function avisarLeitura() { if (Date.now() - ultimoAviso > 4000) { ultimoAviso = Date.now(); H.toast('Seu acesso é só para consultar'); } }
-  S.salvar = function (t, r) { if (!admin()) { avisarLeitura(); return Object.assign({}, porId(t, r && r.id) || {}, r); } return salvarOrig.apply(S, arguments); };
-  S.excluir = function () { if (!admin()) { avisarLeitura(); return; } return excluirOrig.apply(S, arguments); };
+  function avisarLeitura(msg) { if (Date.now() - ultimoAviso > 4000) { ultimoAviso = Date.now(); H.toast(msg || 'Seu acesso é só para consultar'); } }
+  /* Acesso "proprio" (leva 9.9): a pessoa lança e edita o que é dela — contas, pontos, cartões, vouchers, compras, reservas, metas.
+     O servidor confere de novo; o que não é dela não sai do aparelho. */
+  var DO_MEMBRO = { contas: 1, cartoes: 1, vip: 1, vouchers: 1, compras: 1, reservas: 1, metas: 1, clubes: 1, transferencias: 1, vinculos: 1 };
+  function proprio() { return S.meta.papel === 'membro' && S.meta.acesso === 'proprio'; }
+  function podeEditar(t, r) {
+    if (!proprio() || !r) return false;
+    var mid = S.meta.membroAcesso, atual = porId(t, r.id);
+    if (DO_MEMBRO[t]) return (r.membro_id || (atual && atual.membro_id)) === mid && (!atual || atual.membro_id === mid);
+    if (t === 'movimentos') { var c = porId('contas', r.conta_id || (atual && atual.conta_id)); return !!(c && c.membro_id === mid); }
+    if (t === 'vip_usos') { var v = porId('vip', r.vip_id || (atual && atual.vip_id)); return !!(v && v.membro_id === mid); }
+    if (t === 'programas') return !atual;
+    return false;
+  }
+  H.podeEditar = podeEditar; H.proprio = proprio;
+  var SILENCIOSAS = { config: 1, promocoes: 1, rotas: 1, planos: 1 };   // gravações automáticas do app: não avisa
+  S.salvar = function (t, r) {
+    if (!admin() && !podeEditar(t, r)) { if (!SILENCIOSAS[t]) avisarLeitura(proprio() ? 'Isso é do dono do app — você edita só o que é seu' : null); return Object.assign({}, porId(t, r && r.id) || {}, r); }
+    if (!admin() && DO_MEMBRO[t] && !r.membro_id) r = Object.assign({}, r, { membro_id: S.meta.membroAcesso });
+    return salvarOrig.apply(S, [t, r].concat(Array.prototype.slice.call(arguments, 2)));
+  };
+  S.excluir = function (t, id) { if (!admin() && !podeEditar(t, porId(t, id))) { avisarLeitura(proprio() ? 'Isso é do dono do app — você edita só o que é seu' : null); return; } return excluirOrig.apply(S, arguments); };
   function aplicarPapel() {
-    document.body.classList.toggle('leitura', !admin());
+    document.body.classList.toggle('leitura', !admin() && !proprio());
+    document.body.classList.toggle('proprio', proprio());
     if (!admin()) st.filtro = S.meta.membroAcesso || '';
   }
   aplicarPapel(); H.aplicarPapel = aplicarPapel;
@@ -31,17 +51,26 @@
   est.textContent = 'body.leitura .nav .mais,body.leitura [data-a="lancar"],body.leitura [data-a="filtro"],body.leitura .so-admin{display:none!important}' +
     '.selo-leitura{display:inline-flex;align-items:center;gap:6px;background:#FFF6E0;color:#8F5E00;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:700}';
   document.head.appendChild(est);
-  APP.gancho('carteira', function () { return admin() ? '' : '<div class="aviso ambar" style="padding:8px 12px"><span>Você está vendo <b>só a sua parte</b>: suas contas e o que foi dividido com você (clube, estadias). O acesso é só para consulta.</span></div>'; });
+  APP.gancho('carteira', function () {
+    if (admin()) return '';
+    return proprio() ? '<div class="aviso azul" style="padding:8px 12px"><span>Este é o <b>seu espaço</b>: lance seus pontos, cartões e vouchers. Você também vê o que foi dividido com você (clube, estadias). Os pontos do dono do app não aparecem aqui.</span></div>'
+      : '<div class="aviso ambar" style="padding:8px 12px"><span>Você está vendo <b>só a sua parte</b>: suas contas e o que foi dividido com você (clube, estadias). O acesso é só para consulta.</span></div>';
+  });
   // e-mail de acesso de cada pessoa (tela Família)
   var telaMembros = T.membros;
   T.membros = function () {
     var h = telaMembros();
     if (!admin()) return h;
-    h = h.replace('Elas não precisam ter login.', 'Elas não precisam ter login. Para alguém ver a própria parte no app, cadastre o e-mail Google da pessoa — o acesso dela é só para consulta.');
+    h = h.replace('Elas não precisam ter login.', 'Elas não precisam ter login. Para alguém entrar no app, cadastre o e-mail Google da pessoa e escolha se ela lança os próprios pontos ou só consulta.');
     membrosOrig().forEach(function (m) {
       var alvo = 'id="mn_' + esc(m.id) + '"', i = h.indexOf(alvo); if (i < 0) return;
       var j = h.indexOf('</div>', i); if (j < 0) return;
       var bloco = '<div class="campo"><label class="lbl" for="me_' + esc(m.id) + '">E-mail de acesso (opcional)</label><input type="email" id="me_' + esc(m.id) + '" data-memmail="' + esc(m.id) + '" value="' + esc(m.email || '') + '" placeholder="ex.: acacio@gmail.com" autocomplete="off"></div>';
+      if (m.email) {
+        var ac = m.acesso === 'leitura' ? 'leitura' : 'proprio', pv = m.privado === true || m.privado === 'true';
+        bloco += '<div class="campo"><span class="lbl">O que ' + esc(m.nome) + ' pode fazer</span><div class="seg" style="grid-template-columns:1fr 1fr"><button class="' + (ac === 'proprio' ? 'on' : '') + '" data-a="membroAcesso" data-id="' + esc(m.id) + '" data-v="proprio">Lança os próprios pontos</button><button class="' + (ac === 'leitura' ? 'on' : '') + '" data-a="membroAcesso" data-id="' + esc(m.id) + '" data-v="leitura">Só consulta</button></div></div>' +
+          '<div class="trava"><span>Não mostrar os pontos de ' + esc(m.nome) + ' para mim<small>Você continua vendo o que dividiu com ' + esc(m.nome) + ' (clube, estadias); as contas, os pontos e os cartões dele ficam só para ele</small></span><button class="sw ' + (pv ? 'on' : '') + '" data-a="membroPrivado" data-id="' + esc(m.id) + '" aria-pressed="' + pv + '" aria-label="Não mostrar os pontos de ' + esc(m.nome) + '"><i></i></button></div>';
+      }
       h = h.slice(0, j + 6) + bloco + h.slice(j + 6);
     });
     return h;
@@ -51,8 +80,17 @@
     e.stopImmediatePropagation();
     var v = String(e.target.value || '').trim().toLowerCase(), m = porId('membros', id);
     if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { H.toast('E-mail inválido'); return; }
-    if (m && String(m.email || '') !== v) { S.salvar('membros', Object.assign({}, m, { email: v })); H.toast(v ? 'Acesso liberado para ' + v + ' (só consulta)' : 'Acesso removido'); }
+    if (m && String(m.email || '') !== v) { S.salvar('membros', Object.assign({}, m, { email: v, acesso: m.acesso || 'proprio' })); APP.render(); H.toast(v ? 'Acesso liberado para ' + v : 'Acesso removido'); }
   }, true);
+  A.membroAcesso = function (d) { var m = porId('membros', d.id); if (!m) return; S.salvar('membros', Object.assign({}, m, { acesso: d.v })); APP.render(); H.toast(d.v === 'leitura' ? m.nome + ' só consulta' : m.nome + ' lança os próprios pontos'); };
+  A.membroPrivado = function (d) {
+    var m = porId('membros', d.id); if (!m) return;
+    var novo = !(m.privado === true || m.privado === 'true');
+    S.salvar('membros', Object.assign({}, m, { privado: novo }));
+    if (!novo) { S.meta.ultimoPull = ''; if (S.sync) S.sync(); }   // voltar a ver: baixa tudo de novo
+    APP.render();
+    H.toast(novo ? 'Os pontos de ' + m.nome + ' deixam de aparecer para você' : 'Os pontos de ' + m.nome + ' voltam a aparecer');
+  };
 
   // ==================================================================== METAS DE VIAGEM
   var CLASSES = { economica: 'Econômica', premium: 'Premium Economy', executiva: 'Executiva', primeira: 'Primeira' };

@@ -95,7 +95,7 @@ try:
         ok(pg.evaluate("MMStore.db.vip.find(v=>v.id==='%s').cartao_item" % vb['id']) == 'Sala VIP Bradesco', 'editar pela Sala VIP mantém o vínculo com o cartão')
 
         # ---- Tirar uma sala própria e excluir o cartão
-        mais('Cartões'); pg.click('section.cartao:has-text("Amex Platinum") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        mais('Cartões'); pg.click('button[data-a="cartaoEditar"]:has-text("Amex Platinum")'); pg.wait_for_timeout(200)
         etapa(pg, 2)
         pg.click('details[data-sanfona="cartaoSalas"] > summary') if not pg.locator('details[data-sanfona="cartaoSalas"][open]').count() else None
         pg.click('[data-a="cartaoSalaTirar"][data-i="1"]'); pg.wait_for_timeout(150)
@@ -103,7 +103,7 @@ try:
         vivos = pg.evaluate("MMStore.db.vip.filter(v=>!v.excluido && v.cartao_id==='%s').map(v=>v.cartao_item||'')" % c['id'])
         ok(sorted(vivos) == ['', 'Salas VIP LATAM', 'The Centurion Lounge (Amex)'], 'tirar a sala própria remove o item da Sala VIP')
         ok(json.loads(pg.evaluate("MMStore.db.cartoes.find(c=>c.nome==='Amex Platinum').vip_salas"))['salas'][0]['aeroporto'] == 'GRU', 'resultado da IA continua no cartão depois de salvar de novo')
-        pg.click('section.cartao:has-text("Amex Platinum") [data-a="cartaoEditar"]'); pg.wait_for_timeout(200)
+        pg.click('button[data-a="cartaoEditar"]:has-text("Amex Platinum")'); pg.wait_for_timeout(200)
         pg.click('[data-a="cartaoExcluir"]'); pg.click('[data-a="cartaoExcluir"]'); pg.wait_for_timeout(300)
         ok(pg.evaluate("MMStore.db.vip.filter(v=>!v.excluido && v.cartao_id==='%s').length" % c['id']) == 0, 'excluir o cartão remove todas as salas dele')
 

@@ -188,7 +188,7 @@
     if (rodando) { deNovo = true; return Promise.resolve(); }
     rodando = true; Store.status = 'sincronizando'; avisar();
 
-    if (Store.meta.papel === 'membro') Store.fila = [];   // acesso de leitura não envia nada
+    if (Store.meta.papel === 'membro' && Store.meta.acesso !== 'proprio') Store.fila = [];   // acesso só de consulta não envia nada
     var enviando = Store.fila.slice(0, 300);
     var p = enviando.length ? api('push', { ops: enviando }).then(function () {
       var enviados = {};
@@ -202,8 +202,9 @@
     }).then(function (j) {
       mesclar(j.dados || {});
       // leva 7: quem é você — admin (tudo) ou membro com acesso só à parte dele (leitura)
-      var papel = j.papel || 'admin', mid = j.membro_id || '';
-      if (Store.meta.papel !== papel || Store.meta.membroAcesso !== mid) { Store.meta.papel = papel; Store.meta.membroAcesso = mid; Store.mudouPapel = true; }
+      var papel = j.papel || 'admin', mid = j.membro_id || '', acesso = papel === 'membro' ? (j.acesso || 'leitura') : '';
+      if (Store.meta.papel !== papel || Store.meta.membroAcesso !== mid || (Store.meta.acesso || '') !== acesso) { Store.meta.papel = papel; Store.meta.membroAcesso = mid; Store.meta.acesso = acesso; Store.mudouPapel = true; }
+      Store.meta.versaoApi = j.versao || '';
       Store.meta.ultimoPull = j.agora;
       Store.meta.ultimaSync = Store.agora();
       Store.status = Store.fila.length ? 'sincronizando' : 'ok';
@@ -246,7 +247,10 @@
     if (Store.meta.modo === 'local' || !configurado()) return Promise.reject(new Error('A IA precisa da nuvem ligada (entre com o Google).'));
     if (!navigator.onLine) return Promise.reject(new Error('Sem internet agora — a IA precisa de conexão.'));
     if (!Auth.token()) { Auth.pedir(); return Promise.reject(new Error('Entre com o Google para usar a IA.')); }
-    return api(acao, dados);
+    return api(acao, dados).catch(function (e) {
+      if (e.codigo === 'acao_invalida') e.message = 'O servidor (Apps Script) ainda está na versão antiga e não conhece esta função. Substitua o Code.gs e o Engine.gs, rode o setup e publique uma nova versão da implantação.';
+      throw e;
+    });
   };
 
   window.addEventListener('online', function () { Store.sync(); });

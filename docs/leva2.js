@@ -232,36 +232,46 @@
   function desenhoCartao(c, grande) {
     var cor = c.cor || '#5F3DC4', txt = H.textoSobre(cor), tit = H.membro(c.membro_id), cb = c.cobranded && c.cobrand_programa_id ? H.programa(c.cobrand_programa_id) : null;
     var w = grande ? '100%' : '100%';
-    if (c.foto && /^data:image\//.test(c.foto)) return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:380px;border-radius:18px;background:#E9E6F0 url(' + c.foto + ') center/cover no-repeat;box-shadow:0 6px 18px rgba(23,21,31,.12)">' +
+    if (c.foto && /^data:image\//.test(c.foto)) return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:260px;border-radius:14px;background:#E9E6F0 url(' + c.foto + ') center/cover no-repeat;box-shadow:0 6px 18px rgba(23,21,31,.12)">' +
       '<div style="position:absolute;left:0;right:0;bottom:0;padding:22px 14px 10px;background:linear-gradient(transparent,rgba(0,0,0,.62));color:#fff;display:flex;justify-content:space-between;align-items:flex-end;gap:8px"><span style="font-size:13px;font-weight:800">' + esc(c.nome) + '</span><span class="num" style="font-size:12px;opacity:.9;white-space:nowrap">' + (c.final ? '•••• ' + esc(c.final) + ' · ' : '') + esc(tit ? tit.nome : '') + '</span></div>' +
       (cb ? '<span class="badge" style="position:absolute;top:10px;right:10px;background:rgba(255,255,255,.92);color:' + H.escuro(cb.cor) + '">co-branded ' + esc(cb.nome) + '</span>' : '') + '</div>';
-    return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:380px;border-radius:18px;background:' + cor + ';color:' + txt + ';padding:16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between">' +
+    return '<div style="position:relative;overflow:hidden;width:' + w + ';aspect-ratio:1.586;max-width:260px;border-radius:14px;background:' + cor + ';color:' + txt + ';padding:16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between">' +
       '<i style="position:absolute;right:-40px;top:-50px;width:180px;height:180px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + ';display:block"></i>' +
       '<i style="position:absolute;right:30px;bottom:-60px;width:120px;height:120px;border-radius:50%;background:' + H.misturar(cor, '#000000', .18) + ';display:block"></i>' +
       '<div style="position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span style="font-size:12px;font-weight:700;opacity:.85">' + esc(c.banco || '') + '</span>' + (cb ? '<span class="badge" style="background:rgba(255,255,255,.9);color:' + H.escuro(cb.cor) + '">co-branded ' + esc(cb.nome) + '</span>' : '') + '</div>' +
       '<div style="position:relative;width:36px;height:26px;border-radius:6px;background:#F5D58A"></div>' +
       '<div style="position:relative"><div style="font-size:16px;font-weight:800">' + esc(c.nome) + '</div><div class="num" style="font-size:12px;opacity:.85">' + (c.final ? '•••• ' + esc(c.final) + ' · ' : '') + esc(tit ? tit.nome : '') + '</div></div></div>';
   }
+  function miniCartao(c) {
+    var cor = c.cor || '#5F3DC4', foto = c.foto && /^data:image\//.test(c.foto);
+    return '<span style="flex:none;width:64px;aspect-ratio:1.586;border-radius:7px;box-shadow:0 2px 6px rgba(23,21,31,.14);overflow:hidden;position:relative;background:' + (foto ? '#E9E6F0 url(' + c.foto + ') center/cover no-repeat' : cor) + '">' +
+      (foto ? '' : '<i style="position:absolute;left:7px;top:14px;width:11px;height:8px;border-radius:2px;background:#F5D58A"></i><i style="position:absolute;right:-14px;top:-18px;width:56px;height:56px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + '"></i>') + '</span>';
+  }
   T.cartoes = function () {
     var f = filtroAtual();
     var lista = vivos('cartoes').filter(function (c) { return !f || c.membro_id === f || String(c.adicionais || '').split(',').indexOf(f) >= 0; });
     var h = '<main class="tela">' + topo('Cartões', '<button class="btn peq" data-a="cartaoEditar" data-id="">+ Novo</button>') + chipsMembroFiltro();
     if (!lista.length) h += '<div class="vazio">' + ic('cartao', 40, '#B9A8F5', 1.5) + '<span>Cadastre seus cartões: para onde pontuam, anuidade e se são co-branded (ex.: Azul + cartão Azul).</span></div>';
-    lista.forEach(function (c) {
+    // leva 9.9: lista compacta — cartão pequeno, nome e um resumo em uma linha; tudo o mais fica na janela do cartão
+    if (lista.length) h += '<section class="cartao" style="padding:6px 16px">' + lista.map(function (c) {
       var p = c.programa_id && H.programa(c.programa_id), ad = String(c.adicionais || '').split(',').filter(Boolean).map(function (id) { var m = H.membro(id); return m ? m.nome : ''; }).filter(Boolean);
       var vips = vivos('vip').filter(function (v) { return v.cartao_id === c.id; });
-      h += '<section class="cartao" style="gap:12px"><button data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="border:none;background:none;padding:0;text-align:left" aria-label="Editar ' + esc(c.nome) + '">' + desenhoCartao(c) + '</button>' +
-        '<div class="mini" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div style="background:var(--fundo2)"><small style="color:var(--cinza)">Pontua</small><b class="num" style="font-size:14px">' + (E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '—') + '</b></div>' +
-        '<div style="background:' + (p ? H.claro(p.cor) : 'var(--fundo2)') + '"><small style="color:' + (p ? H.escuro(p.cor) : 'var(--cinza)') + '">Vai para</small><b style="font-size:14px;color:' + (p ? H.escuro(p.cor) : 'inherit') + '">' + esc(p ? p.nome : '—') + '</b></div>' +
-        '<div style="background:var(--fundo2)"><small style="color:var(--cinza)">Anuidade' + (c.anuidade_cond ? ' · ' + esc(c.anuidade_cond) : '') + '</small><b class="num" style="font-size:14px">' + (function () {
-          var cheia = E.num(c.anuidade), ef = E.anuidadeEfetiva(c, H.hoje());
-          if (E.valida(c.cancelado_em) && c.cancelado_em <= H.hoje()) return 'cancelado<small style="display:block;font-weight:500;font-size:10.5px;color:var(--cinza)">em ' + E.dataBR(c.cancelado_em) + '</small>';
-          if (!cheia) return 'isenta';
-          if (ef === cheia) return brl(cheia);
-          return '<s style="color:var(--cinza);font-weight:500;font-size:12px">' + brl(cheia) + '</s> ' + (ef ? brl(ef) : 'isenta') + (E.valida(c.anuidade_ate) ? '<small style="display:block;font-weight:500;font-size:10.5px;color:var(--cinza)">até ' + E.dataBR(c.anuidade_ate) + '</small>' : '');
-        })() + '</b></div></div>' +
-        ((ad.length || vips.length) ? '<div style="font-size:12px;color:var(--cinza)">' + (ad.length ? 'Adicional: ' + esc(ad.join(', ')) : '') + (vips.length ? (ad.length ? ' · ' : '') + 'Sala VIP: ' + esc(vips.map(function (v) { return v.nome; }).join(', ')) : '') + '</div>' : '') + '</section>';
-    });
+      var tit = H.membro(c.membro_id), cbp = c.cobranded && c.cobrand_programa_id ? H.programa(c.cobrand_programa_id) : null;
+      var cancelado = E.valida(c.cancelado_em) && c.cancelado_em <= H.hoje();
+      var anu = (function () {
+        var cheia = E.num(c.anuidade), ef = E.anuidadeEfetiva(c, H.hoje());
+        if (cancelado) return 'cancelado em ' + E.dataBR(c.cancelado_em);
+        if (!cheia) return 'anuidade isenta';
+        if (ef === cheia) return 'anuidade ' + brl(cheia);
+        return 'anuidade <s>' + brl(cheia) + '</s> ' + (ef ? brl(ef) : 'isenta') + (c.anuidade_cond ? ' (' + esc(c.anuidade_cond) + ')' : '');
+      })();
+      var resumo = [(E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '') + (p ? ' → <b style="color:' + H.escuro(p.cor) + '">' + esc(p.nome) + '</b>' : ''), anu,
+        vips.length ? 'Sala VIP: ' + esc(vips.map(function (v) { return v.cartao_item || String(v.nome).split(' · ')[0]; }).join(', ')) : '', ad.length ? 'adicional: ' + esc(ad.join(', ')) : ''].filter(Boolean).join(' · ');
+      return '<button class="linha" data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="gap:12px;padding:10px 0' + (cancelado ? ';opacity:.6' : '') + '" aria-label="Editar ' + esc(c.nome) + '">' + miniCartao(c) +
+        '<span class="meio"><span class="n" style="font-size:14.5px">' + esc(c.nome) + (cbp ? ' <span class="badge" style="background:' + H.claro(cbp.cor) + ';color:' + H.escuro(cbp.cor) + ';font-size:10.5px">co-branded ' + esc(cbp.nome) + '</span>' : '') + '</span>' +
+        '<span class="s">' + esc(c.banco || '') + (c.final ? ' · •••• ' + esc(c.final) : '') + (tit ? ' · ' + esc(tit.nome) : '') + '</span>' +
+        '<span class="s" style="font-size:12px;line-height:1.45">' + resumo + '</span></span>' + ic('seta', 16, '#ADB5BD') + '</button>';
+    }).join('') + '</section>';
     return h + '</main>';
   };
   F.cartao = function () {

@@ -14,11 +14,11 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.9.0';
+var VERSAO_API = '1.11.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
-  membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido', 'email'],
+  membros:    ['id', 'nome', 'cor', 'ordem', 'atualizado_em', 'excluido', 'email', 'acesso', 'privado'],
   // colunas novas entram sempre NO FIM da lista (a planilha já existente continua válida)
   programas:  ['id', 'codigo', 'nome', 'tipo', 'cor', 'regra_meses', 'regra_renova', 'regra_meses_renova', 'regra_status', 'regra_clube', 'regulamento', 'ordem', 'atualizado_em', 'excluido', 'niveis', 'ganho_moeda', 'ganho_pts', 'empresa', 'site', 'regra_nunca', 'logo', 'regra_data_fixa'],
   contas:     ['id', 'membro_id', 'programa_id', 'status_ate', 'clube_ativo', 'ultima_atividade', 'obs', 'atualizado_em', 'excluido', 'status_nivel', 'status_pontos', 'conferido_em', 'numero'],
@@ -48,7 +48,7 @@ var TABELAS = {
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
   clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas', planos: 'Planos_Viagem' };
-var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1 };
+var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1, privado: 1 };
 var CAMPOS_NUM = { anuidade_desc: 1, milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
@@ -68,10 +68,12 @@ function doPost(e) {
     var email = verificarLogin_(req.token);
     var ac = acesso_(email), r;
     ACAO_ = String(req.acao || '');
-    if (ac.papel !== 'admin' && req.acao !== 'ping' && req.acao !== 'pull' && req.acao !== 'cotacoes') throw erro_('somente_leitura', 'Seu acesso é só para consultar.');
-    if (req.acao === 'ping') r = { email: email, papel: ac.papel, membro_id: ac.membro_id || '' };
-    else if (req.acao === 'pull') { r = pull_(req.desde || ''); if (ac.papel !== 'admin') r.dados = filtrarParaMembro_(r.dados, ac.membro_id); r.papel = ac.papel; r.membro_id = ac.membro_id || ''; }
-    else if (req.acao === 'push') r = push_(req.ops || []);
+    // quem não é dono: "proprio" lança e edita só o que é dele (contas, pontos, cartões…); "leitura" só consulta
+    var livres = { ping: 1, pull: 1, cotacoes: 1 }, doMembro = { push: 1, upload: 1, ia_ler: 1, ia_cartao: 1 };
+    if (ac.papel !== 'admin' && !livres[req.acao] && !(ac.acesso === 'proprio' && doMembro[req.acao])) throw erro_('somente_leitura', ac.acesso === 'proprio' ? 'Essa função é só do dono do app.' : 'Seu acesso é só para consultar.');
+    if (req.acao === 'ping') r = { email: email, papel: ac.papel, membro_id: ac.membro_id || '', acesso: ac.acesso || '' };
+    else if (req.acao === 'pull') { r = pull_(req.desde || ''); r.dados = ac.papel !== 'admin' ? filtrarParaMembro_(r.dados, ac.membro_id) : semPrivados_(r.dados); r.papel = ac.papel; r.membro_id = ac.membro_id || ''; r.acesso = ac.acesso || ''; }
+    else if (req.acao === 'push') r = ac.papel !== 'admin' ? push_(opsDoMembro_(req.ops || [], ac.membro_id)) : push_(req.ops || []);
     else if (req.acao === 'upload') r = upload_(req);
     else if (req.acao === 'ia_ler') r = iaLer_(req);
     else if (req.acao === 'ia_gmail') r = iaGmail_(req);
@@ -91,6 +93,7 @@ function doPost(e) {
     else throw erro_('acao_invalida', 'Ação desconhecida.');
     r.ok = true;
     r.agora = agoraISO_();
+    r.versao = VERSAO_API;   // o app avisa quando o servidor publicado está mais velho que ele
     return json_(r);
   } catch (err) {
     return json_({ ok: false, erro: err.codigo || 'erro', mensagem: err.mensagem || String(err && err.message || err) });
@@ -136,11 +139,47 @@ function acesso_(email) {
   var ac = null;
   try {
     var a = lerAba_(aba_(planilha_(), 'membros'), 'membros');
-    a.linhas.forEach(function (l) { var o = linhaParaObj_(a.cols, l, 'membros'); if (!ac && !o.excluido && String(o.email || '').toLowerCase() === email && email) ac = { papel: 'membro', membro_id: o.id }; });
+    a.linhas.forEach(function (l) { var o = linhaParaObj_(a.cols, l, 'membros'); if (!ac && !o.excluido && String(o.email || '').toLowerCase() === email && email) ac = { papel: 'membro', membro_id: o.id, acesso: o.acesso === 'leitura' ? 'leitura' : 'proprio' }; });
   } catch (e) { /* sem planilha ainda */ }
   if (!ac) throw erro_('sem_permissao', 'Este e-mail não tem acesso ao Minhas Milhas.');
   cache.put(k, JSON.stringify(ac), 300);
   return ac;
+}
+
+/* Pessoa com dados privados (ex.: Acácio): o dono não recebe as contas, os pontos e os cartões dela —
+   só o que ele mesmo dividiu com ela (clube, estadias), que continua nas contas dele. */
+function semPrivados_(d) {
+  var priv = {}; (d.membros || []).forEach(function (m) { if (m.privado && !m.excluido) priv[m.id] = 1; });
+  if (!Object.keys(priv).length) return d;
+  var contasPriv = {}; (d.contas || []).forEach(function (c) { if (priv[c.membro_id]) contasPriv[c.id] = 1; });
+  var fora = function (r) { return !priv[r.membro_id]; };
+  var vipsPriv = {}; (d.vip || []).forEach(function (v) { if (priv[v.membro_id]) vipsPriv[v.id] = 1; });
+  var out = {}; Object.keys(d).forEach(function (t) { out[t] = d[t]; });
+  out.contas = (d.contas || []).filter(function (c) { return !contasPriv[c.id]; });
+  out.movimentos = (d.movimentos || []).filter(function (m) { return !contasPriv[m.conta_id]; });
+  ['cartoes', 'vip', 'vouchers', 'compras', 'reservas', 'metas', 'clubes', 'transferencias', 'vinculos'].forEach(function (t) { out[t] = (d[t] || []).filter(fora); });
+  out.vip_usos = (d.vip_usos || []).filter(function (u) { return !vipsPriv[u.vip_id]; });
+  return out;
+}
+
+/* O que uma pessoa com acesso "proprio" pode gravar: só registros dela. O resto é ignorado (não trava a fila do aparelho). */
+var TABELAS_DO_MEMBRO = { contas: 1, cartoes: 1, vip: 1, vouchers: 1, compras: 1, reservas: 1, metas: 1, clubes: 1, transferencias: 1, vinculos: 1 };
+function opsDoMembro_(ops, mid) {
+  if (!ops.length) return ops;
+  var d = pull_('').dados, porId = {};
+  Object.keys(d).forEach(function (t) { porId[t] = {}; (d[t] || []).forEach(function (r) { porId[t][r.id] = r; }); });
+  var contaDele = function (cid) { var c = porId.contas[cid] || (novasContas[cid]); return !!(c && c.membro_id === mid); };
+  var novasContas = {}, novosVips = {};
+  ops.forEach(function (op) { var r = op.registro || {}; if (op.tabela === 'contas' && r.membro_id === mid && !(porId.contas[r.id] && porId.contas[r.id].membro_id !== mid)) novasContas[r.id] = r;
+    if (op.tabela === 'vip' && r.membro_id === mid && !(porId.vip[r.id] && porId.vip[r.id].membro_id !== mid)) novosVips[r.id] = r; });
+  return ops.filter(function (op) {
+    var t = op.tabela, r = op.registro || {}, atual = (porId[t] || {})[r.id];
+    if (TABELAS_DO_MEMBRO[t]) return r.membro_id === mid && (!atual || atual.membro_id === mid);
+    if (t === 'movimentos') return contaDele(r.conta_id) && (!atual || contaDele(atual.conta_id));
+    if (t === 'vip_usos') { var v = porId.vip[r.vip_id] || novosVips[r.vip_id]; return !!(v && v.membro_id === mid); }
+    if (t === 'programas') return !atual;   // pode cadastrar um programa novo, não mexer nos existentes
+    return false;
+  });
 }
 
 /* Só a parte do membro: contas dele, a parte dele no que foi dividido (clube, estadias), cartões, vouchers e salas VIP dele. Nada do cofre. */
@@ -585,6 +624,7 @@ function iaPromocoes_(req) {
   var pedido = 'Hoje é ' + hoje + '. Pesquise na internet (sites dos programas, Passageiro de Primeira, Melhores Destinos, Pontos pra Voar e similares) ' +
     'as promoções de TRANSFERÊNCIA BONIFICADA de pontos no Brasil entre estes caminhos: ' + (rotas.join('; ') || '(nenhum)') +
     '. Considere também outras transferências entre estes programas: ' + progs.join(', ') + '. ' +
+    ((req.bancos || []).length ? 'Tenho conta/cartão nestes bancos: ' + req.bancos.slice(0, 15).map(function (x) { return String(x).slice(0, 40); }).join(', ') + ' — traga também as transferências bonificadas que saem dos programas de pontos desses bancos (ex.: C6 Átomos, Itaú Sempre Presente, Bradesco/Livelo, Santander/Esfera, Inter Loop, BTG). ' : '') +
     'Traga as promoções em vigor hoje, as já anunciadas para os próximos dias e as que aconteceram nos últimos 12 meses. ' +
     'Responda SOMENTE com JSON: {"promocoes": [{"origem": programa de origem, "destino": programa de destino, "bonus_pct": maior bônus da promoção em % (ex.: 100), ' +
     '"bonus_min": menor faixa em % ou null, "condicao": texto curto com as faixas/regras (ex.: "100% para assinantes Clube Smiles, 70% demais"), ' +
@@ -747,6 +787,21 @@ function iaCartao_(req) {
       var b = ri.getBlob(), tipo = String(b.getContentType() || '');
       if (ri.getResponseCode() === 200 && /^image\/(jpeg|png|webp|gif)/.test(tipo) && b.getBytes().length < 2500000) foto = 'data:' + tipo + ';base64,' + Utilities.base64Encode(b.getBytes());
     } catch (e) { Logger.log('Foto do cartão: ' + e); }
+  }
+  // sem foto na página do banco (muitas montam a imagem por JavaScript): tenta a imagem principal das páginas que falam do cartão
+  if (!foto) {
+    var paginas = (viaPesquisa ? FONTES_ : []).map(function (f) { return f.url; }).filter(function (u) { return /^https?:\/\//.test(u || '') && u !== url; }).slice(0, 4);
+    for (var k = 0; k < paginas.length && !foto; k++) {
+      try {
+        var hp = UrlFetchApp.fetch(paginas[k], { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (hp.getResponseCode() !== 200) continue;
+        var mm = /<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/i.exec(String(hp.getContentText() || '').slice(0, 300000));
+        if (!mm) continue;
+        var iu = mm[1].replace(/&amp;/g, '&'); if (/^\/\//.test(iu)) iu = 'https:' + iu; if (!/^https?:/i.test(iu)) continue;
+        var ri2 = UrlFetchApp.fetch(iu, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0' } }), b2 = ri2.getBlob(), t2 = String(b2.getContentType() || '');
+        if (ri2.getResponseCode() === 200 && /^image\/(jpeg|png|webp)/.test(t2) && b2.getBytes().length < 2500000 && b2.getBytes().length > 3000) foto = 'data:' + t2 + ';base64,' + Utilities.base64Encode(b2.getBytes());
+      } catch (e) { Logger.log('Foto pela fonte: ' + e); }
+    }
   }
   var n = function (x) { var v = Number(String(x == null ? '' : x).replace(',', '.').replace(/[^\d.]/g, '')); return isFinite(v) && v > 0 ? v : null; };
   var vip = r.sala_vip || {};
@@ -1179,7 +1234,7 @@ function montarResumo_(d, hoje, appUrl) {
 /** Gatilho diário (7h): manda o resumo por e-mail; no dia 1 guarda uma cópia da planilha no Drive. */
 function resumoDiario() {
   var props = PropertiesService.getScriptProperties(), hoje = hojeSP_();
-  var d = pull_('').dados;
+  var d = semPrivados_(pull_('').dados);
   atualizarNoticias_(d);
   try { verificarPlanos_(d); } catch (e) { Logger.log('Planos: ' + e); }
   var r = montarResumo_(d, hoje, props.getProperty('APP_URL') || APP_PADRAO);
