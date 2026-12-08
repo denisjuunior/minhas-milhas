@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.15.0';
+  var API_MIN = '1.16.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   APP.gancho('carteira', function () {
     if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';
@@ -671,6 +671,53 @@
       if (S.sync) S.sync(); APP.render();
     }).catch(function (e) { st.resumoEnviando = false; APP.render(); H.toast(e.message || 'Não consegui enviar'); });
   };
+
+  // ==================================================================== 9.15 — PONTOS DE OUTRA PESSOA DENTRO DA SUA CONTA (ex.: ALL Signature com o Acácio)
+  var FOL = APP.FOLHAS;
+  function movsConta(id) { return (S.db.movimentos || []).filter(function (m) { return m.conta_id === id && E.vivo(m); }); }
+  APP.gancho('conta', function (ctx) {
+    var c = ctx.x.conta; if (!c || H.membros().length < 2 || (H.podeEditar && !admin() && !H.podeEditar('contas', c))) return '';
+    var partes = E.partesDivididas(movsConta(c.id)), tem = Object.keys(partes).some(function (k) { return k !== c.membro_id && partes[k]; });
+    return '<button class="btn sec peq" data-a="parteSaldoAbrir" data-id="' + esc(c.id) + '" style="align-self:flex-start">' + ic('familia', 15) + (tem ? ' Parte de outra pessoa no saldo inicial' : ' Tem pontos de outra pessoa nesta conta?') + '</button>';
+  });
+  // extrato só da parte da outra pessoa (para prestar contas a ela)
+  APP.gancho('conta', function (ctx) {
+    var c = ctx.x.conta; if (!c) return '';
+    var partes = E.partesDivididas(movsConta(c.id)), ks = Object.keys(partes).filter(function (k) { return k !== c.membro_id && H.membro(k) && (movsConta(c.id).some(function (m) { return m.divide_com === k; })); });
+    return ks.map(function (k) { return '<button class="btn sec peq" data-a="extratoParte" data-m="' + esc(k) + '" data-p="' + esc(c.programa_id) + '" style="align-self:flex-start">' + ic('extrato', 15) + ' Extrato da parte de ' + esc(H.membro(k).nome) + '</button>'; }).join('');
+  });
+  A.extratoParte = function (d) { var x = H.extratoCfg(); x.modo = 'programa'; x.programa = d.p; x.preset = 'tudo'; x.de = ''; x.ate = hoje(); st.filtro = d.m; H.ir('extrato'); };
+  A.parteSaldoAbrir = function (d) {
+    var c = porId('contas', d.id); if (!c) return;
+    var corte = E.cortesSaldoInicial(movsConta(c.id))[c.id];
+    var ja = movsConta(c.id).filter(function (m) { return m.tipo === 'saldo_inicial' && m.divide_com && m.origem === 'parte' && m.data === corte; })[0];
+    var outros = H.membros().filter(function (m) { return m.id !== c.membro_id; });
+    H.abrirFolha('parteSaldo', { conta_id: c.id, corte: corte || '', mov_id: ja ? ja.id : '', divide_com: ja ? ja.divide_com : (outros[0] || {}).id, pontos: ja ? String(ja.pontos) : '' });
+  };
+  FOL.parteSaldo = function () {
+    var f = st.f, c = porId('contas', f.conta_id); if (!c) return H.cab('Parte de outra pessoa') + '<div class="vazio">Conta não encontrada.</div>';
+    var p = H.programa(c.programa_id) || { nome: '' }, dono = H.membro(c.membro_id) || { nome: '' }, outros = H.membros().filter(function (m) { return m.id !== c.membro_id; });
+    var h = H.cab('Pontos de outra pessoa');
+    if (!f.corte) return h + '<div class="aviso ambar"><span>Esta conta ainda não tem <b>saldo inicial</b>. Lance o saldo inicial de ' + esc(dono.nome) + ' primeiro e depois volte aqui.</span></div>';
+    var q = Number(H.soDigitos(f.pontos)) || 0, no = esc((H.membro(f.divide_com) || {}).nome || '');
+    h += '<p style="margin:0;font-size:13px;color:var(--suave);line-height:1.5">Os pontos ficam na conta de <b>' + esc(dono.nome) + '</b> no ' + esc(p.nome) + ', mas uma parte é de outra pessoa (ex.: clube pago meio a meio). Informe quanto <b>dela</b> já estava na conta em ' + E.dataBR(f.corte) + ' (data do saldo inicial) e <b>não foi lançado</b> no saldo inicial de ' + esc(dono.nome) + '.</p>';
+    h += campo('psq', 'De quem', '<select id="psq" data-f="divide_com" data-r="1">' + outros.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select>');
+    h += campo('psp', 'Pontos dele(a) na conta em ' + E.dataBR(f.corte), '<input id="psp" data-f="pontos" inputmode="numeric" data-live="1" value="' + esc(f.pontos || '') + '" placeholder="ex.: 5.000">');
+    var atual = E.resumo(S.db, hoje()).contas.find(function (x) { return x.conta.id === c.id; }), saldo = atual ? atual.calc.saldo : 0, antes = f.mov_id ? Number((porId('movimentos', f.mov_id) || {}).pontos) || 0 : 0;
+    if (q || antes) h += '<div class="aviso azul" style="padding:8px 12px"><span>A conta passa a ter <b class="num">' + pts(saldo - antes + q) + '</b> (hoje: ' + pts(saldo) + '): ' + pts(q) + ' de ' + no + ' + o resto de ' + esc(dono.nome) + '. Confira se bate com o saldo do programa.</span></div>';
+    h += '<p style="margin:0;font-size:12px;color:var(--cinza)">Depois disso: reservas pagas com pontos podem sair da parte de ' + (no || 'cada um') + ' (etapa "Valores e pontos" da reserva), e você escolhe se os pontos ganhos também se dividem.</p>';
+    h += '<button class="btn" data-a="parteSaldoSalvar">Salvar</button>' + (f.mov_id ? '<button class="btn sec" data-a="parteSaldoTirar">Tirar a parte</button>' : '');
+    return h;
+  };
+  A.parteSaldoSalvar = function () {
+    var f = st.f, c = porId('contas', f.conta_id), q = Number(H.soDigitos(f.pontos)) || 0;
+    if (!c || !f.corte || !f.divide_com || !q) { H.toast('Informe a pessoa e os pontos'); return; }
+    var antigo = f.mov_id ? porId('movimentos', f.mov_id) : null, nome = (H.membro(f.divide_com) || {}).nome || '';
+    S.salvar('movimentos', Object.assign({}, antigo || { id: S.novoId('mv') }, { conta_id: c.id, data: f.corte, tipo: 'saldo_inicial', pontos: q, origem: 'parte', validade: '', descricao: 'Saldo inicial — parte de ' + nome, atividade: false, divide_com: f.divide_com, divide_pts: q, divide_pct: '', excluido: false }));
+    H.fecharFolha(); H.toast(pts(q) + ' pts de ' + nome + ' guardados nesta conta');
+  };
+  A.parteSaldoTirar = function () { var f = st.f; if (f.mov_id) S.excluir('movimentos', f.mov_id); H.fecharFolha(); H.toast('Parte retirada'); };
+  H.parteDe = function (contaId) { return E.partesDivididas(movsConta(contaId)); };
 
   // ==================================================================== 9.9 — PESSOA PRIVADA: o dono não vê as contas dela (só o que dividiu com ela)
   function purgarPrivados() {

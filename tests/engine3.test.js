@@ -445,3 +445,37 @@ test('leva 9.10: anuidade com meta de gasto no mês — paga num mês, isento no
   assert.equal(r.anuidades, 157.5);   // out isento + nov 52,50 + dez 105
   assert.equal(r.cartoes[0].isentos, 1); assert.equal(r.cartoes[0].meta, true); assert.equal(r.cartoes[0].semGasto, 0);
 });
+
+test('leva 9.15: conta dividida — parte no saldo inicial, reserva paga com pontos meio a meio e ganhos divididos só se quiser', () => {
+  const ms = [
+    mov('si', 'c1', 7000, { tipo: 'saldo_inicial', data: '2026-12-01' }),
+    mov('sp', 'c1', 5000, { tipo: 'saldo_inicial', data: '2026-12-01', origem: 'parte', divide_com: 'ac', divide_pts: 5000 }),
+    mov('cl', 'c1', 2000, { data: '2026-12-02', origem: 'clube', divide_com: 'ac', divide_pct: 50 }),
+    mov('rs', 'c1', 2000, { tipo: 'debito', data: '2026-12-03', origem: 'resgate', divide_com: 'ac', divide_pts: 1000 }),
+    mov('es', 'c1', 800, { data: '2026-12-04', origem: 'atividade' })];
+  assert.equal(E.parteMov(ms[1]), 5000); assert.equal(E.parteMov(ms[2]), 1000); assert.equal(E.parteMov(ms[3]), 1000); assert.equal(E.parteMov(ms[4]), 0);
+  assert.equal(E.parteMov({ divide_com: 'ac', pontos: 300, divide_pts: 900 }), 300);   // nunca mais que o lançamento
+  assert.deepEqual(E.partesDivididas(ms), { ac: 5000 });   // 5.000 + 1.000 do clube − 1.000 da reserva
+  const db = { membros: [{ id: 'eu', nome: 'Eu' }, { id: 'ac', nome: 'Acácio' }], programas: [{ id: 'p' }], contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'p' }], movimentos: ms };
+  const res = E.resumo(db, '2026-12-07');
+  assert.equal(res.contas[0].calc.saldo, 12800);
+  const eu = E.visaoMembro(res, db, 'eu'), ac = E.visaoMembro(res, db, 'ac');
+  assert.equal(eu[0].calc.saldo, 7800); assert.equal(ac[0].calc.saldo, 5000); assert.equal(ac[0].naContaDe.id, 'eu');
+});
+
+test('leva 9.15: extrato da pessoa traz a parte dela guardada na conta de outro (prestação de contas)', () => {
+  const ms = [
+    mov('si', 'c1', 7000, { tipo: 'saldo_inicial', data: '2026-12-01' }),
+    mov('sp', 'c1', 5000, { tipo: 'saldo_inicial', data: '2026-12-01', origem: 'parte', divide_com: 'ac', divide_pts: 5000, descricao: 'Saldo inicial — parte de Acácio' }),
+    mov('cl', 'c1', 2000, { data: '2026-12-02', origem: 'clube', divide_com: 'ac', divide_pct: 50, valor_pago: 200 }),
+    mov('rs', 'c1', 2000, { tipo: 'debito', data: '2026-12-03', origem: 'resgate', divide_com: 'ac', divide_pts: 1000 }),
+    mov('es', 'c1', 800, { data: '2026-12-04', origem: 'atividade' })];
+  const db = { membros: [{ id: 'eu', nome: 'Eu' }, { id: 'ac', nome: 'Acácio' }], programas: [{ id: 'p', nome: 'Accor' }], contas: [{ id: 'c1', membro_id: 'eu', programa_id: 'p' }], movimentos: ms, config: [] };
+  const r = E.extrato(db, { membro: 'ac' }, '2026-12-07');
+  assert.equal(r.contas.length, 1); const c = r.contas[0];
+  assert.equal(c.naContaDe.id, 'eu'); assert.equal(c.membro.id, 'ac');
+  assert.deepEqual(c.linhas.map(l => [l.entrada, l.saida, l.saldo]), [[5000, 0, 5000], [1000, 0, 6000], [0, 1000, 5000]]);
+  assert.equal(c.linhas[1].valor_pago, 100); assert.equal(c.final, 5000);
+  const r2 = E.extrato(db, { membro: 'ac', de: '2026-12-03' }, '2026-12-07');
+  assert.equal(r2.contas[0].anterior, 6000); assert.equal(r2.contas[0].linhas.length, 1);
+});

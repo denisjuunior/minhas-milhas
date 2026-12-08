@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.15.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.16.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -450,6 +450,48 @@ try:
         pg.wait_for_timeout(300)
         ok(r == [True, True], 'Mais mostra o status do resumo e o botão Enviar agora (%s)' % r)
         ok(pg.evaluate("window._res") == 'resumo_agora', 'Enviar agora chama o servidor')
+
+        # ---- 9.15: pontos do Acácio dentro da conta Accor (saldo inicial, reserva meio a meio, ganhos divididos se quiser)
+        info = pg.evaluate("""(()=>{ const eu=MMApp.H.membros().find(m=>m.id!=='m_aca'), acc=MMApp.H.programas().find(p=>/accor/i.test(p.nome));
+          const ja=MMStore.db.contas.find(c=>c.membro_id===eu.id&&c.programa_id===acc.id&&MMEngine.vivo(c)); if(ja) MMStore.excluir('contas',ja.id);
+          MMStore.salvar('contas',{id:'c_acc15',membro_id:eu.id,programa_id:acc.id});
+          MMStore.db.movimentos.filter(m=>m.conta_id==='c_acc15').forEach(m=>MMStore.excluir('movimentos',m.id));
+          const d=MMEngine.addDias(MMEngine.hojeISO(),-6);
+          MMStore.salvar('movimentos',{id:'mv_acc15',conta_id:'c_acc15',data:d,tipo:'saldo_inicial',pontos:7000,origem:'inicial'});
+          return {eu:eu.id, acc:acc.id, d:d}; })()""")
+        pg.evaluate("MMApp.A.parteSaldoAbrir({id:'c_acc15'})"); pg.wait_for_timeout(200)
+        pg.select_option('#psq', 'm_aca'); pg.fill('#psp', '5000'); pg.wait_for_timeout(900)
+        ok('12.000' in folha(pg), 'mostra como a conta fica: 7.000 seus + 5.000 do Acácio')
+        pg.click('[data-a="parteSaldoSalvar"]'); pg.wait_for_timeout(250)
+        r = pg.evaluate("(()=>{ const m=MMStore.db.movimentos.find(m=>m.conta_id==='c_acc15'&&m.origem==='parte'); return [m.tipo,m.pontos,m.divide_com,m.divide_pts,m.data, MMApp.H.parteDe('c_acc15').m_aca]; })()")
+        ok(r == ['saldo_inicial', 5000, 'm_aca', 5000, info['d'], 5000], 'parte do Acácio guardada no saldo inicial da conta (%s)' % r)
+        # reserva paga com 2.000 pts: 1.000 saem da parte dele; ganhos não divididos
+        pg.evaluate("""MMApp.H.abrirFolha('reserva',{membro_id:'%s',programa_id:'%s',hotel:'Ibis Teste',cidade:'SP',checkin:MMEngine.hojeISO(),checkout:MMEngine.addDias(MMEngine.hojeISO(),1),valor:'600',moeda:'BRL',pts_por_10:25,situacao:'prevista',comPontos:true,pts_usados:'2000',valor_pontos:'200',reservado_em:MMEngine.hojeISO()}); MMApp.st.reservaPasso=1; MMApp.render(); true""" % (info['eu'], info['acc']))
+        pg.wait_for_timeout(250)
+        pg.select_option('#rdv', 'm_aca'); pg.wait_for_timeout(300)
+        ok(pg.locator('#rdp').input_value() in ('1000', '1.000'), 'sugere metade dos pontos usados da parte dele')
+        ok('Acacio: −1.000' in folha(pg), 'mostra quanto sai de cada um')
+        ok(pg.locator('[data-a="reservaDivGanho"][aria-pressed="false"]').count() == 1, 'pontos ganhos: por padrão não divide')
+        pg.screenshot(path=f'{OUT}/15-reserva-dividida.png', full_page=True)
+        pg.evaluate("MMApp.A.reservaSalvar()"); pg.wait_for_timeout(300)
+        r = pg.evaluate("""(()=>{ const rv=MMStore.db.reservas.find(r=>r.hotel==='Ibis Teste'), m=MMStore.db.movimentos.find(m=>m.id===rv.mov_resgate);
+          return [rv.divide_com, String(rv.divide_pct), rv.resgate_parte, m.tipo, m.pontos, m.divide_com, m.divide_pts, MMApp.H.parteDe('c_acc15').m_aca]; })()""")
+        ok(r == ['m_aca', '', 1000, 'debito', 2000, 'm_aca', 1000, 4000], 'reserva: −2.000 na conta, 1.000 da parte do Acácio (%s)' % r)
+        ok(pg.evaluate("(()=>{ const rv=MMStore.db.reservas.find(r=>r.hotel==='Ibis Teste'); MMApp.A.reservaCreditar && MMApp.A.reservaCreditar({id:rv.id}); return MMApp.st.f && MMApp.st.f.divide_com; })()") in ('', None), 'ao creditar a estadia, não divide os ganhos (não foi pedido)')
+        pg.evaluate("MMApp.H.fecharFolha && MMApp.H.fecharFolha(); true")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(300)
+        lin = pg.locator('.linha-prog:has-text("Accor")').first.inner_text()
+        ok('Acacio 4.000' in lin and 'na conta de' in lin, 'carteira mostra a parte do Acácio dentro da conta (%s)' % lin.replace('\n', ' | '))
+        # extrato só da parte dele, para prestar contas
+        pg.evaluate("MMApp.A.extratoParte({m:'m_aca', p:'%s'})" % info['acc']); pg.wait_for_timeout(300)
+        t = txt(pg)
+        ok('parte guardada na conta de' in t and 'Saldo inicial — parte de Acacio' in t and '4.000' in t, 'extrato da parte do Acácio (saldo inicial, reserva) pronto para PDF [%s]' % t[:900].replace('\n', ' | '))
+        pg.evaluate("MMApp.st.filtro=''; true")
+        # lançamento de saída também pode sair da parte dele, em pontos
+        pg.evaluate("MMApp.H.abrirFolha('lancar', Object.assign({}, {sentido:'saida',membro:'%s',programa:'%s',qtd:'3000',origem:'resgate',data:MMEngine.hojeISO(),descricao:'',divide_com:'m_aca',divide_pct:50,divide_modo:'pts',divide_pts:'500'})); true" % (info['eu'], info['acc']))
+        pg.wait_for_timeout(250)
+        ok('sai também da parte de' in folha(pg).lower() and '500 da parte de Acacio' in folha(pg), 'saída avulsa também pode sair da parte dele (em pontos) [%s]' % folha(pg)[-400:].replace('\n', ' | '))
+        pg.evaluate("MMApp.H.fecharFolha && MMApp.H.fecharFolha(); true")
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

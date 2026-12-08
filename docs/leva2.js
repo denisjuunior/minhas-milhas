@@ -410,7 +410,7 @@
   A.reservaExcluir = function () { if (st.confirmar !== st.f.id) { st.confirmar = st.f.id; APP.render(); return; } S.excluir('reservas', st.f.id); st.confirmar = null; H.fecharFolha(); H.toast('Reserva excluída'); };
   A.reservaCreditar = function (d) {
     var r = porId('reservas', d.id), pv = previsao(r), prev = E.num(r.pts_previstos) || pv.total;
-    H.abrirFolha('creditar', { reserva_id: r.id, qtd: String(prev || ''), previsto: prev, data: r.checkout && r.checkout <= hoje() ? r.checkout : hoje(), statusPts: E.num(r.status_pts_previstos) || pv.statusPts, somarStatus: true, divide_com: r.divide_com || '', divide_pct: r.divide_pct || 50 });
+    H.abrirFolha('creditar', { reserva_id: r.id, qtd: String(prev || ''), previsto: prev, data: r.checkout && r.checkout <= hoje() ? r.checkout : hoje(), statusPts: E.num(r.status_pts_previstos) || pv.statusPts, somarStatus: true, divide_com: E.num(r.divide_pct) ? r.divide_com || '' : '', divide_pct: r.divide_pct || 50 });
   };
   A.creditarStatus = function () { st.f.somarStatus = !st.f.somarStatus; APP.render(); };
   A.creditarSalvar = function () {

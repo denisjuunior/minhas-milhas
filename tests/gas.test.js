@@ -851,3 +851,25 @@ test('leva 9.14: resumo diário completo, com status para o app, "enviar agora" 
   const st2 = JSON.parse(g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.config.find(c => c.id === 'resumo_status').valor);
   assert.equal(st2.ok, false); assert.match(st2.erro, /quebrou/);
 });
+
+test('leva 9.15: Acácio (privado) vê a parte dele na conta do Denilson — saldo inicial e reserva dividida — e o dono continua vendo', () => {
+  const fut = Math.floor(Date.now() / 1000) + 3600;
+  const tokens = Object.assign(tokOk(fut), { 'T-ACA': { aud: 'cid.apps.googleusercontent.com', email: 'acacio@exemplo.com', email_verified: 'true', exp: String(fut) } });
+  const g = criarAmbiente({ tokens }); g.setup();
+  const t = () => new Date(Date.now() + 5000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'acacio@exemplo.com', acesso: 'proprio', privado: true, atualizado_em: t() } },
+    { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_eu', programa_id: 'p_accor', atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'si', conta_id: 'c_eu', data: '2026-12-01', tipo: 'saldo_inicial', pontos: 7000, atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'sp', conta_id: 'c_eu', data: '2026-12-01', tipo: 'saldo_inicial', pontos: 5000, origem: 'parte', divide_com: 'm_aca', divide_pts: 5000, atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'rs', conta_id: 'c_eu', data: '2026-12-03', tipo: 'debito', pontos: 2000, origem: 'resgate', divide_com: 'm_aca', divide_pts: 1000, atualizado_em: t() } },
+    { tabela: 'reservas', registro: { id: 'h1', membro_id: 'm_eu', programa_id: 'p_accor', hotel: 'Ibis', checkin: '2026-12-10', checkout: '2026-12-11', pts_usados: 2000, divide_com: 'm_aca', resgate_parte: 1000, divide_pct: '', mov_resgate: 'rs', atualizado_em: t() } }] });
+  const dono = g.post({ token: 'T-OK', acao: 'pull' }).dados;
+  assert.deepEqual(dono.movimentos.filter(m => m.conta_id === 'c_eu').map(m => m.id).sort(), ['rs', 'si', 'sp']);
+  assert.equal(dono.movimentos.find(m => m.id === 'rs').divide_pts, 1000); assert.equal(dono.reservas[0].resgate_parte, 1000);
+  const dele = g.post({ token: 'T-ACA', acao: 'pull' }).dados;
+  assert.deepEqual(dele.movimentos.map(m => m.id).sort(), ['rs', 'sp'], 'só os lançamentos com parte dele');
+  assert.ok(dele.contas.some(c => c.id === 'c_eu')); assert.ok(dele.reservas.some(r => r.id === 'h1'));
+  const res = g.MMEngine.resumo(dele, '2026-12-07'), v = g.MMEngine.visaoMembro(res, dele, 'm_aca');
+  assert.equal(v.find(x => x.conta.id === 'c_eu').calc.saldo, 4000);
+});

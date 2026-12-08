@@ -266,7 +266,12 @@
       h += '<div class="vazio">' + ic('carteira', 40, '#B9A8F5', 1.5) + '<span>Comece informando quanto você e a sua família têm hoje em cada programa.</span><button class="btn" data-a="inicial">Cadastrar saldo atual</button></div>';
     } else {
       h += '<div class="lista">' + lista.map(function (g) {
-        var sub = ms.length > 1 && !filtro ? g.partes.sort(function (a, b) { return porOrdem(a.membro, b.membro); }).map(function (x) { return esc(x.membro.nome) + ' ' + pts(x.calc.saldo); }).join(' · ') : (g.partes[0].naContaDe ? 'parte dividida, na conta de ' + esc(g.partes[0].naContaDe.nome) : regraCurta(g.partes[0]) + (g.partes[0].partesOutros ? ' · ' + pts(g.partes[0].partesOutros) + ' são de outra pessoa' : ''));
+        var sub = ms.length > 1 && !filtro ? g.partes.sort(function (a, b) { return porOrdem(a.membro, b.membro); }).map(function (x) {
+            // leva 9.15: conta com pontos de outra pessoa dentro → mostra cada parte
+            var pd = E.partesDivididas ? E.partesDivididas(S.db.movimentos.filter(function (m) { return m.conta_id === x.conta.id; })) : {}, fora = 0, txt = [];
+            Object.keys(pd).forEach(function (k) { if (k !== x.membro.id && pd[k]) { fora += pd[k]; var o = membro(k); txt.push(esc(o ? o.nome : '?') + ' ' + pts(pd[k])); } });
+            return esc(x.membro.nome) + ' ' + pts(x.calc.saldo - fora) + (txt.length ? ' · ' + txt.join(' · ') + ' <span style="opacity:.75">(na conta de ' + esc(x.membro.nome) + ')</span>' : '');
+          }).join(' · ') : (g.partes[0].naContaDe ? 'parte dividida, na conta de ' + esc(g.partes[0].naContaDe.nome) : regraCurta(g.partes[0]) + (g.partes[0].partesOutros ? ' · ' + pts(g.partes[0].partesOutros) + ' são de outra pessoa' : ''));
         // tocar no saldo abre o extrato; o lápis discreto leva aos ajustes do programa
         return '<div class="linha linha-prog"><button class="linha-abrir" data-a="verExtrato" data-id="' + esc(g.p.id) + '" aria-label="Extrato de ' + esc(g.p.nome) + '">' + tile(g.p) + '<span class="meio"><span class="n">' + nomeProg(g.p) + '</span><span class="s">' + sub + atualizado(g) + '</span></span><span class="v num">' + pts(g.total) + '</span></button>' +
           '<button class="lapis" data-a="ir" data-t="programa" data-id="' + esc(g.p.id) + '" aria-label="Ajustes de ' + esc(g.p.nome) + '" title="Ajustes do programa">' + ic('editar', 15) + '</button></div>';
@@ -496,10 +501,16 @@
     var origens = ent ? ORIGENS_ENT : ORIGENS_SAI;
     h += '<div class="chips">' + origens.map(function (o) { return '<button class="chip peq ' + (f.origem === o[0] ? 'on' : '') + '" data-a="fOrigem" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     var outrasPessoas = ms.filter(function (m) { return m.id !== f.membro; });
-    if (ent && outrasPessoas.length) {
-      h += '<div class="lado"><div class="campo"><label class="lbl" for="ldv">Dividir com</label><select id="ldv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outrasPessoas.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
-        (f.divide_com ? '<div class="campo"><label class="lbl" for="ldp">Parte dele(a) (%)</label><input id="ldp" inputmode="numeric" data-f="divide_pct" data-live="1" value="' + esc(f.divide_pct) + '"></div>' : '<div></div>') + '</div>';
-      if (f.divide_com && qtd > 0) { var parte = Math.floor(qtd * Math.max(0, Math.min(100, E.num(f.divide_pct))) / 100); h += '<p style="margin:0;font-size:12px;color:var(--suave)">Os pontos entram na conta de ' + esc((membro(f.membro) || {}).nome || '') + '; ' + pts(parte) + ' ficam marcados como de ' + esc((membro(f.divide_com) || {}).nome || '') + '.</p>'; }
+    if (outrasPessoas.length) {   // leva 9.15: entradas e saídas, em % ou em pontos
+      var emPts = f.divide_modo === 'pts';
+      h += '<div class="lado"><div class="campo"><label class="lbl" for="ldv">' + (ent ? 'Dividir com' : 'Sai também da parte de') + '</label><select id="ldv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outrasPessoas.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
+        (f.divide_com ? '<div class="campo"><span class="lbl" style="display:flex;justify-content:space-between;align-items:center">Parte dele(a)<span class="seg" style="display:inline-grid;grid-template-columns:1fr 1fr;width:92px;height:26px;padding:2px"><button class="' + (!emPts ? 'on' : '') + '" style="font-size:11px;padding:0" data-a="divModo" data-v="pct">%</button><button class="' + (emPts ? 'on' : '') + '" style="font-size:11px;padding:0" data-a="divModo" data-v="pts">pts</button></span></span>' +
+          (emPts ? '<input id="ldp" inputmode="numeric" data-f="divide_pts" data-live="1" value="' + esc(f.divide_pts || '') + '" placeholder="' + (qtd ? pts(Math.floor(qtd / 2)) : '1.000') + '" aria-label="Parte dele(a) em pontos">' : '<input id="ldp" inputmode="numeric" data-f="divide_pct" data-live="1" value="' + esc(f.divide_pct) + '" aria-label="Parte dele(a) em %">') + '</div>' : '<div></div>') + '</div>';
+      if (f.divide_com && qtd > 0) {
+        var parte = E.parteMov({ divide_com: f.divide_com, pontos: qtd, divide_pts: emPts ? Number(String(f.divide_pts || '').replace(/\D/g, '')) : 0, divide_pct: emPts ? 0 : Math.max(0, Math.min(100, E.num(f.divide_pct))) });
+        var nm = esc((membro(f.membro) || {}).nome || ''), no = esc((membro(f.divide_com) || {}).nome || '');
+        h += '<p style="margin:0;font-size:12px;color:var(--suave)">' + (ent ? 'Os pontos entram na conta de ' + nm + '; ' + pts(parte) + ' ficam marcados como de ' + no + '.' : 'Saem ' + pts(qtd) + ' da conta de ' + nm + ': ' + pts(parte) + ' da parte de ' + no + ' e ' + pts(qtd - parte) + ' de ' + nm + '.') + '</p>';
+      }
     }
     if (ent && exp) {
       h += '<div class="regra" style="background:' + (exp.venc ? 'var(--fundo2)' : claro(p.cor)) + '">' + ic('relogio', 16) + '<span>' + esc(f.alterarValidade && E.valida(f.validade) ? 'Vence em ' + E.dataBR(f.validade) + ' (data informada).' : exp.texto) + ' <button data-a="alterarValidade" style="border:none;background:none;color:var(--roxo);font-weight:700;padding:0;font-size:12px">' + (f.alterarValidade ? 'usar a regra' : 'alterar') + '</button></span></div>';
@@ -582,6 +593,7 @@
 
     lancar: function (d) { st.verTodosProgs = false; abrirFolha('lancar', novoLancar(d || {})); },
     verTodosProgs: function () { st.verTodosProgs = true; render(); },
+    divModo: function (d) { st.f.divide_modo = d.v; render(); },
     sentido: function (d) { st.f.sentido = d.v; st.f.origem = d.v === 'entrada' ? 'cartao' : 'resgate'; render(); },
     fMembro: function (d) { st.f.membro = d.id; render(); },
     fPrograma: function (d) { st.f.programa = d.id; render(); },
@@ -601,7 +613,9 @@
         id: S.novoId('mv'), conta_id: c.id, data: f.data, tipo: tipo, pontos: q, origem: f.origem,
         descricao: String(f.descricao || '').trim(), validade: ent && f.alterarValidade && E.valida(f.validade) ? f.validade : '',
         atividade: ent ? true : (f.origem === 'resgate' || f.origem === 'transferencia'), valor_pago: ent && E.num(f.valor_pago) > 0 ? E.num(f.valor_pago) : '',
-        divide_com: ent && f.divide_com && f.divide_com !== f.membro ? f.divide_com : '', divide_pct: ent && f.divide_com && f.divide_com !== f.membro ? (Math.max(1, Math.min(100, E.num(f.divide_pct))) || 50) : ''
+        divide_com: f.divide_com && f.divide_com !== f.membro ? f.divide_com : '',
+        divide_pct: f.divide_com && f.divide_com !== f.membro && f.divide_modo !== 'pts' ? (Math.max(1, Math.min(100, E.num(f.divide_pct))) || 50) : '',
+        divide_pts: f.divide_com && f.divide_com !== f.membro && f.divide_modo === 'pts' ? (Math.min(q, Number(String(f.divide_pts || '').replace(/\D/g, ''))) || Math.floor(q / 2)) : ''
       });
       try { localStorage.setItem('mm_ultimo', JSON.stringify({ m: f.membro, p: f.programa })); } catch (e) {}
       var p = programa(f.programa), cIni = contaDe(f.membro, f.programa), corte = cIni ? E.cortesSaldoInicial(S.db.movimentos.filter(function (m) { return m.conta_id === cIni.id; }))[cIni.id] : '';

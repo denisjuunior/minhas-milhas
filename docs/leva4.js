@@ -429,9 +429,30 @@
         else bloco += '<div class="aviso azul" style="padding:8px 12px"><span>Os <b>' + pts(f.pts_usados) + ' pts</b> saem do saldo de ' + quem + ' no ' + esc(p.nome) + ' em ' + E.dataBR(f.reservado_em) + ' (data da reserva).</span></div>';
       }
     }
+    bloco += blocoDividirReserva(f);
     var alvo = '<div class="campo"><span class="lbl">Categoria do hotel';
     return html.indexOf(alvo) >= 0 ? html.replace(alvo, bloco + alvo) : antesDoSalvar(html, 'reservaSalvar', bloco);
   };
+  /* Leva 9.15: conta dividida (ex.: ALL Signature com o Acácio) — quanto dos pontos usados sai da parte dele e se os pontos ganhos também se dividem. */
+  function blocoDividirReserva(f) {
+    var outros = H.membros().filter(function (m) { return m.id !== f.membro_id; });
+    if (!outros.length) return '';
+    if (f.divGanho === undefined) f.divGanho = !!(f.divide_com && E.num(f.divide_pct));
+    var usados = f.comPontos ? Math.floor(E.num(f.pts_usados)) : 0;
+    var h = '<div class="campo" data-dividir-reserva="1"><label class="lbl" for="rdv">Dividir com (conta compartilhada)</label><select id="rdv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outros.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>';
+    if (!f.divide_com) return h;
+    var no = esc((H.membro(f.divide_com) || {}).nome || ''), eu = esc((H.membro(f.membro_id) || {}).nome || '');
+    if (usados) {
+      if (f.resgate_parte === undefined || f.resgate_parte === '') f.resgate_parte = String(Math.floor(usados / 2));
+      var pr = Math.min(usados, Number(String(f.resgate_parte).replace(/\D/g, '')) || 0);
+      h += '<div class="lado">' + campo('rdp', 'Da parte de ' + no + ' (pts)', inp('rdp', 'resgate_parte', f.resgate_parte, 'inputmode="numeric" data-live="1" placeholder="' + Math.floor(usados / 2) + '"')) +
+        '<div class="campo"><span class="lbl">&nbsp;</span><span style="font-size:12.5px;color:var(--suave);line-height:1.4">' + no + ': −' + pts(pr) + ' · ' + eu + ': −' + pts(usados - pr) + '</span></div></div>';
+    }
+    h += '<div class="trava"><span>Dividir também os pontos que a reserva render<small>Na regra geral só o titular ganha; ligado, uma parte do que creditar fica marcada como de ' + no + '</small></span>' + sw('reservaDivGanho', f.divGanho, 'Dividir os pontos ganhos') + '</div>';
+    if (f.divGanho) h += campo('rdg', 'Parte de ' + no + ' nos pontos ganhos (%)', inp('rdg', 'divide_pct', f.divide_pct || 50, 'inputmode="numeric" placeholder="50"'));
+    return h;
+  }
+  A.reservaDivGanho = function () { st.f.divGanho = !st.f.divGanho; if (st.f.divGanho && !E.num(st.f.divide_pct)) st.f.divide_pct = 50; APP.render(); };
   A.reservaDescontar = function () { st.f.descontar = !st.f.descontar; APP.render(); };
   A.reservaComPontos = function () { st.f.comPontos = !st.f.comPontos; if (!st.f.comPontos) { st.f.pts_usados = ''; st.f.valor_pontos = ''; } APP.render(); };
   var reservaSalvar = A.reservaSalvar;
@@ -446,14 +467,19 @@
     var r = id ? porId('reservas', id) : (S.db.reservas.length > antes ? S.db.reservas[S.db.reservas.length - 1] : null);
     if (!r) return;
     var p = H.programa(r.programa_id), conta = H.contaDe(r.membro_id, r.programa_id) || {};
-    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '', descontar: descontar, reservado_em: quando });
+    var dv = f.divide_com && f.divide_com !== r.membro_id ? f.divide_com : '';
+    var rParte = dv && usados ? Math.min(usados, Number(String(f.resgate_parte === undefined || f.resgate_parte === '' ? Math.floor(usados / 2) : f.resgate_parte).replace(/\D/g, '')) || 0) : 0;
+    var ganhoPct = dv && (f.divGanho === undefined ? E.num(f.divide_pct) : f.divGanho) ? (Math.max(1, Math.min(100, E.num(f.divide_pct))) || 50) : '';
+    var novo = Object.assign({}, r, { tipo: r.tipo || 'hotel', pts_usados: usados || '', valor_pontos: abatido || '', descontar: descontar, reservado_em: quando,
+      divide_com: dv && (rParte || ganhoPct) ? dv : '', divide_pct: ganhoPct, resgate_parte: rParte || '' });
     var pv = E.previsaoReserva(novo, p, conta);
     novo.pts_previstos = pv.total; novo.status_pts_previstos = pv.statusPts;
     // resgate dos pontos usados na reserva
     var mov = r.mov_resgate && porId('movimentos', r.mov_resgate);
     if (descontar) {
       var c = H.garantirConta(r.membro_id, r.programa_id);
-      var m = S.salvar('movimentos', Object.assign({}, mov || { id: S.novoId('mv'), data: hoje() }, quando ? { data: quando } : {}, { conta_id: c.id, tipo: 'debito', pontos: usados, origem: 'resgate', descricao: 'Reserva ' + (r.hotel || '') + ' (pago com pontos)', atividade: true, excluido: false }));
+      var m = S.salvar('movimentos', Object.assign({}, mov || { id: S.novoId('mv'), data: hoje() }, quando ? { data: quando } : {}, { conta_id: c.id, tipo: 'debito', pontos: usados, origem: 'resgate', descricao: 'Reserva ' + (r.hotel || '') + ' (pago com pontos)', atividade: true, excluido: false,
+        divide_com: rParte ? dv : '', divide_pts: rParte || '', divide_pct: '' }));
       novo.mov_resgate = m.id;
     } else if (mov && E.vivo(mov)) { S.excluir('movimentos', mov.id); novo.mov_resgate = ''; }
     S.salvar('reservas', novo);
@@ -561,7 +587,7 @@
   /* Pontos mostram 18.000. Valores funcionam como no app do banco: os números entram pela direita
      (digite 30960 → 309,60), sem precisar digitar a vírgula. Por baixo fica o número puro (18000 / 309.6). */
   var MASK_BRL = { valor: 1, valor_mes: 1, valor_pago: 1, valor_pontos: 1, anuidade: 1, anuidade_mensal: 1, uso_valor: 1 };
-  var MASK_PTS = { pts_mes: 1, pts_usados: 1, pts_manual: 1 };
+  var MASK_PTS = { pts_mes: 1, pts_usados: 1, pts_manual: 1, resgate_parte: 1 };
   function tipoMascara(el) {
     if (!el.dataset || !el.dataset.f || el.dataset.c || el.tagName !== 'INPUT') return '';
     var k = el.dataset.f;
@@ -623,7 +649,7 @@
   function ext() { if (!st.ext) st.ext = Object.assign({ preset: '12m', programa: '' }, periodoPreset('12m')); return st.ext; }
   var NOME_ORIGEM = { cartao: 'Cartão', clube: 'Clube', compra: 'Compra de pontos', bonus: 'Bônus', transferencia: 'Transferência', atividade: 'Estadia / voo', resgate: 'Resgate', parceiro: 'Parceiro', ajuste: 'Ajuste' };
   function rotuloMov(l) {
-    if (l.tipo === 'saldo_inicial') return 'Saldo informado';
+    if (l.tipo === 'saldo_inicial') return l.origem === 'parte' && l.descricao ? l.descricao : 'Saldo informado';
     if (l.tipo === 'expirou') return 'Pontos expirados';
     var o = NOME_ORIGEM[l.origem] || (l.tipo === 'debito' ? 'Saída' : 'Crédito');
     return l.descricao && l.descricao !== o ? o + ' · ' + l.descricao : o;
@@ -650,11 +676,12 @@
     if (!r.contas.length) return h + '<div class="vazio">' + ic('extrato', 40, '#C5B8F5', 1.5) + '<span>Nenhum lançamento nesse filtro.</span></div></article>';
     r.contas.forEach(function (c) {
       var p = c.programa, pc = p.cor || cor;
-      h += '<section class="dx-conta" style="--pc:' + esc(pc) + '"><div class="dx-conta-cab"><div style="display:flex;gap:10px;align-items:center">' + H.tile(p, 34, 10) + '<div><b>' + esc(p.nome) + (p.empresa ? ' <small>· ' + esc(p.empresa) + '</small>' : '') + '</b><span>' + esc(c.membro.nome) + (c.conta && c.conta.numero ? ' · nº ' + esc(c.conta.numero) : '') + '</span></div></div><div class="dx-final"><span>Saldo</span><b class="num">' + pts(c.final) + '</b></div></div>';
+      h += '<section class="dx-conta" style="--pc:' + esc(pc) + '"><div class="dx-conta-cab"><div style="display:flex;gap:10px;align-items:center">' + H.tile(p, 34, 10) + '<div><b>' + esc(p.nome) + (p.empresa ? ' <small>· ' + esc(p.empresa) + '</small>' : '') + '</b><span>' + esc(c.membro.nome) + (c.naContaDe ? ' · parte guardada na conta de ' + esc(c.naContaDe.nome) : '') + (c.conta && c.conta.numero ? ' · nº ' + esc(c.conta.numero) : '') + '</span></div></div><div class="dx-final"><span>Saldo</span><b class="num">' + pts(c.final) + '</b></div></div>';
       h += '<table class="dx-tab"><thead><tr><th>Data</th><th>Lançamento</th><th class="n">Entrada</th><th class="n">Saída</th><th class="n">Saldo</th></tr></thead><tbody>';
       h += '<tr class="dx-ant"><td>' + (r.de > '1900-01-01' ? E.dataBR(E.addDias(r.de, -1)) : '') + '</td><td>Saldo anterior</td><td></td><td></td><td class="n num">' + pts(c.anterior) + '</td></tr>';
       c.linhas.forEach(function (l) {
-        var div = l.divide_com && H.membro(l.divide_com) ? ' <small>(' + l.divide_pct + '% de ' + esc(H.membro(l.divide_com).nome) + ')</small>' : '';
+        if (l.total_lancamento && l.total_lancamento !== l.parte) l = Object.assign({}, l, { descricao: (l.descricao ? l.descricao + ' · ' : '') + 'parte de ' + pts(l.parte) + ' de um lançamento de ' + pts(l.total_lancamento) });
+        var div = l.divide_com && H.membro(l.divide_com) && l.parte ? ' <small>(' + pts(l.parte) + (l.divide_pts ? '' : ' = ' + l.divide_pct + '%') + (l.saida ? ' da parte de ' : ' de ') + esc(H.membro(l.divide_com).nome) + ')</small>' : '';
         h += '<tr><td>' + E.dataBR(l.data) + '</td><td>' + esc(rotuloMov(l)) + div + (l.valor_pago ? ' <small>· pago ' + brl(l.valor_pago) + '</small>' : '') + '</td><td class="n num ent">' + (l.entrada ? '+' + pts(l.entrada) : '') + '</td><td class="n num sai">' + (l.saida ? '−' + pts(l.saida) : '') + '</td><td class="n num">' + pts(l.saldo) + '</td></tr>';
       });
       h += '</tbody><tfoot><tr><td></td><td>Totais do período</td><td class="n num ent">+' + pts(c.entradas) + '</td><td class="n num sai">−' + pts(c.saidas) + '</td><td class="n num"><b>' + pts(c.final) + '</b></td></tr></tfoot></table>';

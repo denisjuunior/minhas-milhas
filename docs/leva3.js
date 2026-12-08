@@ -101,7 +101,7 @@
     var movs0 = S.db.movimentos.filter(function (m) { return m.conta_id === ctx.x.conta.id; });
     var partes = E.partesDivididas(movs0), ks = Object.keys(partes).filter(function (k) { return k !== ctx.x.membro.id && partes[k] > 0; });
     if (!ks.length) return '';
-    return '<div class="aviso azul" style="padding:8px 12px">' + ic('familia', 18) + '<span>Desse saldo, ' + ks.map(function (k) { var m = H.membro(k); return '<b class="num">' + pts(partes[k]) + '</b> são de ' + esc(m ? m.nome : '?'); }).join(', ') + ' (clube/estadias divididos). Sua parte: <b class="num">' + pts(ctx.x.calc.saldo - ks.reduce(function (s, k) { return s + partes[k]; }, 0)) + '</b>.</span></div>';
+    return '<div class="aviso azul" style="padding:8px 12px">' + ic('familia', 18) + '<span>Desse saldo, ' + ks.map(function (k) { var m = H.membro(k); return '<b class="num">' + pts(partes[k]) + '</b> são de ' + esc(m ? m.nome : '?'); }).join(', ') + ' (conta dividida). Parte de ' + esc(ctx.x.membro.nome) + ': <b class="num">' + pts(ctx.x.calc.saldo - ks.reduce(function (s, k) { return s + partes[k]; }, 0)) + '</b>.</span></div>';
   });
   APP.gancho('conta', function (ctx) {
     var c = ctx.x.conta, movs = S.db.movimentos.filter(function (m) { return m.conta_id === c.id; });

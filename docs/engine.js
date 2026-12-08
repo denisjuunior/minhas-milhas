@@ -329,12 +329,20 @@
 
   /* Divisão de pontos (ex.: clube ALL Signature dividido com outra pessoa).
      Os pontos ficam na conta do titular; aqui se calcula quanto é de cada um. */
+  /* Leva 9.15: a parte de outra pessoa num lançamento — em pontos fixos (divide_pts) ou em % (divide_pct). */
+  function parteMov(m) {
+    if (!m || !m.divide_com) return 0;
+    var p = Math.abs(num(m.pontos)), fx = num(m.divide_pts);
+    if (fx > 0) return Math.min(Math.floor(fx), p);
+    var pct = num(m.divide_pct); return pct > 0 ? Math.floor(p * Math.min(100, pct) / 100) : 0;
+  }
+  /* Entradas divididas somam na parte da pessoa; saídas divididas (ex.: reserva paga com pontos, metade de cada um) descontam dela. */
   function partesDivididas(movs) {
     var partes = {};
     semAntigos((movs || []).filter(vivo)).forEach(function (m) {
-      if (m.tipo !== 'credito' && m.tipo !== 'saldo_inicial') return;
-      if (!m.divide_com || !(num(m.divide_pct) > 0)) return;
-      partes[m.divide_com] = (partes[m.divide_com] || 0) + Math.floor(num(m.pontos) * num(m.divide_pct) / 100);
+      var v = parteMov(m); if (!v) return;
+      if (m.tipo === 'credito' || m.tipo === 'saldo_inicial') partes[m.divide_com] = (partes[m.divide_com] || 0) + v;
+      else if (m.tipo === 'debito' || m.tipo === 'expirou') partes[m.divide_com] = (partes[m.divide_com] || 0) - v;
     });
     return partes;
   }
@@ -535,13 +543,12 @@
     semAntigos(movsVivos).forEach(function (m) {
       var c = contas[m.conta_id]; if (!c) return;
       if (m.data < ini || m.data > hoje || m.tipo !== 'credito') return;
-      var fator = 1, pct = (m.divide_com && num(m.divide_pct) > 0) ? num(m.divide_pct) / 100 : 0;
+      var parteOutro = parteMov(m), pct = num(m.pontos) > 0 ? parteOutro / num(m.pontos) : 0, fator = 1;
       if (filtroMembro) {
         if (c.membro_id === filtroMembro) fator = 1 - pct;
         else if (m.divide_com === filtroMembro) fator = pct;
         else return;
       }
-      var parteOutro = Math.floor(num(m.pontos) * pct);
       var ptsAqui = !filtroMembro ? num(m.pontos) : (c.membro_id === filtroMembro ? num(m.pontos) - parteOutro : parteOutro);
       if (m.origem !== 'transferencia') pontos += ptsAqui;
       if (m.origem === 'clube') clubes += num(m.valor_pago) * fator; else compras += num(m.valor_pago) * fator;
@@ -640,7 +647,7 @@
         if (m.data < de) { anterior += v; return; }
         if (m.data > ate) return;
         if (v >= 0) entradas += v; else saidas -= v;
-        linhas.push({ data: m.data, tipo: m.tipo, origem: m.origem || '', descricao: m.descricao || '', pontos: Math.abs(num(m.pontos)), entrada: v >= 0 ? v : 0, saida: v < 0 ? -v : 0, saldo: 0, divide_com: m.divide_com || '', divide_pct: num(m.divide_pct), valor_pago: num(m.valor_pago) });
+        linhas.push({ data: m.data, tipo: m.tipo, origem: m.origem || '', descricao: m.descricao || '', pontos: Math.abs(num(m.pontos)), entrada: v >= 0 ? v : 0, saida: v < 0 ? -v : 0, saldo: 0, divide_com: m.divide_com || '', divide_pct: num(m.divide_pct), divide_pts: num(m.divide_pts), parte: parteMov(m), valor_pago: num(m.valor_pago) });
       });
       var corr = anterior; linhas.forEach(function (l) { corr += l.entrada - l.saida; l.saldo = corr; });
       var calc = conta((porConta[c.id] || []).filter(function (m) { return m.data <= ate; }), c, progs[c.programa_id], cfg, ate);
@@ -648,7 +655,25 @@
       var aVencer = calc.lotes.filter(function (l) { return l.venc && !l.vencido && l.venc <= limite; }).map(function (l) { return { venc: l.venc, pontos: l.restante }; });
       return { conta: c, programa: progs[c.programa_id], membro: membros[c.membro_id], anterior: anterior, entradas: entradas, saidas: saidas, final: corr, linhas: linhas, aVencer: aVencer, vencidos: calc.vencidos, protegido: calc.protegido };
     }).filter(function (x) { return x.linhas.length || x.anterior || x.final; });
-    contas.sort(function (a, b) { return String(a.membro.nome).localeCompare(String(b.membro.nome)) || String(a.programa.nome).localeCompare(String(b.programa.nome)); });
+    // leva 9.15: extrato de uma pessoa inclui a parte dela guardada na conta de outra (ex.: Acácio na Accor do Denilson) — para prestar contas
+    if (filtro.membro && membros[filtro.membro]) (db.contas || []).filter(vivo).forEach(function (c) {
+      if (c.membro_id === filtro.membro || !progs[c.programa_id] || (filtro.programa && c.programa_id !== filtro.programa)) return;
+      var movs = ordenarMovs(porConta[c.id] || []).filter(function (m) { return m.divide_com === filtro.membro && parteMov(m); });
+      if (!movs.length) return;
+      var anterior = 0, entradas = 0, saidas = 0, linhas = [];
+      movs.forEach(function (m) {
+        var parte = parteMov(m), v = (m.tipo === 'credito' || m.tipo === 'saldo_inicial') ? parte : (m.tipo === 'debito' || m.tipo === 'expirou') ? -parte : 0;
+        if (!v) return;
+        if (m.data < de) { anterior += v; return; }
+        if (m.data > ate) return;
+        if (v >= 0) entradas += v; else saidas -= v;
+        linhas.push({ data: m.data, tipo: m.tipo, origem: m.origem || '', descricao: m.descricao || '', pontos: Math.abs(num(m.pontos)), entrada: v >= 0 ? v : 0, saida: v < 0 ? -v : 0, saldo: 0,
+          divide_com: '', total_lancamento: Math.abs(num(m.pontos)), parte: parte, valor_pago: m.valor_pago && num(m.pontos) ? num(m.valor_pago) * parte / num(m.pontos) : 0 });
+      });
+      var corr = anterior; linhas.forEach(function (l) { corr += l.entrada - l.saida; l.saldo = corr; });
+      if (linhas.length || anterior || corr) contas.push({ conta: c, programa: progs[c.programa_id], membro: membros[filtro.membro], naContaDe: membros[c.membro_id], anterior: anterior, entradas: entradas, saidas: saidas, final: corr, linhas: linhas, aVencer: [], vencidos: 0, protegido: '' });
+    });
+    contas.sort(function (a, b) { return String(a.membro.nome).localeCompare(String(b.membro.nome)) || String(a.programa.nome).localeCompare(String(b.programa.nome)) || (a.naContaDe ? 1 : 0) - (b.naContaDe ? 1 : 0); });
     return { de: de, ate: ate, contas: contas, total: contas.reduce(function (s, x) { return s + x.final; }, 0), entradas: contas.reduce(function (s, x) { return s + x.entradas; }, 0), saidas: contas.reduce(function (s, x) { return s + x.saidas; }, 0) };
   }
 
@@ -881,7 +906,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });
