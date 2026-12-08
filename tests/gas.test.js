@@ -873,3 +873,19 @@ test('leva 9.15: Acácio (privado) vê a parte dele na conta do Denilson — sal
   const res = g.MMEngine.resumo(dele, '2026-12-07'), v = g.MMEngine.visaoMembro(res, dele, 'm_aca');
   assert.equal(v.find(x => x.conta.id === 'c_eu').calc.saldo, 4000);
 });
+
+test('leva 9.16: "smiles" comum não vira notícia de milhas; sem a IA mostra o motivo e só o que fala de milhas/pontos', () => {
+  const agora = new Date().toUTCString();
+  const rss = '<rss><channel>' + [
+    ['Barrow smiles all the way to third term in Gambia', 'Election news', 'https://x/gambia'],
+    ['Smiles libera passagens para Lisboa', 'Promoção de passagens', 'https://x/smiles'],
+    ['Livelo dá 100% de bônus na transferência para a Smiles', 'Até amanhã', 'https://x/livelo'],
+    ['United Nations meets today', 'world news', 'https://x/un']].map(i => '<item><title>' + i[0] + '</title><link>' + i[2] + '</link><pubDate>' + agora + '</pubDate><description>' + i[1] + '</description></item>').join('') + '</channel></rss>';
+  const g = amb({ props: { GEMINI_KEY: 'k' }, feeds: { 'passageirodeprimeira.com/feed': rss }, gemini: () => { throw new Error('cota do Gemini esgotada'); } });
+  g.setup();
+  const r = g.post({ token: 'T-OK', acao: 'noticias_rss', programas: ['Smiles'], forcar: true });
+  const links = r.itens.map(i => i.fonte);
+  assert.ok(!links.includes('https://x/gambia') && !links.includes('https://x/un'), JSON.stringify(links));
+  assert.ok(links.includes('https://x/livelo'));
+  assert.equal(r.organizado, false); assert.ok(r.motivo);
+});

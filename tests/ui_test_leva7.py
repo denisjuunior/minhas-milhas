@@ -119,7 +119,7 @@ try:
         ok(pg.evaluate("__chamadas[0].acao") == 'noticias_rss', 'Atualizar lê os sites (RSS), sem pesquisa paga')
         ok('EN' in t and 'One Mile at a Time' in t, 'matéria em inglês aparece traduzida com selo EN e a fonte')
         ok('US$ 4.500 (≈ R$ 22.500)' in t and 'cada 1.000 pts vale R$ 375,00' in t, 'converte o preço em dólar e calcula o valor do milheiro (R$ 375)')
-        ok('Fontes lidas: 2 de 3' in t and '87 matérias' in t, 'mostra quantas fontes responderam')
+        ok('2 de 3 fontes' in t, 'mostra quantas fontes responderam')
         r = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_livelo'&&r.destino_id==='p_smiles')")
         ok(r['bonus_atual'] == 100, 'promoção achada nos sites já entra no caminho Livelo → Smiles (Potencial)')
         pg.click('[data-a="notAmpla"]'); pg.wait_for_timeout(400)

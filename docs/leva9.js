@@ -530,8 +530,9 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.16.0';
+  var API_MIN = '1.17.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
+  H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {
     if (!admin() || S.meta.modo === 'local' || !S.meta.ultimaSync || !versaoMenor(S.meta.versaoApi, API_MIN)) return '';
     return '<div class="aviso ambar"><span class="tag" style="background:var(--ambar)">!</span><span><b>Atualize o servidor</b>: o Apps Script publicado' + (S.meta.versaoApi ? ' (versão ' + esc(S.meta.versaoApi) + ')' : '') + ' é mais antigo que o app. Substitua o Code.gs e o Engine.gs, rode o setup e publique uma <b>nova versão</b> da implantação — senão funções novas dão “ação desconhecida”.</span></div>';

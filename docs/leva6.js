@@ -287,7 +287,7 @@
     h += '<div class="chips"><button class="chip ' + (aba === 'painel' ? 'on' : '') + '" data-a="promoAba" data-v="painel">Agora</button><button class="chip ' + (aba === 'hist' ? 'on' : '') + '" data-a="promoAba" data-v="hist">Histórico (' + historico().length + ')</button></div>';
     if (aba === 'hist') return h + telaHistorico() + '</main>';
     var a = analisar();
-    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">O app lê todo dia os sites de milhas (Passageiro de Primeira, Pontos pra Voar, Melhores Destinos e outros) e a IA separa as transferências bonificadas. “Pesquisa ampla” pesquisa a fundo na internet (usa o Claude, se configurado). As que estão em vigor entram sozinhas no bônus dos caminhos — e o <b>Potencial</b> já calcula com elas. Tudo fica guardado no histórico (aba “Promocoes” da planilha).' + (g.data ? ' Última busca: ' + E.dataBR(g.data) + nomeProvedor(g.provedor) + '.' : '') + '</p>';
+    if (g.data) h += '<p style="margin:0;font-size:11.5px;color:var(--cinza)">Última busca: ' + E.dataBR(g.data) + nomeProvedor(g.provedor) + '</p>';
     if (!g.data && !historico().length) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>Toque em “Buscar agora”. Depois o app busca sozinho uma vez por dia.</span></div></main>';
     var bloco = function (tit, l, tipo) { return l.length ? '<h2 style="margin:8px 0 0;font-size:16px">' + tit + ' <span style="color:var(--cinza);font-weight:600">(' + l.length + ')</span></h2>' + l.map(function (x) { return cartaoPromo(x, tipo); }).join('') : ''; };
     h += bloco('Em vigor', a.vigentes, 'vig') + bloco('Anunciadas', a.proximas, 'prox') + bloco('Últimos 12 meses', a.anteriores, 'ant');
@@ -682,13 +682,14 @@
     var pedido = ampla ? S.ia('ia_noticias', { programas: progs.concat(bancos), amplo: true }) : S.ia('noticias_rss', { programas: progs.concat(bancos), forcar: !silencioso });
     return pedido.then(function (r) {
       st.notBuscando = false;
-      var n = guardarNoticias(r.itens, { lido_em: new Date().toISOString(), provedor: r.provedor || '', fontes: r.fontes || (noticias().fontes || []), organizado: r.organizado !== false, lidas: r.lidas || 0 });
+      st.notErro = '';
+      var n = guardarNoticias(r.itens, { lido_em: new Date().toISOString(), provedor: r.provedor || '', fontes: r.fontes || (noticias().fontes || []), organizado: r.organizado !== false, motivo: r.motivo || '', lidas: r.lidas || 0 });
       var np = 0;
       if (r.promocoes && r.promocoes.length) { np = registrarPromos(r.promocoes, 'ia'); aplicarPromocoes(); S.salvar('config', { id: 'promocoes_ia', valor: JSON.stringify({ data: hoje(), fontes: (r.fontes || []).filter(function (f) { return f.ok; }).map(function (f) { return { url: '', titulo: f.nome }; }), provedor: r.provedor || '' }) }); }
       APP.render();
       if (!silencioso) H.toast((n ? n + ' novidade(s)' : 'Nada novo desde a última leitura') + (np ? ' · ' + np + ' promoção(ões) de transferência' : ''));
       return r;
-    }).catch(function (e) { st.notBuscando = false; marcarLimite(e); APP.render(); if (!silencioso) H.toast(e.message || 'Falha'); });
+    }).catch(function (e) { st.notBuscando = false; st.notErro = (e && e.message) || 'sem resposta do servidor'; marcarLimite(e); APP.render(); if (!silencioso) H.toast(e.message || 'Falha'); });
   }
   H.buscarNoticias = buscarNoticias;
   A.notBuscar = function () { buscarNoticias(false, false); };
@@ -698,14 +699,16 @@
   T.novidades = function () {
     var n = noticias(), f = st.notFiltro || '', custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
     var h = '<main class="tela"><div class="topo"><h1>Novidades</h1><button class="btn peq" data-a="notBuscar"' + (st.notBuscando ? ' disabled' : '') + '>' + ic('ia', 16, '#fff') + (st.notBuscando === 'rss' ? ' Lendo…' : ' Atualizar') + '</button></div>';
-    h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">O app lê os sites de milhas do Brasil e de fora (One Mile at a Time, View from the Wing, Frequent Miler, The Points Guy…) e a IA traduz e separa o que ajuda a <b>maximizar suas milhas</b>: transferências bonificadas, promoções, status match/challenge e resgates com ótimo custo-benefício — primeiro o que envolve os seus programas.' + (n.data ? ' Atualizado em ' + E.dataBR(n.data) + (isFinite(Date.parse(n.lido_em || '')) ? ' às ' + new Date(n.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') + nomeProvedor(n.provedor) + '. Atualiza sozinho ao abrir o app (a cada 3 h) e no servidor a cada 4 h, com e-mail quando aparece algo importante.' : '') + '</p>';
+    if (H.versaoMenor && S.meta.modo !== 'local' && S.meta.versaoApi && H.versaoMenor(S.meta.versaoApi, '1.17.0')) h += '<div class="aviso ambar" style="padding:8px 12px"><span>Servidor desatualizado (' + esc(S.meta.versaoApi) + '): as notícias de hoje podem não chegar. Publique o Code.gs novo.</span></div>';
+    if (st.notErro) h += '<div class="aviso vermelho" style="padding:8px 12px"><span>A última leitura falhou: ' + esc(st.notErro) + '</span></div>';
     var fs = n.fontes || [], fOk = fs.filter(function (x) { return x.ok; });
-    h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (fs.length ? '<details style="font-size:11.5px;color:var(--cinza);flex:1" data-fontes="1"><summary style="cursor:pointer">Fontes lidas: ' + fOk.length + ' de ' + fs.length + (n.lidas ? ' · ' + n.lidas + ' matérias' : '') + (n.organizado === false ? ' · sem organização da IA agora (mostrando pelo título)' : '') + '</summary>' +
-      '<div style="display:grid;gap:2px;margin-top:4px">' + fs.map(function (x) { return '<span>' + (x.ok ? '✓ ' : '✗ ') + esc(x.nome) + (x.ok ? ' — ' + x.itens + ' matéria(s)' + (x.recente ? ', a mais nova de ' + esc(x.recente) : '') : ' — não respondeu') + '</span>'; }).join('') + '</div></details>' : '<span style="flex:1"></span>') +
+    h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (fs.length ? '<details style="font-size:11.5px;color:var(--cinza);flex:1" data-fontes="1"><summary style="cursor:pointer">' + (n.data ? 'Atualizado ' + E.dataBR(n.data).slice(0, 5) + (isFinite(Date.parse(n.lido_em || '')) ? ' ' + new Date(n.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') + ' · ' : '') + fOk.length + ' de ' + fs.length + ' fontes</summary>' +
+      (n.lidas ? '<div style="margin-top:4px">' + n.lidas + ' matérias lidas' + (n.organizado === false ? ' · sem a IA nesta leitura' + (n.motivo ? ' (' + esc(n.motivo) + ')' : '') + ' — mostrando só o que fala de milhas/pontos' : '') + '</div>' : '') +
+      '<div style="display:grid;gap:2px;margin-top:4px">' + fs.map(function (x) { return '<span>' + (x.ok ? '✓ ' : '✗ ') + esc(x.nome) + (x.ok ? ' — ' + x.itens + ' matéria(s)' + (x.recente ? ', a mais nova de ' + esc(x.recente) : '') : ' — não respondeu') + '</span>'; }).join('') + '</div></details>' : '<span style="flex:1;font-size:11.5px;color:var(--cinza)">' + (n.data ? 'Atualizado ' + E.dataBR(n.data).slice(0, 5) + (isFinite(Date.parse(n.lido_em || '')) ? ' ' + new Date(n.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') : '') + '</span>') +
       '<button class="btn sec peq" data-a="notAmpla"' + (st.notBuscando ? ' disabled' : '') + '>' + ic('ia', 14) + (st.notBuscando === 'ampla' ? ' Pesquisando…' : ' Pesquisa ampla') + '</button></div>';
     h += '<div class="chips">' + TIPOS_NOT.map(function (t) { return '<button class="chip ' + (f === t[0] ? 'on' : '') + '" data-a="notFiltro" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     var l = (n.itens || []).filter(function (x) { return !f || x.tipo === f; }).map(function (x) { return { x: x, meus: meusProgramas(x) }; })
-      .sort(function (a, b) { return (b.meus.length ? 1 : 0) - (a.meus.length ? 1 : 0) || String(b.x.data || '').localeCompare(String(a.x.data || '')); });
+      .sort(function (a, b) { return String(b.x.data || '').localeCompare(String(a.x.data || '')) || (b.meus.length ? 1 : 0) - (a.meus.length ? 1 : 0); });
     if (!l.length) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>' + (n.data ? 'Nada nesta categoria.' : 'Toque em “Atualizar”. Depois o app busca sozinho uma vez por dia.') + '</span></div></main>';
     var cores = { transferencia: ['#F59F00', '#17151F', 'transferência'], promocao: ['#FFD8A8', '#17151F', 'promoção'], status: ['#7048E8', '#fff', 'status'], resgate: ['#2B8A3E', '#fff', 'resgate'], regra: ['#C92A2A', '#fff', 'mudança'], noticia: ['#868E96', '#fff', 'notícia'] };
     l.forEach(function (o) {

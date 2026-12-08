@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.16.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.17.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -403,7 +403,7 @@ try:
           const r=[ler(4), ler(1)]; m.modo=antes; return r; })()""")
         ok(r == [True, False], 'relê sozinho só quando a última leitura tem mais de 3 h (%s)' % r)
         ir('novidades')
-        ok('Atualiza sozinho' in txt(pg) and ' às ' in txt(pg), 'Novidades mostra a hora da leitura e que atualiza sozinho')
+        ok('Atualizado ' in txt(pg) and 'O app lê os sites' not in txt(pg), 'Novidades: só a hora da leitura, sem o texto explicativo')
 
         # ---- 9.12: Carteira → Últimos lançamentos
         pg.evaluate("""(()=>{ const c=MMStore.db.contas.find(c=>c.programa_id==='p_smiles'&&!c.excluido);

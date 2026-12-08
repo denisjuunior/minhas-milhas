@@ -178,17 +178,17 @@ try:
 
         # ---- Promoções de transferência pela IA (IA simulada)
         pg.evaluate("""MMStore.ia = function (acao, d) { window.__promoReq = d; return Promise.resolve({ promocoes: [
-            { origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2026-12-08', condicao: '100% para Clube Smiles', fonte: 'https://exemplo.com/a' },
+            { origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2027-06-30', condicao: '100% para Clube Smiles', fonte: 'https://exemplo.com/a' },
             { origem: 'Esfera', destino: 'TudoAzul', bonus_pct: 90, inicio: '2026-12-10', fim: '2026-12-15', fonte: 'https://exemplo.com/b' },
             { origem: 'Livelo', destino: 'TudoAzul', bonus_pct: 120, inicio: '2026-06-01', fim: '2026-06-05' },
-            { origem: 'Smiles', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2026-12-07' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
+            { origem: 'Smiles', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2027-06-29' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
         mais('Promoções (IA)')
         pg.click('[data-a="promoAmpla"]'); pg.wait_for_timeout(500)
         t = txt(pg)
         ok('Em vigor' in t and 'Anunciadas' in t and 'Últimos 12 meses' in t, 'separa em vigor, anunciadas e anteriores')
         ok('Livelo → Smiles' in pg.evaluate("__promoReq.rotas.join(',')"), 'pesquisa os caminhos cadastrados')
         r1 = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_livelo'&&r.destino_id==='p_smiles')")
-        ok(r1['bonus_atual'] == 100 and r1['bonus_ate'] == '2026-12-08', 'bônus em vigor aplicado no caminho Livelo → Smiles')
+        ok(r1['bonus_atual'] == 100 and r1['bonus_ate'] == '2027-06-30', 'bônus em vigor aplicado no caminho Livelo → Smiles')
         r2 = pg.evaluate("MMStore.db.rotas.find(r=>r.origem_id==='p_livelo'&&r.destino_id==='p_azul')")
         ok(r2['bonus_max'] == 120, 'melhor bônus dos últimos 12 meses guardado (120%)')
         ok(pg.locator('[data-a="promoCriarRota"]').count() == 1, 'oferece criar caminho que não existe (Smiles → LATAM)')
@@ -271,13 +271,13 @@ try:
         pg.evaluate("""MMStore.ia = function () { return Promise.resolve({ itens: [
             { tipo: 'resgate', titulo: 'Executiva para Lisboa por 80 mil pontos', resumo: 'Tarifa de R$ 10 mil saindo por 80 mil milhas Smiles.', programas: ['Smiles'], data: '2026-12-03', valor_reais: 10000, pontos: 80000, classe: 'executiva', fonte: 'https://exemplo.com/r' },
             { tipo: 'status', titulo: 'Status match Diamante', resumo: 'Desafio de 90 dias.', programas: ['LATAM Pass'], data: '2026-12-02', validade: '2026-12-31', fonte: 'https://exemplo.com/s' },
-            { tipo: 'noticia', titulo: 'Programa X muda regra', programas: ['Outro'], data: '2026-12-04' }] }); }; true""")
+            { tipo: 'noticia', titulo: 'Programa X muda regra', programas: ['Outro'], data: '2026-12-03' }] }); }; true""")
         mais('Novidades das milhas')
         pg.click('[data-a="notBuscar"]'); pg.wait_for_timeout(400)
         t = txt(pg)
         ok('Executiva para Lisboa' in t and 'Status match Diamante' in t, 'mostra resgates e status match')
         ok('cada 1.000 pts vale R$ 125,00' in t, 'calcula quanto vale cada 1.000 pontos no resgate (R$ 125)')
-        ok(t.index('Executiva para Lisboa') < t.index('Programa X'), 'o que envolve seus programas vem primeiro')
+        ok(t.index('Executiva para Lisboa') < t.index('Programa X'), 'mais novas primeiro; no mesmo dia, o que envolve seus programas vem antes')
         pg.click('[data-a="notFiltro"][data-v="status"]'); pg.wait_for_timeout(200)
         ok('Status match' in txt(pg) and 'Lisboa' not in txt(pg), 'filtra por tipo')
         pg.screenshot(path=f'{OUT}/08-novidades.png', full_page=True)

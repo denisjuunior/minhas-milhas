@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.16.0';
+var VERSAO_API = '1.17.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -955,7 +955,9 @@ function coletarFeeds_(forcar, programas) {
   try { cache.put(chaveC, JSON.stringify(out), 3600); } catch (e) { /* grande demais: só não guarda */ }
   return out;
 }
-var RE_MILHAS_ = /milha|pontos|points|miles|livelo|esfera|smiles|latam|azul|tudoazul|accor|all\b|aadvantage|aeroplan|avios|qatar|mileageplus|united|tap|iberia|flying blue|status|award|resgate|transfer|bonific|bonus|bônus|sweet spot|lounge|sala vip/i;
+var RE_MILHAS_ = /\bmilhas?\b|\bpontos\b|\bpoints?\b|\bmiles\b|\bawards?\b|resgate|transfer[eê]ncia|transfer bonus|bonificad|b[ôo]nus|sweet spot|lounge|sala vip|fidelidade|loyalty|status match|status challenge|livelo|esfera|tudoazul|aadvantage|aeroplan|avios|mileageplus|flying blue|latam pass/i;
+/* nomes que também são palavras comuns ("smiles", "united", "all"): só valem escritos como marca (maiúscula) */
+var RE_MARCAS_ = /\b(Smiles|LATAM|Azul|Accor|ALL|Qatar|United|TAP|Iberia|Livelo|Esfera)\b/;
 /** Sem IA: guarda o que fala de milhas e dá um tipo aproximado. */
 function classificarSimples_(n) {
   var t = (n.titulo + ' ' + n.resumo).toLowerCase();
@@ -1010,20 +1012,25 @@ function traduzir_(req) { return { textos: (req.textos || []).slice(0, 40).map(f
 function noticiasRss_(req) {
   var progs = (req.programas || []).slice(0, 40).map(function (x) { return String(x).slice(0, 40); });
   var col = coletarFeeds_(!!req.forcar, progs);
-  var nomesRe = progs.length ? new RegExp(progs.map(function (p) { return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'i') : null;
-  var candidatos = col.itens.filter(function (n) { var t = n.titulo + ' ' + n.resumo; return RE_MILHAS_.test(t) || (nomesRe && nomesRe.test(t)); });
+  var nomesRe = progs.length ? new RegExp('\\b(' + progs.map(function (p) { return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')\\b') : null;   // maiúsculas como no nome do programa
+  var candidatos = col.itens.filter(function (n) { var t = n.titulo + ' ' + n.resumo; return RE_MILHAS_.test(t) || RE_MARCAS_.test(t) || (nomesRe && nomesRe.test(t)); });
   // primeiro o que é dos últimos 3 dias, em português e dos seus programas; depois o resto (mais novo antes)
   var lim3 = Utilities.formatDate(new Date(Date.now() - 3 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
   var peso = function (n) { var t = n.titulo + ' ' + n.resumo; return (n.data >= lim3 ? 4 : 0) + (n.idioma === 'pt' ? 2 : 0) + (nomesRe && nomesRe.test(t) ? 1 : 0); };
   candidatos = candidatos.map(function (n, i) { return { n: n, p: peso(n), i: i }; }).sort(function (a, b) { return b.p - a.p || a.i - b.i; }).map(function (x) { return x.n; });
   var itens, organizado = true;
+  var motivo = '';
   try { itens = classificarFeeds_(candidatos, progs); }
-  catch (e) { organizado = false; Logger.log('Organizar com IA falhou: ' + (e.mensagem || e)); itens = candidatos.slice(0, 60).map(classificarSimples_); }
+  catch (e) {
+    organizado = false; motivo = String(e && (e.mensagem || e.message) || e).slice(0, 160); Logger.log('Organizar com IA falhou: ' + motivo);
+    // sem a IA: só o que fala claramente de milhas/pontos, mais novo antes
+    itens = candidatos.filter(function (n) { return RE_MILHAS_.test(n.titulo + ' ' + n.resumo); }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60).map(classificarSimples_);
+  }
   itens = traduzirItens_(itens);
   var promocoes = itens.filter(function (x) { return x.tipo === 'transferencia' && x.origem && x.destino && x.bonus_pct; }).map(function (x) {
     return { origem: x.origem, destino: x.destino, bonus_pct: x.bonus_pct, inicio: x.inicio || x.data, fim: x.fim || x.validade, condicao: x.resumo.slice(0, 160), fonte: x.fonte };
   });
-  return { itens: itens, promocoes: promocoes, fontes: col.status, organizado: organizado, lidas: col.itens.length, provedor: 'rss' };
+  return { itens: itens, promocoes: promocoes, fontes: col.status, organizado: organizado, motivo: motivo, lidas: col.itens.length, provedor: 'rss', versao_feeds: 2 };
 }
 
 // ---------------------------------------------------------------- leva 9: assentos com milhas (seats.aero, opcional)
@@ -1124,7 +1131,7 @@ function atualizarNoticias_(d, forcar) {
     antes.forEach(function (x) { ja[ch(x)] = 1; });
     var novos = (r.itens || []).filter(function (x) { return !ja[ch(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje }, x); });
     var lista = novos.concat(antes).slice(0, 80);
-    var extra = { data: hoje, itens: lista, lido_em: new Date().toISOString(), fontes: r.fontes || atual.fontes || [], organizado: r.organizado !== false, lidas: r.lidas || 0, provedor: r.provedor || '' };
+    var extra = { data: hoje, itens: lista, lido_em: new Date().toISOString(), fontes: r.fontes || atual.fontes || [], organizado: r.organizado !== false, motivo: r.motivo || '', lidas: r.lidas || 0, provedor: r.provedor || '' };
     var reg = { id: 'noticias_ia', valor: JSON.stringify(Object.assign({}, atual, extra)), atualizado_em: tsDepois_(cfg), excluido: false };
     push_([{ tabela: 'config', registro: reg }]);   // grava também quando não há nada novo: o app vê a hora da leitura e não relê à toa
     d.config = (d.config || []).filter(function (c) { return c.id !== 'noticias_ia'; }).concat([reg]);
