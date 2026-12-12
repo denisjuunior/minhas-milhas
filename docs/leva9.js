@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.17.0';
+  var API_MIN = '1.18.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {
@@ -719,6 +719,65 @@
   };
   A.parteSaldoTirar = function () { var f = st.f; if (f.mov_id) S.excluir('movimentos', f.mov_id); H.fecharFolha(); H.toast('Parte retirada'); };
   H.parteDe = function (contaId) { return E.partesDivididas(movsConta(contaId)); };
+
+  // ==================================================================== 9.18 — TAREFAS (ex.: reservar na Accor até 20/12 para ganhar 5 mil pts)
+  function tarefas() { var r = porId('config', 'tarefas'); if (!r || !E.vivo(r)) return []; try { return JSON.parse(r.valor).itens || []; } catch (e) { return []; } }
+  function salvarTarefas(l) {
+    var hj = hoje();   // feitas há mais de 60 dias saem da lista
+    l = l.filter(function (t) { return !t.feita || !t.feita_em || E.diasEntre(t.feita_em, hj) <= 60; }).slice(0, 150);
+    S.salvar('config', { id: 'tarefas', valor: JSON.stringify({ itens: l }) });
+  }
+  function pendentes() { return tarefas().filter(function (t) { return !t.feita; }).sort(function (a, b) { return String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')); }); }
+  H.tarefasPendentes = pendentes;
+  A.tarefaDaNoticia = function (d) {
+    var n = notCfg(), x = (n.itens || []).find(function (i) { return (i.fonte || i.titulo) === d.k; }); if (!x) return;
+    var prazo = x.validade || E.fimDoTexto(x.titulo + ' ' + (x.resumo || ''), x.data || hoje());
+    H.abrirFolha('tarefa', { id: '', titulo: x.titulo, prazo: prazo || '', obs: x.resumo ? String(x.resumo).slice(0, 200) : '', link: x.fonte || '', origem: 'noticia' });
+  };
+  A.tarefaNova = function () { H.abrirFolha('tarefa', { id: '', titulo: '', prazo: '', obs: '', link: '' }); };
+  A.tarefaEditar = function (d) { var t = tarefas().find(function (x) { return x.id === d.id; }); if (t) H.abrirFolha('tarefa', Object.assign({}, t)); };
+  FOL.tarefa = function () {
+    var f = st.f, h = H.cab(f.id ? 'Tarefa' : 'Nova tarefa');
+    h += campo('tfT', 'O que fazer', '<input id="tfT" data-f="titulo" maxlength="140" value="' + esc(f.titulo || '') + '" placeholder="ex.: Reservar na Accor (ganha 5 mil pts)">');
+    h += '<div class="lado">' + campo('tfP', 'Prazo', '<input id="tfP" type="date" data-f="prazo" value="' + esc(f.prazo || '') + '">') + campo('tfL', 'Link (opcional)', '<input id="tfL" type="url" data-f="link" value="' + esc(f.link || '') + '" placeholder="https://">') + '</div>';
+    h += campo('tfO', 'Anotação (opcional)', '<input id="tfO" data-f="obs" maxlength="200" value="' + esc(f.obs || '') + '">');
+    h += '<button class="btn" data-a="tarefaSalvar">Salvar</button>' + (f.id ? '<button class="btn sec" data-a="tarefaExcluir">Excluir</button>' : '');
+    return h;
+  };
+  A.tarefaSalvar = function () {
+    var f = st.f, tit = String(f.titulo || '').trim(); if (!tit) { H.toast('Diga o que fazer'); return; }
+    var l = tarefas(), rec = { id: f.id || S.novoId('tf'), titulo: tit.slice(0, 140), prazo: E.valida(f.prazo) ? f.prazo : '', link: /^https?:\/\//.test(String(f.link || '')) ? String(f.link) : '', obs: String(f.obs || '').slice(0, 200), feita: !!f.feita, feita_em: f.feita_em || '', criada_em: f.criada_em || hoje(), origem: f.origem || 'manual' };
+    var i = l.findIndex(function (x) { return x.id === rec.id; }); if (i >= 0) l[i] = rec; else l.push(rec);
+    salvarTarefas(l); H.fecharFolha(); H.toast('Tarefa salva' + (rec.prazo ? ' · até ' + E.dataBR(rec.prazo) : ''));
+  };
+  A.tarefaExcluir = function () { salvarTarefas(tarefas().filter(function (x) { return x.id !== st.f.id; })); H.fecharFolha(); };
+  A.tarefaFeita = function (d) {
+    var l = tarefas(), t = l.find(function (x) { return x.id === d.id; }); if (!t) return;
+    t.feita = !t.feita; t.feita_em = t.feita ? hoje() : ''; salvarTarefas(l); APP.render(); if (t.feita) H.toast('Feito ✓');
+  };
+  function linhaTarefa(t) {
+    var hj = hoje(), dias = t.prazo ? E.diasEntre(hj, t.prazo) : null, cor = dias === null ? 'var(--cinza)' : dias < 0 ? '#C92A2A' : dias <= 3 ? 'var(--alerta)' : 'var(--cinza)';
+    return '<div class="linha" style="gap:10px;padding:8px 0' + (t.feita ? ';opacity:.55' : '') + '"><button class="btn sec peq" style="width:32px;height:32px;padding:0;flex:none;border-radius:50%' + (t.feita ? ';background:var(--verde);color:#fff' : '') + '" data-a="tarefaFeita" data-id="' + esc(t.id) + '" aria-label="' + (t.feita ? 'Desfazer' : 'Marcar como feita') + '">' + ic('check', 15) + '</button>' +
+      '<button class="meio" style="border:none;background:none;text-align:left;font:inherit;cursor:pointer;padding:0" data-a="tarefaEditar" data-id="' + esc(t.id) + '"><span class="n" style="font-size:14px' + (t.feita ? ';text-decoration:line-through' : '') + '">' + esc(t.titulo) + '</span>' +
+      (t.prazo || t.obs ? '<span class="s" style="color:' + cor + '">' + (t.prazo ? (dias < 0 ? 'venceu ' : 'até ') + E.dataBR(t.prazo) + (dias !== null && dias >= 0 && dias <= 7 ? ' (' + (dias === 0 ? 'hoje' : dias + ' dia(s)') + ')' : '') : '') + (t.obs ? (t.prazo ? ' · ' : '') + esc(t.obs) : '') + '</span>' : '') + '</button>' +
+      (t.link ? '<a href="' + esc(t.link) + '" target="_blank" rel="noopener" style="color:var(--roxo);flex:none">' + ic('abrir', 15) + '</a>' : '') + '</div>';
+  }
+  // Vencimentos: tarefas no topo
+  var telaVenc918 = T.vencimentos;
+  T.vencimentos = function () {
+    var h = telaVenc918(), l = pendentes(), feitas = tarefas().filter(function (t) { return t.feita; }).slice(-5).reverse();
+    var bloco = '<section class="cartao" data-tarefas="1" style="gap:2px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Tarefas' + (l.length ? ' <span style="color:var(--cinza);font-weight:600">(' + l.length + ')</span>' : '') + '</b><button class="btn sec peq" data-a="tarefaNova">+ Nova</button></div>' +
+      (l.length ? l.map(linhaTarefa).join('') : '<span style="font-size:12.5px;color:var(--cinza)">Nenhuma. Em Novidades, toque em "Tarefa" numa promoção para lembrar de fazer.</span>') +
+      (feitas.length ? '<details style="margin-top:4px"><summary style="font-size:12px;color:var(--cinza);cursor:pointer">Feitas (' + feitas.length + ')</summary>' + feitas.map(linhaTarefa).join('') + '</details>' : '') + '</section>';
+    var i = h.indexOf('</div>', h.indexOf('data-a="horizonte"'));
+    return i > 0 ? h.slice(0, i + 6) + bloco + h.slice(i + 6) : h.replace('</main>', bloco + '</main>');
+  };
+  // Carteira: tarefa com prazo em até 3 dias
+  APP.gancho('carteira', function () {
+    var hj = hoje(), l = pendentes().filter(function (t) { return t.prazo && E.diasEntre(hj, t.prazo) <= 3; });
+    if (!l.length) return '';
+    return '<button class="aviso ambar" data-a="ir" data-t="vencimentos" style="text-align:left"><span><b>' + (l.length === 1 ? 'Tarefa' : l.length + ' tarefas') + ':</b> ' + l.slice(0, 2).map(function (t) { return esc(t.titulo) + ' — ' + (t.prazo < hj ? 'venceu ' : 'até ') + E.dataBR(t.prazo); }).join('; ') + '</span></button>';
+  });
 
   // ==================================================================== 9.9 — PESSOA PRIVADA: o dono não vê as contas dela (só o que dividiu com ela)
   function purgarPrivados() {

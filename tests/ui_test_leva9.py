@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.17.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.18.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -492,6 +492,41 @@ try:
         pg.wait_for_timeout(250)
         ok('sai também da parte de' in folha(pg).lower() and '500 da parte de Acacio' in folha(pg), 'saída avulsa também pode sair da parte dele (em pontos) [%s]' % folha(pg)[-400:].replace('\n', ' | '))
         pg.evaluate("MMApp.H.fecharFolha && MMApp.H.fecharFolha(); true")
+
+        # ---- 9.18: notícias repetidas juntadas, tarefa a partir da notícia, promoção sem fim
+        pg.evaluate("""(()=>{ const hj=MMEngine.hojeISO();
+          MMStore.salvar('config',{id:'noticias_ia',valor:JSON.stringify({data:hj,lido_em:new Date().toISOString(),itens:[]})});
+          window._lista=[
+            {tipo:'promocao',titulo:'ALL Accor dá 5.000 pontos bônus em reservas até o dia 28',resumo:'Reserve até 28/12.',programas:['Accor ALL'],data:hj,fonte:'https://pp.com/accor5000',fonte_nome:'Passageiro de Primeira'},
+            {tipo:'promocao',titulo:'Accor ALL dá 5.000 pontos bônus em reservas até dia 28',resumo:'',programas:['Accor ALL'],data:hj,fonte:'https://md.com/accor',fonte_nome:'Melhores Destinos'},
+            {tipo:'resgate',titulo:'LATAM tem passagens nacionais a partir de 4.841 milhas',programas:['LATAM Pass'],data:hj,fonte:'https://pp.com/latam',fonte_nome:'Passageiro de Primeira'}];
+          MMStore.ia=function(a){ return Promise.resolve({itens:window._lista,fontes:[],organizado:true,lidas:3}); };
+          return true; })()""")
+        ir('novidades'); pg.click('[data-a="notBuscar"]'); pg.wait_for_timeout(500)
+        t = txt(pg)
+        ok(t.count('5.000 pontos bônus') == 1 and 'também em 1 site' in t, 'a mesma notícia de dois sites aparece uma vez só (também em 1 site)')
+        pg.click('[data-a="tarefaDaNoticia"][data-k="https://pp.com/accor5000"]'); pg.wait_for_timeout(250)
+        prazo = pg.locator('#tfP').input_value()
+        ok(prazo.endswith('-12-28'), 'tarefa já vem com o prazo da notícia (%s)' % prazo)
+        pg.click('[data-a="tarefaSalvar"]'); pg.wait_for_timeout(250)
+        ir('vencimentos'); pg.wait_for_timeout(200)
+        ok(pg.locator('[data-tarefas] :text("ALL Accor dá 5.000")').count() >= 1, 'tarefa aparece em Vencimentos')
+        pg.click('[data-tarefas] [data-a="tarefaFeita"]'); pg.wait_for_timeout(200)
+        ok(pg.evaluate("JSON.parse(MMStore.db.config.find(c=>c.id==='tarefas').valor).itens[0].feita") is True, 'marca a tarefa como feita')
+        # tarefa vencendo logo aparece na Carteira
+        pg.evaluate("""(()=>{ const l=JSON.parse(MMStore.db.config.find(c=>c.id==='tarefas').valor).itens; l.push({id:'tf2',titulo:'Usar voucher Ibis',prazo:MMEngine.addDias(MMEngine.hojeISO(),2),feita:false}); MMStore.salvar('config',{id:'tarefas',valor:JSON.stringify({itens:l})}); return true; })()""")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(250)
+        ok('Tarefa:' in txt(pg) and 'Usar voucher Ibis' in txt(pg), 'carteira lembra a tarefa com prazo em 2 dias')
+        # promoção sem fim: prazo pelo texto ou botão "informar fim"
+        pg.evaluate("""(()=>{ MMStore.salvar('promocoes',{id:'pm_t1',origem:'Livelo',destino:'Smiles',bonus_pct:90,inicio:MMEngine.addDias(MMEngine.hojeISO(),-1),fim:'',condicao:'Bônus para transferências até 30/12'});
+          MMStore.salvar('promocoes',{id:'pm_t2',origem:'Esfera',destino:'Smiles',bonus_pct:70,inicio:MMEngine.addDias(MMEngine.hojeISO(),-1),fim:'',condicao:'Bônus para clientes'}); return true; })()""")
+        mais('Promoções'); pg.wait_for_timeout(250)
+        t = txt(pg)
+        ok('30/12/2026 (pelo texto)' in t or '30/12/2026' in t, 'fim lido da condição da promoção')
+        ok(pg.locator('button:has-text("informar fim")').count() >= 1, 'promoção sem prazo tem "informar fim"')
+        pg.click('button:has-text("informar fim")'); pg.wait_for_timeout(200)
+        ok(pg.locator('#pmF').count() == 1, 'abre a promoção para colocar a data fim')
+        pg.evaluate("MMApp.H.fecharFolha(); true")
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

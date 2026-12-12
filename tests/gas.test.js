@@ -12,7 +12,7 @@ function criarAmbiente(opts = {}) {
   class Range {
     constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); }
     getValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const v = (this.sh.data[this.r - 1 + i] || [])[this.c - 1 + j]; row.push(v === undefined ? '' : v); } out.push(row); } return out; }
-    setValues(v) { v.forEach((row, i) => { const ri = this.r - 1 + i; this.sh.data[ri] = this.sh.data[ri] || []; row.forEach((x, j) => { this.sh.data[ri][this.c - 1 + j] = x; }); }); this.sh.writes++; return this; }
+    setValues(v) { v.forEach(row => row.forEach(x => { if (typeof x === 'string' && x.length > 50000) throw new Error('A entrada contém mais que o limite máximo de 50000 caracteres em uma única célula.'); })); v.forEach((row, i) => { const ri = this.r - 1 + i; this.sh.data[ri] = this.sh.data[ri] || []; row.forEach((x, j) => { this.sh.data[ri][this.c - 1 + j] = x; }); }); this.sh.writes++; return this; }
     setFontWeight() { return this; } setBackground() { return this; } setNumberFormat() { return this; }
   }
   class Sheet {
@@ -486,8 +486,8 @@ test('leva 7: acesso do Acácio — só a parte dele e só leitura', () => {
 
 test('leva 7: resumo diário por e-mail, rico em HTML, e gatilho das 7h', () => {
   const g = amb(); g.setup();
-  assert.equal(g.__gatilhos.length, 2); assert.equal(g.__gatilhos[0].h, 7); assert.equal(g.__gatilhos[0].tz, 'America/Sao_Paulo'); assert.equal(g.__gatilhos[1].horas, 4);
-  g.instalarGatilhos(); assert.equal(g.__gatilhos.length, 2);
+  assert.equal(g.__gatilhos.length, 3); assert.equal(g.__gatilhos[0].h, 7); assert.equal(g.__gatilhos[0].tz, 'America/Sao_Paulo'); assert.equal(g.__gatilhos[1].horas, 4); assert.equal(g.__gatilhos[2].f, 'resumoTarde'); assert.equal(g.__gatilhos[2].h, 17);
+  g.instalarGatilhos(); assert.equal(g.__gatilhos.length, 3);
   const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
   const addD = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   g.post({ token: 'T-OK', acao: 'push', ops: [
@@ -796,7 +796,7 @@ test('leva 9.11: novidades a cada 4 h com e-mail na hora (só o importante dos s
   const wp = JSON.stringify([
     { date_gmt: agora, link: 'https://pp.com/accor-5000', title: { rendered: 'ALL Accor lança promoção com 5.000 pontos bônus' }, excerpt: { rendered: 'Reserve até 31/12.' } },
     { date_gmt: agora, link: 'https://pp.com/riyadh', title: { rendered: 'Riyadh Air revela cabines' }, excerpt: { rendered: 'Aviação, milhas.' } }]);
-  const g = amb({ props: { GEMINI_KEY: 'k' }, feeds: { 'wp-json': wp }, gemini: () => ({ itens: [
+  const g = amb({ props: { GEMINI_KEY: 'k', AVISO_NOVIDADES: 'sim' }, feeds: { 'wp-json': wp }, gemini: () => ({ itens: [
     { id: 0, util: true, tipo: 'promocao', titulo: 'ALL Accor: 5.000 pontos bônus', resumo: 'Sem estadia mínima', programas: ['ALL Accor'] },
     { id: 1, util: true, tipo: 'noticia', titulo: 'Riyadh Air', resumo: '', programas: [] }] }) });
   g.setup();
@@ -888,4 +888,44 @@ test('leva 9.16: "smiles" comum não vira notícia de milhas; sem a IA mostra o 
   assert.ok(!links.includes('https://x/gambia') && !links.includes('https://x/un'), JSON.stringify(links));
   assert.ok(links.includes('https://x/livelo'));
   assert.equal(r.organizado, false); assert.ok(r.motivo);
+});
+
+test('leva 9.17: valor maior que 50 mil caracteres (notícias guardadas) não derruba mais a sincronização', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const t = new Date(Date.now() + 5000).toISOString();
+  const itens = Array.from({ length: 120 }, (_, i) => ({ tipo: 'noticia', titulo: 'Matéria ' + i, resumo: 'x'.repeat(900), fonte: 'https://x/' + i, data: '2026-12-0' + (1 + i % 8) }));
+  const grande = JSON.stringify({ data: '2026-12-08', itens, fontes: [] });
+  assert.ok(grande.length > 100000);
+  const r = g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'config', registro: { id: 'noticias_ia', valor: grande, atualizado_em: t } },
+    { tabela: 'planos', registro: { id: 'vg1', pedido: 'China 2027', resultado: '{}', atualizado_em: t } }] });
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.gravados, 2);
+  const d = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados;
+  const v = d.config.find(c => c.id === 'noticias_ia').valor;
+  assert.ok(v.length <= 48000);
+  const o = JSON.parse(v); assert.ok(o.itens.length > 20 && o.itens[0].titulo === 'Matéria 0');   // tira as mais antigas (do fim) e encurta os resumos
+  assert.ok(d.planos.some(p => p.id === 'vg1'), 'o plano que estava na fila também foi gravado');
+  assert.equal(g.caber_('a'.repeat(60000)).length, 48000);
+});
+
+test('leva 9.18: e-mail da tarde só com as novidades de hoje (sem repetidas) e as tarefas; sem e-mail na hora por padrão', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'config', registro: { id: 'noticias_ia', valor: JSON.stringify({ data: hoje, itens: [
+      { tipo: 'transferencia', titulo: 'Transfira pontos do Uau Caixa com até 100% de bônus para o Azul Fidelidade', programas: ['TudoAzul'], data: hoje, visto_em: hoje, fonte: 'https://a/1', fonte_nome: 'Pontos pra Voar' },
+      { tipo: 'transferencia', titulo: 'Azul Fidelidade oferece até 100% de bônus nas transferências do Uau Caixa', programas: ['TudoAzul'], data: hoje, visto_em: hoje, fonte: 'https://b/2', fonte_nome: 'Passageiro de Primeira' },
+      { tipo: 'resgate', titulo: 'Notícia de ontem', data: '2026-01-01', visto_em: '2026-01-01', fonte: 'https://c/3' }] }), atualizado_em: t } },
+    { tabela: 'config', registro: { id: 'tarefas', valor: JSON.stringify({ itens: [
+      { id: 't1', titulo: 'Reservar na Accor (ganha 5 mil pts)', prazo: g.MMEngine.addDias(hoje, 2), feita: false },
+      { id: 't2', titulo: 'Tarefa feita', prazo: g.MMEngine.addDias(hoje, 1), feita: true }] }), atualizado_em: t } }] });
+  const n = g.__emails.length, r = g.resumoTarde();
+  assert.match(r, /novidades de hoje \(1\) · 1 tarefa/);
+  const m = g.__emails[n]; assert.match(m.htmlBody, /Uau Caixa/); assert.match(m.htmlBody, /\(\+1\)/); assert.doesNotMatch(m.htmlBody, /Notícia de ontem|Tarefa feita/); assert.match(m.htmlBody, /Reservar na Accor/);
+  const manha = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app').html;
+  assert.match(manha, />Tarefas</); assert.match(manha, /Reservar na Accor/);
+  // sem novidade nem tarefa: não manda
+  const g2 = amb({ props: {}, feeds: {} }); g2.setup(); const n2 = g2.__emails.length; assert.equal(g2.resumoTarde(), 'nada de novo hoje'); assert.equal(g2.__emails.length, n2);
+  // leitura de 4 em 4 h não manda e-mail sem AVISO_NOVIDADES = sim
+  assert.match(g.novidadesAgendadas(), /sem e-mail na hora|madrugada/);
 });

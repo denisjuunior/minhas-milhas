@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.17.0';
+var VERSAO_API = '1.18.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -256,8 +256,36 @@ function objParaLinha_(cols, o, t) {
     if (v === undefined || v === null) return '';
     if (CAMPOS_BOOL[c]) return v === true || v === 'true' || v === 'TRUE' || v === 1;
     if (ehNum_(t, c)) return (v === '' ? '' : Number(v));
-    return String(v);
+    return caber_(String(v));
   });
+}
+/* Leva 9.17: uma célula da planilha aceita no máximo 50.000 caracteres — passar disso derrubava a sincronização inteira.
+   JSON grande (notícias, promoções, planos) é enxugado: encurta textos longos e tira os itens mais antigos das listas até caber. */
+var LIMITE_CELULA_ = 48000;
+function caber_(txt) {
+  if (txt.length <= LIMITE_CELULA_) return txt;
+  var o; try { o = JSON.parse(txt); } catch (e) { return txt.slice(0, LIMITE_CELULA_); }
+  var encurtar = function (x, max) {
+    if (typeof x === 'string') return x.length > max ? x.slice(0, max) + '…' : x;
+    if (Array.isArray(x)) return x.map(function (y) { return encurtar(y, max); });
+    if (x && typeof x === 'object') { var r = {}; Object.keys(x).forEach(function (k) { r[k] = encurtar(x[k], max); }); return r; }
+    return x;
+  };
+  var maiorLista = function (x) {   // a lista com mais itens, em qualquer nível
+    var melhor = null;
+    (function busca(y) {
+      if (Array.isArray(y)) { if (!melhor || y.length > melhor.length) melhor = y; y.forEach(busca); }
+      else if (y && typeof y === 'object') Object.keys(y).forEach(function (k) { busca(y[k]); });
+    })(x);
+    return melhor;
+  };
+  [600, 300, 160].forEach(function (max) { if (JSON.stringify(o).length > LIMITE_CELULA_) o = encurtar(o, max); });
+  var guarda = 0, s2 = JSON.stringify(o);
+  while (s2.length > LIMITE_CELULA_ && guarda++ < 2000) {
+    var l = maiorLista(o); if (!l || !l.length) break;
+    l.pop(); s2 = JSON.stringify(o);
+  }
+  return s2.length > LIMITE_CELULA_ ? s2.slice(0, LIMITE_CELULA_) : s2;
 }
 
 // ---------------------------------------------------------------- sincronização
@@ -546,7 +574,10 @@ function claude_(texto, sistema) {
     messages: [{ role: 'user', content: texto }], tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }] };
   var conteudo = [], parada = '', contou = false;
   // Pesquisas longas podem voltar em partes ("pause_turn"): continua de onde parou, no máximo 3 vezes.
+  // Leva 9.17: o Apps Script corta tudo em 6 min ("Tempo limite atingido") — não começa outra volta depois de ~3 min e meio.
+  var inicio = Date.now();
   for (var volta = 0; volta < 4; volta++) {
+    if (volta > 0 && Date.now() - inicio > 210000) break;
     var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json',
       headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(corpo), muteHttpExceptions: true });
     var cod = resp.getResponseCode(), txt = resp.getContentText();
@@ -568,7 +599,7 @@ function claude_(texto, sistema) {
   var vistos = {}; FONTES_ = fontes.filter(function (f) { if (vistos[f.url]) return false; vistos[f.url] = 1; return true; });
   var obj = extrairJSON_(partes.join('\n'));
   if (obj) return obj;
-  throw erro_('claude_erro', parada === 'max_tokens' ? 'A resposta do Claude veio cortada (grande demais).' : parada === 'pause_turn' ? 'A pesquisa do Claude não terminou a tempo.' : 'Claude respondeu num formato inesperado.');
+  throw erro_('claude_erro', parada === 'max_tokens' ? 'A resposta do Claude veio cortada (grande demais).' : parada === 'pause_turn' ? 'A pesquisa demorou demais e foi interrompida para não estourar o tempo do servidor. Tente de novo com um pedido mais curto (ex.: só um destino ou só um mês).' : 'Claude respondeu num formato inesperado.');
 }
 
 /** Acha o JSON na resposta: bloco ```json``` (o último que funcionar) ou do primeiro "{" ao último "}"; tolera vírgula sobrando. */
@@ -1015,6 +1046,7 @@ function noticiasRss_(req) {
   var nomesRe = progs.length ? new RegExp('\\b(' + progs.map(function (p) { return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')\\b') : null;   // maiúsculas como no nome do programa
   var candidatos = col.itens.filter(function (n) { var t = n.titulo + ' ' + n.resumo; return RE_MILHAS_.test(t) || RE_MARCAS_.test(t) || (nomesRe && nomesRe.test(t)); });
   // primeiro o que é dos últimos 3 dias, em português e dos seus programas; depois o resto (mais novo antes)
+  candidatos = MMEngine.juntarNoticias(candidatos);   // a mesma matéria em vários sites: manda uma só para a IA
   var lim3 = Utilities.formatDate(new Date(Date.now() - 3 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
   var peso = function (n) { var t = n.titulo + ' ' + n.resumo; return (n.data >= lim3 ? 4 : 0) + (n.idioma === 'pt' ? 2 : 0) + (nomesRe && nomesRe.test(t) ? 1 : 0); };
   candidatos = candidatos.map(function (n, i) { return { n: n, p: peso(n), i: i }; }).sort(function (a, b) { return b.p - a.p || a.i - b.i; }).map(function (x) { return x.n; });
@@ -1027,8 +1059,10 @@ function noticiasRss_(req) {
     itens = candidatos.filter(function (n) { return RE_MILHAS_.test(n.titulo + ' ' + n.resumo); }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60).map(classificarSimples_);
   }
   itens = traduzirItens_(itens);
+  itens = MMEngine.juntarNoticias(itens);
+  itens.forEach(function (x) { if (!x.validade && /^(transferencia|promocao|status)$/.test(x.tipo)) { var f = MMEngine.fimDoTexto(x.titulo + ' ' + (x.resumo || ''), x.data); if (f) x.validade = f; } });
   var promocoes = itens.filter(function (x) { return x.tipo === 'transferencia' && x.origem && x.destino && x.bonus_pct; }).map(function (x) {
-    return { origem: x.origem, destino: x.destino, bonus_pct: x.bonus_pct, inicio: x.inicio || x.data, fim: x.fim || x.validade, condicao: x.resumo.slice(0, 160), fonte: x.fonte };
+    return { origem: x.origem, destino: x.destino, bonus_pct: x.bonus_pct, inicio: x.inicio || x.data, fim: x.fim || x.validade || MMEngine.fimDoTexto(x.titulo + ' ' + (x.resumo || ''), x.data), condicao: x.resumo.slice(0, 160), fonte: x.fonte };
   });
   return { itens: itens, promocoes: promocoes, fontes: col.status, organizado: organizado, motivo: motivo, lidas: col.itens.length, provedor: 'rss', versao_feeds: 2 };
 }
@@ -1129,8 +1163,8 @@ function atualizarNoticias_(d, forcar) {
     try { atual = JSON.parse(cfg ? cfg.valor : '{}') || {}; } catch (e) { atual = {}; }
     var antes = atual.itens || [], ja = {}, ch = function (x) { return String(x.fonte || x.titulo || '').toLowerCase(); };
     antes.forEach(function (x) { ja[ch(x)] = 1; });
-    var novos = (r.itens || []).filter(function (x) { return !ja[ch(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje }, x); });
-    var lista = novos.concat(antes).slice(0, 80);
+    var novos = (r.itens || []).filter(function (x) { return !ja[ch(x)] && !antes.some(function (a) { return MMEngine.mesmaNoticia(a, x); }); }).map(function (x) { return Object.assign({ visto_em: hoje }, x); });
+    var lista = MMEngine.juntarNoticias(novos.concat(antes)).slice(0, 60).map(function (x) { return x.resumo && x.resumo.length > 400 ? Object.assign({}, x, { resumo: x.resumo.slice(0, 400) + '…' }) : x; });
     var extra = { data: hoje, itens: lista, lido_em: new Date().toISOString(), fontes: r.fontes || atual.fontes || [], organizado: r.organizado !== false, motivo: r.motivo || '', lidas: r.lidas || 0, provedor: r.provedor || '' };
     var reg = { id: 'noticias_ia', valor: JSON.stringify(Object.assign({}, atual, extra)), atualizado_em: tsDepois_(cfg), excluido: false };
     push_([{ tabela: 'config', registro: reg }]);   // grava também quando não há nada novo: o app vê a hora da leitura e não relê à toa
@@ -1139,13 +1173,14 @@ function atualizarNoticias_(d, forcar) {
   } catch (e) { Logger.log('Novidades no servidor: ' + (e.mensagem || e)); return []; }
 }
 /* Leva 9.11: a cada 4 h lê os sites (com o app fechado) e manda e-mail na hora quando aparece algo importante para os seus programas.
-   Para desligar o e-mail: propriedade AVISO_NOVIDADES = nao. */
+   E-mail na hora só com a propriedade AVISO_NOVIDADES = sim (padrão: vai no resumo da tarde). */
 function novidadesAgendadas() {
   var h = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'H'));
   if (h < 6 || h >= 23) return 'madrugada: fica para depois';
   var d = semPrivados_(pull_('').dados), novos = atualizarNoticias_(d, true) || [];
   var props = PropertiesService.getScriptProperties();
-  if (String(props.getProperty('AVISO_NOVIDADES') || '').toLowerCase() === 'nao') return novos.length + ' novidade(s), sem e-mail';
+  // leva 9.18: as novidades vão no e-mail da manhã e no resumo da tarde; e-mail na hora só com AVISO_NOVIDADES = sim
+  if (String(props.getProperty('AVISO_NOVIDADES') || '').toLowerCase() !== 'sim') return novos.length + ' novidade(s), sem e-mail na hora';
   var imp = importantes_(novos, d);
   var avisados = []; try { avisados = JSON.parse(props.getProperty('NOVIDADES_AVISADAS') || '[]'); } catch (e) { avisados = []; }
   imp = imp.filter(function (x) { return avisados.indexOf(x.fonte || x.titulo) < 0; });
@@ -1262,6 +1297,8 @@ function montarResumo_(d, hoje, appUrl) {
   if (urg) alertas.push('<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
   if (reclamar.length) alertas.push('<b>' + reclamar.length + ' compra(s)</b> para reclamar');
   if (bons.length) alertas.push('<b>' + bons.length + ' resgate(s)</b> valendo mais que o seu custo do milheiro');
+  var tarefas = tarefasPendentes_(d, hoje), tarefasUrg = tarefas.filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
+  if (tarefasUrg.length) alertas.push('<b>' + tarefasUrg.length + ' tarefa(s)</b> com prazo até ' + br_(E.addDias(hoje, 3)) + ': ' + tarefasUrg.slice(0, 2).map(function (t) { return h_(t.titulo); }).join('; '));
   semGasto.forEach(function (c) { alertas.push('informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
   if (promo.vigentes.length) alertas.push('<b>' + promo.vigentes.length + ' promoção(ões)</b> de transferência em vigor');
   metas.forEach(function (x) { if (x.p.promoFecha) alertas.push('a promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
@@ -1301,6 +1338,9 @@ function montarResumo_(d, hoje, appUrl) {
     return linha(h_(v.emissor || 'Voucher') + (v.descricao ? ' · ' + h_(v.descricao) : ''), v.tipo === 'pontos' ? fmtN_(sv.saldo) + ' pts' : h_(v.moeda || 'BRL') + ' ' + sv.saldo.toFixed(2).replace('.', ','), 'vence ' + br_(v.validade) + ' (' + E.diasEntre(hoje, v.validade) + ' dias)');
   }).join('')));
 
+  if (tarefas.length) corpo += secao('Tarefas', '#E8590C', tabela(tarefas.slice(0, 8).map(function (t) {
+    return linha((t.link ? '<a href="' + h_(t.link) + '" style="color:#17151F;text-decoration:none">' + h_(t.titulo) + '</a>' : h_(t.titulo)), t.prazo ? '<span style="color:' + (E.diasEntre(hoje, t.prazo) <= 3 ? '#C92A2A' : '#6B6880') + '">até ' + br_(t.prazo) + '</span>' : '', t.obs ? h_(t.obs) : '');
+  }).join('')), tarefas.length + ' pendente(s)');
   if (noticias.length) corpo += secao('Novidades das milhas', '#0CA678', noticias.map(function (x) {
     var reais = x.valor_reais || (x.valor_usd && usdBRL ? x.valor_usd * usdBRL : 0);
     var mil = reais && x.pontos ? fmtR_(reais / x.pontos * 1000) + ' por 1.000 pts' : '';
@@ -1387,13 +1427,51 @@ function subpastaNome_(nome) {
   var pai = pastaPai_(), mm = pai.getFoldersByName('Minhas Milhas'), base = mm.hasNext() ? mm.next() : pai.createFolder('Minhas Milhas');
   var it = base.getFoldersByName(nome); return it.hasNext() ? it.next() : base.createFolder(nome);
 }
+/* Leva 9.18: tarefas (ex.: "Reservar na Accor até 20/12 — ganha 5 mil pts"), guardadas na configuração 'tarefas'. */
+function tarefasPendentes_(d, hoje) {
+  var c = (d.config || []).filter(function (x) { return x.id === 'tarefas' && MMEngine.vivo(x); })[0], l = [];
+  try { l = JSON.parse(c ? c.valor : '{}').itens || []; } catch (e) { l = []; }
+  return l.filter(function (t) { return t && t.titulo && !t.feita && (!t.prazo || t.prazo >= hoje); })
+    .sort(function (a, b) { return String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')); });
+}
+/** 17h: resumo das novidades que chegaram hoje (e tarefas que vencem logo). Não manda nada se não houver novidade. */
+function resumoTarde() {
+  var props = PropertiesService.getScriptProperties(), hoje = hojeSP_(), E = MMEngine;
+  var d = semPrivados_(pull_('').dados);
+  try { atualizarNoticias_(d, true); } catch (e) { Logger.log('Novidades: ' + e); }
+  var progs = (d.programas || []).filter(E.vivo), cfgN = (d.config || []).filter(function (c) { return c.id === 'noticias_ia' && E.vivo(c); })[0], itens = [];
+  try { itens = JSON.parse(cfgN ? cfgN.valor : '{}').itens || []; } catch (e) {}
+  var meu = function (x) { return (x.programas || []).some(function (n) { return E.casarPrograma(n, progs); }); };
+  var doDia = E.juntarNoticias(itens.filter(function (x) { return x.visto_em === hoje || x.data === hoje; }))
+    .map(function (x) { return { x: x, m: (meu(x) ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; }).sort(function (a, b) { return b.m - a.m; }).map(function (o) { return o.x; }).slice(0, 15);
+  var tarefas = tarefasPendentes_(d, hoje).filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
+  if (!doDia.length && !tarefas.length) return 'nada de novo hoje';
+  var url = props.getProperty('APP_URL') || APP_PADRAO, F = "font-family:Manrope,'Segoe UI',Helvetica,Arial,sans-serif;";
+  var NOME = { transferencia: 'transferência', promocao: 'promoção', status: 'status', resgate: 'resgate', regra: 'mudança', noticia: 'notícia' };
+  var html = '<!DOCTYPE html><html><body style="margin:0;background:#F6F4FB"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:20px 10px">' +
+    '<table role="presentation" width="100%" style="max-width:600px;background:#fff;border-radius:18px;border:1px solid #ECE8F4"><tr><td style="padding:20px 22px;' + F + '">' +
+    '<div style="font-size:12px;font-weight:800;color:#7048E8;text-transform:uppercase;letter-spacing:.06em">Minhas Milhas · fim de tarde</div>' +
+    '<div style="font-size:20px;font-weight:800;color:#17151F;margin:4px 0 14px">Novidades de hoje' + (doDia.length ? ' (' + doDia.length + ')' : '') + '</div>';
+  if (tarefas.length) html += '<div style="background:#FFF4E6;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#7A3E00"><b>Tarefas para os próximos dias:</b><br>' +
+    tarefas.map(function (t) { return '• ' + h_(t.titulo) + ' — até ' + br_(t.prazo); }).join('<br>') + '</div>';
+  html += doDia.map(function (x) {
+    return '<div style="padding:10px 0;border-top:1px solid #F3F1F8"><div style="font-size:11px;font-weight:800;color:#868E96;text-transform:uppercase">' + h_(NOME[x.tipo] || x.tipo || '') + (meu(x) ? ' · seu programa' : '') + (x.fonte_nome ? ' · ' + h_(x.fonte_nome) : '') + (x.tambem_em && x.tambem_em.length ? ' (+' + x.tambem_em.length + ')' : '') + '</div>' +
+      '<div style="font-size:14px;font-weight:800;margin:3px 0">' + (x.fonte ? '<a href="' + h_(x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(x.titulo) + '</a>' : h_(x.titulo)) + '</div>' +
+      (x.resumo ? '<div style="font-size:12.5px;color:#6B6880;line-height:1.5">' + h_(x.resumo) + '</div>' : '') + (x.validade ? '<div style="font-size:11.5px;color:#C92A2A;margin-top:2px">vale até ' + br_(x.validade) + '</div>' : '') + '</div>';
+  }).join('') + '<p style="margin:14px 0 0"><a href="' + h_(url) + '" style="color:#5F3DC4;font-weight:700">Abrir o Minhas Milhas</a></p></td></tr></table></td></tr></table></body></html>';
+  var assunto = 'Minhas Milhas · novidades de hoje' + (doDia.length ? ' (' + doDia.length + ')' : '') + (tarefas.length ? ' · ' + tarefas.length + ' tarefa(s)' : '');
+  MailApp.sendEmail({ to: props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, subject: assunto, htmlBody: html, name: 'Minhas Milhas' });
+  return assunto;
+}
 /** Cria (ou recria) o gatilho diário das 7h. O setup() chama esta função. */
 function instalarGatilhos() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'resumoDiario') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('resumoDiario').timeBased().everyDays(1).atHour(7).inTimezone('America/Sao_Paulo').create();
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'novidadesAgendadas') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('novidadesAgendadas').timeBased().everyHours(4).create();
-  return 'Resumo diário às 7h e novidades a cada 4 h para ' + (PropertiesService.getScriptProperties().getProperty('EMAIL_RESUMO') || EMAIL_PADRAO);
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'resumoTarde') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('resumoTarde').timeBased().everyDays(1).atHour(17).inTimezone('America/Sao_Paulo').create();
+  return 'Resumo às 7h, novidades do dia às 17h e leitura a cada 4 h para ' + (PropertiesService.getScriptProperties().getProperty('EMAIL_RESUMO') || EMAIL_PADRAO);
 }
 
 // ---------------------------------------------------------------- instalação

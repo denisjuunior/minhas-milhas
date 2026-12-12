@@ -223,9 +223,10 @@
       if (!p || !p.origem || !p.destino || !(E.num(p.bonus_pct) > 0)) return;
       var id = promoId(p), ja = porId('promocoes', id), o = E.casarPrograma(p.origem, H.programas()), d = E.casarPrograma(p.destino, H.programas());
       var rec = { id: id, origem: o ? o.nome : p.origem, destino: d ? d.nome : p.destino, origem_id: o ? o.id : '', destino_id: d ? d.id : '', bonus_pct: E.num(p.bonus_pct), bonus_min: E.num(p.bonus_min) || '',
-        condicao: p.condicao || (ja && ja.condicao) || '', inicio: E.valida(p.inicio) ? p.inicio : '', fim: E.valida(p.fim) ? p.fim : '', fonte: p.fonte || (ja && ja.fonte) || '',
+        condicao: p.condicao || (ja && ja.condicao) || '', inicio: E.valida(p.inicio) ? p.inicio : '',
+        fim: E.valida(p.fim) ? p.fim : (ja && E.valida(ja.fim) ? ja.fim : E.fimDoTexto(p.condicao || '', E.valida(p.inicio) ? p.inicio : hoje())), fonte: p.fonte || (ja && ja.fonte) || '',
         encontrada_em: (ja && ja.encontrada_em) || hoje(), origem_registro: (ja && ja.origem_registro) || origem || 'ia', excluido: false };
-      if (!ja || !E.vivo(ja) || ['condicao', 'fonte', 'bonus_min', 'origem_id', 'destino_id'].some(function (k) { return String(ja[k] || '') !== String(rec[k] || ''); })) { S.salvar('promocoes', Object.assign({}, ja || {}, rec)); n++; }
+      if (!ja || !E.vivo(ja) || ['condicao', 'fonte', 'bonus_min', 'origem_id', 'destino_id', 'fim'].some(function (k) { return String(ja[k] || '') !== String(rec[k] || ''); })) { S.salvar('promocoes', Object.assign({}, ja || {}, rec)); n++; }
     });
     return n;
   }
@@ -260,11 +261,12 @@
   function cartaoPromo(x, tipo) {
     var p = x.promo;
     var cor = tipo === 'vig' ? '#F59F00' : tipo === 'prox' ? '#1C7ED6' : '#ADB5BD';
-    var per = (p.inicio ? E.dataBR(p.inicio) : '?') + ' a ' + (p.fim ? E.dataBR(p.fim) : '?');
+    var per = (p.inicio ? E.dataBR(p.inicio) : '?') + ' a ' + (p.fim ? E.dataBR(p.fim) : x.fimEstimado ? E.dataBR(x.fimEstimado) + ' <small>(pelo texto)</small>' : '<button class="badge" style="border:none;background:#FFF3BF;color:#7A5200;cursor:pointer;font:inherit;font-size:11px" data-a="promoEditar" data-id="' + esc(p.id) + '">informar fim</button>');
     var tiles = (x.origem ? H.tile(x.origem, 30, 9) : '') + ic('seta', 14, '#ADB5BD') + (x.destino ? H.tile(x.destino, 30, 9) : '');
     return '<section class="cartao" style="gap:6px"><div style="display:flex;align-items:center;gap:8px">' + tiles + '<span style="flex:1;font-size:14px;font-weight:800">' + esc((x.origem || {}).nome || p.origem) + ' → ' + esc((x.destino || {}).nome || p.destino) + '</span><span class="badge num" style="background:' + cor + ';color:' + (tipo === 'ant' ? '#fff' : '#17151F') + '">+' + p.bonus_pct + '%</span></div>' +
       '<div style="font-size:12px;color:var(--suave)">' + per + (p.condicao ? ' · ' + esc(p.condicao) : '') + '</div>' +
       '<div class="chips" style="align-items:center">' + (p.fonte ? '<a class="badge" style="background:var(--fundo2);color:var(--texto);text-decoration:none" href="' + esc(p.fonte) + '" target="_blank" rel="noopener">' + ic('abrir', 12) + ' fonte</a>' : '') +
+      '<button class="badge" style="border:none;background:var(--fundo2);color:var(--texto);cursor:pointer;font:inherit;font-size:11px" data-a="promoEditar" data-id="' + esc(p.id) + '">' + ic('editar', 12) + ' editar</button>' +
       (!x.rota && x.origem && x.destino && tipo !== 'ant' ? '<button class="btn sec peq" data-a="promoCriarRota" data-id="' + esc(p.id) + '">Criar este caminho</button>' : '') +
       (function () {
         var b = H.bancoDaPromo ? H.bancoDaPromo(p) : '';
@@ -670,9 +672,13 @@
   /* Atualizar = lê os feeds (grátis). Pesquisa ampla = Claude/Gemini pesquisando na internet. */
   function guardarNoticias(itensNovos, extra) {
     var antes = noticias().itens || [], ja = {}; antes.forEach(function (x) { ja[chaveNot(x)] = 1; });
-    var novos = (itensNovos || []).filter(function (x) { return !ja[chaveNot(x)]; }).map(function (x) { return Object.assign({ visto_em: hoje() }, x); });
-    var lista = novos.concat(antes).filter(function (x) { return !x.data || E.diasEntre(x.data, hoje()) <= 60; }).slice(0, 80);
-    S.salvar('config', { id: 'noticias_ia', valor: JSON.stringify(Object.assign({ data: hoje(), itens: lista }, extra || {})) });
+    var novos = (itensNovos || []).filter(function (x) { return !ja[chaveNot(x)] && !antes.some(function (a) { return E.mesmaNoticia(a, x); }); }).map(function (x) { return Object.assign({ visto_em: hoje() }, x); });
+    var lista = E.juntarNoticias(novos.concat(antes)).filter(function (x) { return !x.data || E.diasEntre(x.data, hoje()) <= 60; }).slice(0, 60)
+      .map(function (x) { return x.resumo && x.resumo.length > 400 ? Object.assign({}, x, { resumo: x.resumo.slice(0, 400) + '…' }) : x; });
+    // a planilha aceita até 50 mil caracteres por célula: tira as mais antigas até caber (com folga)
+    var obj = Object.assign({ data: hoje(), itens: lista }, extra || {}), txt = JSON.stringify(obj);
+    while (txt.length > 42000 && obj.itens.length) { obj.itens.pop(); txt = JSON.stringify(obj); }
+    S.salvar('config', { id: 'noticias_ia', valor: txt });
     return novos.length;
   }
   function buscarNoticias(silencioso, ampla) {
@@ -689,7 +695,7 @@
       APP.render();
       if (!silencioso) H.toast((n ? n + ' novidade(s)' : 'Nada novo desde a última leitura') + (np ? ' · ' + np + ' promoção(ões) de transferência' : ''));
       return r;
-    }).catch(function (e) { st.notBuscando = false; st.notErro = (e && e.message) || 'sem resposta do servidor'; marcarLimite(e); APP.render(); if (!silencioso) H.toast(e.message || 'Falha'); });
+    }).catch(function (e) { st.notBuscando = false; st.notErro = silencioso && /google|login|entre/i.test((e && e.message) || '') ? '' : ((e && e.message) || 'sem resposta do servidor'); marcarLimite(e); APP.render(); if (!silencioso) H.toast(e.message || 'Falha'); });
   }
   H.buscarNoticias = buscarNoticias;
   A.notBuscar = function () { buscarNoticias(false, false); };
@@ -720,7 +726,9 @@
         (x.idioma === 'en' ? '<span class="badge" style="background:#E7F5FF;color:#1864AB">EN</span>' : '') + '<span style="margin-left:auto;font-size:11.5px;color:var(--cinza)">' + esc(x.fonte_nome || '') + (x.fonte_nome && x.data ? ' · ' : '') + (x.data ? E.dataBR(x.data) : '') + '</span></div>' +
         '<b style="font-size:15px;line-height:1.3">' + esc(x.titulo) + '</b>' + (x.resumo ? '<div style="font-size:13px;line-height:1.5;color:var(--suave)">' + esc(x.resumo) + '</div>' : '');
       if (mil) h += '<div class="aviso ' + (custo && mil > custo ? 'verde' : 'azul') + '" style="padding:8px 12px"><span>' + (x.classe ? esc({ economica: 'Econômica', executiva: 'Executiva', primeira: 'Primeira' }[x.classe]) + ': ' : '') + (x.valor_usd && !x.valor_reais ? 'US$ ' + Number(x.valor_usd).toLocaleString('pt-BR') + ' (≈ R$ ' + Math.round(reais).toLocaleString('pt-BR') + ')' : 'R$ ' + Number(reais).toLocaleString('pt-BR')) + ' em dinheiro ou ' + pts(x.pontos) + ' pts → <b>cada 1.000 pts vale R$ ' + mil.toFixed(2).replace('.', ',') + '</b>' + (custo ? (mil > custo ? ' (acima do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ' — ótimo uso)' : ' (abaixo do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ')') : '') + '</span></div>';
-      h += '<div style="display:flex;gap:10px;align-items:center;font-size:12px">' + (x.validade ? '<span style="color:' + (vencida ? '#C92A2A' : 'var(--cinza)') + '">' + (vencida ? 'encerrada em ' : 'vale até ') + E.dataBR(x.validade) + '</span>' : '') + (x.fonte ? '<a href="' + esc(x.fonte) + '" target="_blank" rel="noopener" style="margin-left:auto;color:var(--roxo)">' + ic('abrir', 13) + ' ler</a>' : '') + '</div></section>';
+      h += '<div style="display:flex;gap:10px;align-items:center;font-size:12px">' + (x.validade ? '<span style="color:' + (vencida ? '#C92A2A' : 'var(--cinza)') + '">' + (vencida ? 'encerrada em ' : 'vale até ') + E.dataBR(x.validade) + '</span>' : '') + (x.tambem_em && x.tambem_em.length ? '<span style="color:var(--cinza)" title="' + esc(x.tambem_em.join(', ')) + '">também em ' + x.tambem_em.length + ' site(s)</span>' : '') +
+        '<button class="btn sec peq" style="margin-left:auto;height:28px;padding:0 10px;font-size:12px" data-a="tarefaDaNoticia" data-k="' + esc(x.fonte || x.titulo) + '">' + ic('check', 13) + ' Tarefa</button>' +
+        (x.fonte ? '<a href="' + esc(x.fonte) + '" target="_blank" rel="noopener" style="color:var(--roxo)">' + ic('abrir', 13) + ' ler</a>' : '') + '</div></section>';
     });
     return h + '</main>';
   };

@@ -179,7 +179,7 @@ try:
         # ---- Promoções de transferência pela IA (IA simulada)
         pg.evaluate("""MMStore.ia = function (acao, d) { window.__promoReq = d; return Promise.resolve({ promocoes: [
             { origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '2027-06-30', condicao: '100% para Clube Smiles', fonte: 'https://exemplo.com/a' },
-            { origem: 'Esfera', destino: 'TudoAzul', bonus_pct: 90, inicio: '2026-12-10', fim: '2026-12-15', fonte: 'https://exemplo.com/b' },
+            { origem: 'Esfera', destino: 'TudoAzul', bonus_pct: 90, inicio: '2027-05-10', fim: '2027-05-15', fonte: 'https://exemplo.com/b' },
             { origem: 'Livelo', destino: 'TudoAzul', bonus_pct: 120, inicio: '2026-06-01', fim: '2026-06-05' },
             { origem: 'Smiles', destino: 'LATAM Pass', bonus_pct: 30, inicio: '2026-12-02', fim: '2027-06-29' }], fontes: [{ url: 'https://exemplo.com', titulo: 'Exemplo' }] }); }; true""")
         mais('Promoções (IA)')

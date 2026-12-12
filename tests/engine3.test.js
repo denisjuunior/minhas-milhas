@@ -479,3 +479,23 @@ test('leva 9.15: extrato da pessoa traz a parte dela guardada na conta de outro 
   const r2 = E.extrato(db, { membro: 'ac', de: '2026-12-03' }, '2026-12-07');
   assert.equal(r2.contas[0].anterior, 6000); assert.equal(r2.contas[0].linhas.length, 1);
 });
+
+test('leva 9.18: prazo tirado do texto e notícias repetidas juntadas', () => {
+  assert.equal(E.fimDoTexto('Bônus de até 100% até 7 de dezembro', '2026-12-05'), '2026-12-07');
+  assert.equal(E.fimDoTexto('Promoção válida até 20/12', '2026-12-12'), '2026-12-20');
+  assert.equal(E.fimDoTexto('Reserve até o dia 20 e ganhe 5 mil pontos', '2026-12-12'), '2026-12-20');
+  assert.equal(E.fimDoTexto('Transferências até domingo (14/12)', '2026-12-12'), '2026-12-14');
+  assert.equal(E.fimDoTexto('Vale até 10 de janeiro', '2026-12-28'), '2027-01-10');
+  assert.equal(E.fimDoTexto('Termina em 05/01/2027', '2026-12-28'), '2027-01-05');
+  assert.equal(E.fimDoTexto('Livelo dá 100% de bônus para a Smiles', '2026-12-12'), '');
+  const a = { titulo: 'Transfira pontos do Uau Caixa com até 100% de bônus para o Azul Fidelidade', data: '2026-12-11', fonte: 'https://a/1', fonte_nome: 'Pontos pra Voar' };
+  const b = { titulo: 'Azul Fidelidade oferece até 100% de bônus nas transferências do Uau Caixa', data: '2026-12-11', fonte: 'https://b/2', fonte_nome: 'Passageiro de Primeira' };
+  const c = { titulo: 'Azul Fidelidade oferece até 80% de bônus nas transferências do Uau Caixa', data: '2026-12-11', fonte: 'https://c/3' };
+  const d = { titulo: 'LATAM tem passagens nacionais a partir de 4.841 milhas', data: '2026-12-12', fonte: 'https://d/4' };
+  assert.equal(E.mesmaNoticia(a, b), true); assert.equal(E.mesmaNoticia(b, c), false); assert.equal(E.mesmaNoticia(a, d), false);
+  const j = E.juntarNoticias([a, b, d]);
+  assert.equal(j.length, 2); assert.deepEqual(j[0].tambem_em, ['Passageiro de Primeira']);
+  // promoção sem fim: usa o prazo do texto
+  const r = E.promocoesParaRotas([{ origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '', condicao: 'até 20/12' }], [], [{ id: 'l', nome: 'Livelo' }, { id: 's', nome: 'Smiles' }], '2026-12-12');
+  assert.equal(r.vigentes.length, 1); assert.equal(r.vigentes[0].fimEstimado, '2026-12-20');
+});

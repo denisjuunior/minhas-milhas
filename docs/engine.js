@@ -709,6 +709,54 @@
 
   /* Promoções de transferência encontradas pela IA → caminhos cadastrados.
      Em vigor: começou (ou sem início) e termina hoje ou depois. Atualiza bônus atual/validade e o melhor bônus dos últimos 12 meses. */
+  /* Leva 9.18: prazo escrito no texto ("até 7 de dezembro", "até 20/12", "até dia 20") → AAAA-MM-DD. ref = data da matéria. */
+  var MESES_PT = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+  function fimDoTexto(texto, ref) {
+    var t = String(texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); ref = valida(ref) ? ref : hojeISO();
+    var ry = Number(ref.slice(0, 4)), rm = Number(ref.slice(5, 7)), rd = Number(ref.slice(8, 10)), d, m, y, x;
+    var monta = function (dd, mm, yy) {
+      if (!(dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12)) return '';
+      yy = yy ? (yy < 100 ? 2000 + yy : yy) : (mm < rm - 1 ? ry + 1 : ry);   // dezembro → janeiro vira o ano
+      var iso = yy + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+      return valida(iso) ? iso : '';
+    };
+    var pre = '(?:ate|termina(?:m)?(?: em| no dia)?|encerra(?:m)?(?: em| no dia)?|validas? ate|valido ate|vale ate|prazo(?: final)?:?)\\s+(?:o\\s+)?(?:dia\\s+)?(?:[a-z\\-]+\\s*,?\\s*\\(?)?';
+    if ((x = new RegExp(pre + '(\\d{1,2})\\s+de\\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*(?:\\s+de\\s+(\\d{4}))?').exec(t))) return monta(Number(x[1]), MESES_PT[x[2]], x[3] ? Number(x[3]) : 0);
+    if ((x = new RegExp(pre + '(\\d{1,2})[\\/.](\\d{1,2})(?:[\\/.](\\d{2,4}))?').exec(t))) return monta(Number(x[1]), Number(x[2]), x[3] ? Number(x[3]) : 0);
+    if ((x = new RegExp('(?:ate|termina em|encerra em)\\s+(?:o\\s+)?dia\\s+(\\d{1,2})\\b').exec(t))) { d = Number(x[1]); m = d >= rd ? rm : rm % 12 + 1; y = d >= rd || rm < 12 ? ry : ry + 1; return monta(d, m, y); }
+    return '';
+  }
+  /* Leva 9.18: a mesma notícia publicada por vários sites. Compara as palavras importantes do título (e números/percentuais). */
+  var PARADAS = ' a o as os de da do das dos e em no na nos nas por para com sem um uma que se ao aos the of to in on for and with by at from is are is up ate ja mais ou seu sua seus suas pelo pela '.split(' ').reduce(function (o, w) { if (w) o[w] = 1; return o; }, {});
+  function palavrasNoticia(x) {
+    return String((x && x.titulo) || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9%\s]/g, ' ').split(/\s+/)
+      .filter(function (w) { return w && !PARADAS[w] && (w.length > 2 || /\d/.test(w)); });
+  }
+  function mesmaNoticia(a, b) {
+    if (!a || !b) return false;
+    if (a.fonte && b.fonte && a.fonte === b.fonte) return true;
+    var pa = palavrasNoticia(a), pb = palavrasNoticia(b); if (pa.length < 3 || pb.length < 3) return false;
+    var A = {}, comum = 0; pa.forEach(function (w) { A[w] = 1; }); var B = {}; pb.forEach(function (w) { if (!B[w]) { B[w] = 1; if (A[w]) comum++; } });
+    var nums = function (l) { return l.filter(function (w) { return /\d/.test(w); }).sort().join(','); };
+    var na = nums(pa), nb = nums(pb); if (na && nb && na !== nb) return false;   // 5 mil pts ≠ 10 mil pts
+    var uniao = Object.keys(A).length + Object.keys(B).length - comum;
+    var dias = valida(a.data) && valida(b.data) ? Math.abs(diasEntre(a.data, b.data)) : 0;
+    return dias <= 5 && (comum / uniao >= 0.5 || (comum >= 4 && comum / Math.min(Object.keys(A).length, Object.keys(B).length) >= 0.75));
+  }
+  /* junta as repetidas: fica a primeira (mais nova/da lista), e as outras viram "também em" */
+  function juntarNoticias(lista) {
+    var out = [];
+    (lista || []).forEach(function (x) {
+      var igual = out.find(function (y) { return mesmaNoticia(y, x); });
+      if (!igual) { out.push(Object.assign({}, x)); return; }
+      var tb = igual.tambem_em || [];
+      if (x.fonte_nome && x.fonte_nome !== igual.fonte_nome && tb.indexOf(x.fonte_nome) < 0) tb.push(x.fonte_nome);
+      igual.tambem_em = tb.slice(0, 5);
+      if (!igual.validade && x.validade) igual.validade = x.validade;
+      if ((!igual.programas || !igual.programas.length) && x.programas) igual.programas = x.programas;
+    });
+    return out;
+  }
   function promocoesParaRotas(promos, rotas, programas, hoje) {
     hoje = hoje || hojeISO();
     var ini12 = addMeses(hoje, -12), out = { vigentes: [], proximas: [], anteriores: [], atualizacoes: [] }, porRota = {};
@@ -717,7 +765,8 @@
       var o = casarPrograma(p.origem, programas), d = casarPrograma(p.destino, programas);
       var rota = o && d ? rs.find(function (r) { return r.origem_id === o.id && r.destino_id === d.id; }) : null;
       var item = { promo: p, rota: rota || null, origem: o || null, destino: d || null };
-      var inicio = valida(p.inicio) ? p.inicio : '', fim = valida(p.fim) ? p.fim : '';
+      var inicio = valida(p.inicio) ? p.inicio : '', fim = valida(p.fim) ? p.fim : fimDoTexto([p.condicao, p.titulo].join(' '), inicio || hoje);
+      if (fim && !valida(p.fim)) item.fimEstimado = fim;
       if (inicio && inicio > hoje) out.proximas.push(item);
       else if (fim && fim >= hoje) out.vigentes.push(item);
       else if (!fim && inicio && diasEntre(inicio, hoje) <= 7) out.vigentes.push(item);   // sem data de fim, começou nesta semana
@@ -731,7 +780,7 @@
       if (melhor > num(r.bonus_max)) mud.bonus_max = melhor;
       var vig = g.itens.filter(function (x) { return out.vigentes.indexOf(x) >= 0; }).sort(function (a, b) { return num(b.promo.bonus_pct) - num(a.promo.bonus_pct); })[0];
       if (vig) {
-        var atual = bonusRota(r, 'atual', hoje), fim = valida(vig.promo.fim) ? vig.promo.fim : addDias(hoje, 3);
+        var atual = bonusRota(r, 'atual', hoje), fim = valida(vig.promo.fim) ? vig.promo.fim : vig.fimEstimado || addDias(hoje, 3);
         if (num(vig.promo.bonus_pct) !== atual || (r.bonus_ate || '') !== fim) { mud.bonus_atual = num(vig.promo.bonus_pct); mud.bonus_ate = fim; }
       }
       if (Object.keys(mud).length) out.atualizacoes.push({ rota: r, mudancas: mud });
@@ -906,7 +955,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, fimDoTexto: fimDoTexto, mesmaNoticia: mesmaNoticia, juntarNoticias: juntarNoticias, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });
