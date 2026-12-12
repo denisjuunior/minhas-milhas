@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.18.0';
+  var API_MIN = '1.19.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {
@@ -584,7 +584,7 @@
   function itensTicker() {
     var hj = hoje(), progs = H.programas(), n = notCfg();
     return (n.itens || []).filter(function (x) { return x.titulo && (!x.validade || x.validade >= hj) && (!x.data || E.diasEntre(x.data, hj) <= 10); })
-      .map(function (x) { var meus = (x.programas || []).some(function (p) { return E.casarPrograma(p, progs); }); return { x: x, peso: (meus ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; })
+      .map(function (x) { var meus = (x.programas || []).some(function (p) { return E.casarPrograma(p, progs); }); return { x: x, peso: (E.ehImperdivel(x) ? 4 : 0) + (meus ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; })
       .sort(function (a, b) { return b.peso - a.peso || String(b.x.data || '').localeCompare(String(a.x.data || '')); }).slice(0, 12).map(function (o) { return o.x; });
   }
   var TK_TIPO = { transferencia: ['transferência', '#F59F00', '#17151F'], promocao: ['promoção', '#FFD8A8', '#17151F'], status: ['status', '#7048E8', '#fff'], resgate: ['resgate', '#2B8A3E', '#fff'], regra: ['mudança', '#C92A2A', '#fff'], noticia: ['notícia', '#868E96', '#fff'] };
@@ -592,7 +592,7 @@
     var l = itensTicker(); if (!l.length) return '';
     var item = function (x) {
       var t = TK_TIPO[x.tipo] || TK_TIPO.noticia, tag = x.fonte ? 'a href="' + esc(x.fonte) + '" target="_blank" rel="noopener"' : 'button data-a="ir" data-t="novidades"';
-      return '<' + tag + ' class="tk-item"><span class="tk-tipo" style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>' + esc(x.titulo) + '</' + tag.split(' ')[0] + '>';
+      return '<' + tag + ' class="tk-item">' + (E.ehImperdivel(x) ? '<span class="tk-tipo" style="background:#E8590C;color:#fff">⭐ imperdível</span>' : '') + '<span class="tk-tipo" style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>' + esc(x.titulo) + '</' + tag.split(' ')[0] + '>';
     };
     var faixa = l.map(item).join('<span class="tk-sep">•</span>');
     return '<div class="ticker" role="region" aria-label="Novidades das milhas"><button class="tk-rot" data-a="ir" data-t="novidades">' + ic('ia', 14, '#fff') + 'Novidades</button>' +

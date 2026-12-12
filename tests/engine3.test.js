@@ -499,3 +499,18 @@ test('leva 9.18: prazo tirado do texto e notícias repetidas juntadas', () => {
   const r = E.promocoesParaRotas([{ origem: 'Livelo', destino: 'Smiles', bonus_pct: 100, inicio: '2026-12-01', fim: '', condicao: 'até 20/12' }], [], [{ id: 'l', nome: 'Livelo' }, { id: 's', nome: 'Smiles' }], '2026-12-12');
   assert.equal(r.vigentes.length, 1); assert.equal(r.vigentes[0].fimEstimado, '2026-12-20');
 });
+
+test('leva 9.19: promoções imperdíveis (fora da curva)', () => {
+  const futuro = '2099-12-31';
+  assert.match(E.ehImperdivel({ tipo: 'promocao', titulo: 'ALL Accor lança promoção com 5.000 pontos bônus e sem estadia mínima', resumo: 'Faça uma reserva até 20/12' }), /5\.000 pontos extras/);
+  assert.match(E.ehImperdivel({ tipo: 'promocao', titulo: 'Ganhe 10 mil milhas extras na primeira viagem' }), /10\.000/);
+  assert.match(E.ehImperdivel({ tipo: 'transferencia', titulo: 'Livelo → Smiles', bonus_pct: 100 }), /100% de bônus/);
+  assert.equal(E.ehImperdivel({ tipo: 'transferencia', titulo: 'Esfera → TudoAzul', bonus_pct: 60 }), '');
+  assert.match(E.ehImperdivel({ tipo: 'promocao', titulo: 'Compra de pontos Livelo com 100% de bônus' }), /compra de pontos/);
+  assert.match(E.ehImperdivel({ tipo: 'resgate', titulo: 'Executiva para Paris', pontos: 70000, valor_reais: 9800 }, 25), /R\$ 140/);
+  assert.equal(E.ehImperdivel({ tipo: 'resgate', titulo: 'Voos nacionais a partir de 5 mil milhas Smiles', pontos: 5100, valor_reais: 120 }, 25), '');
+  assert.equal(E.ehImperdivel({ tipo: 'noticia', titulo: 'Smiles anuncia novas regras para 2027' }), '');
+  assert.match(E.ehImperdivel({ tipo: 'noticia', titulo: 'qualquer', imperdivel: true, imperdivel_motivo: 'IA: preço histórico' }), /IA/);
+  assert.equal(E.ehImperdivel({ tipo: 'transferencia', bonus_pct: 120, validade: '2020-01-01' }), '');   // já acabou
+  assert.match(E.ehImperdivel({ tipo: 'transferencia', bonus_pct: 120, validade: futuro }), /120%/);
+});

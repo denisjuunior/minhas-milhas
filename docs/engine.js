@@ -757,6 +757,34 @@
     });
     return out;
   }
+  /* Leva 9.19: oferta fora da curva ("imperdível") → motivo curto, ou '' se não é.
+     Ex.: 5 mil pontos extras por uma reserva; transferência com 100%+ de bônus; compra de pontos pela metade; resgate valendo o dobro do seu custo. */
+  function numeroPontos(t) {   // "5.000 pontos", "5 mil pontos", "10k miles" → maior número de pontos citado como bônus
+    var maior = 0, re = /(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?\s*(?:mil|k)|\d{4,6})\s*(?:pontos|pts|milhas|miles|points)/g, m;
+    while ((m = re.exec(t))) {
+      var v = m[1].replace(/\s/g, ''), n = /mil|k/.test(v) ? parseFloat(v.replace(',', '.')) * 1000 : Number(v.replace(/[.\s]/g, ''));
+      if (n > maior) maior = n;
+    }
+    return maior;
+  }
+  function ehImperdivel(x, custo, usd) {
+    if (!x || (x.validade && x.validade < hojeISO())) return '';
+    var t = (String(x.titulo || '') + ' ' + String(x.resumo || '')).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    if (x.imperdivel === true || x.imperdivel === 'true') return x.imperdivel_motivo || 'oferta fora da curva';
+    var pct = num(x.bonus_pct), m;
+    if (!pct && (m = /(\d{2,3})\s*%\s*(?:de\s*)?(?:bonus|extras?|a mais)/.exec(t))) pct = Number(m[1]);
+    if (x.tipo === 'transferencia' && pct >= 100) return pct + '% de bônus na transferência';
+    if (/compr(?:a|ar)\s+(?:de\s+)?(?:pontos|milhas)/.test(t) && (pct >= 100 || /(?:50|60|70)\s*%\s*(?:de\s*)?desconto|metade do preco/.test(t))) return 'compra de pontos muito barata';
+    var extra = numeroPontos(t);
+    if (extra >= 5000 && /(bonus|extras?|ganh|gratis|de presente|a mais)/.test(t) && /(reserva|estadia|diaria|hospedagem|cadastr|compra|voo|viagem|cart[ao]|assinatura)/.test(t)) return fmtMil(extra) + ' pontos extras numa ação só';
+    if (x.pontos && (x.valor_reais || (x.valor_usd && usd))) {
+      var mil = (num(x.valor_reais) || num(x.valor_usd) * usd) / num(x.pontos) * 1000;
+      if (mil >= 40 && (!custo || mil >= custo * 2)) return 'resgate valendo R$ ' + mil.toFixed(0) + ' por 1.000 pts';
+    }
+    if (x.tipo === 'status' && /\bmatch\b|desafio|challenge/.test(t) && /(diamante|platin|gold|ouro|black|elite)/.test(t)) return 'status alto por match/desafio';
+    return '';
+  }
+  function fmtMil(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function promocoesParaRotas(promos, rotas, programas, hoje) {
     hoje = hoje || hojeISO();
     var ini12 = addMeses(hoje, -12), out = { vigentes: [], proximas: [], anteriores: [], atualizacoes: [] }, porRota = {};
@@ -955,7 +983,7 @@
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
     inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
-    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, fimDoTexto: fimDoTexto, mesmaNoticia: mesmaNoticia, juntarNoticias: juntarNoticias, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
+    potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, fimDoTexto: fimDoTexto, mesmaNoticia: mesmaNoticia, juntarNoticias: juntarNoticias, ehImperdivel: ehImperdivel, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };
 });

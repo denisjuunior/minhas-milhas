@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.18.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.19.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -527,6 +527,28 @@ try:
         pg.click('button:has-text("informar fim")'); pg.wait_for_timeout(200)
         ok(pg.locator('#pmF').count() == 1, 'abre a promoção para colocar a data fim')
         pg.evaluate("MMApp.H.fecharFolha(); true")
+
+        # ---- 9.19: imperdíveis e filtro por programa nas Novidades
+        pg.evaluate("""(()=>{ const hj=MMEngine.hojeISO();
+          MMStore.salvar('config',{id:'noticias_ia',valor:JSON.stringify({data:hj,lido_em:new Date().toISOString(),itens:[
+            {tipo:'promocao',titulo:'ALL Accor lança promoção com 5.000 pontos bônus e sem estadia mínima',resumo:'Uma reserva já vale.',programas:['Accor ALL'],data:hj,fonte:'https://pp.com/a1'},
+            {tipo:'transferencia',titulo:'Livelo dá 60% de bônus para a Smiles',bonus_pct:60,programas:['Livelo','Smiles'],data:hj,fonte:'https://pp.com/a2'},
+            {tipo:'resgate',titulo:'LATAM tem passagens a partir de 4.841 milhas',programas:['LATAM Pass'],data:hj,fonte:'https://pp.com/a3'},
+            {tipo:'noticia',titulo:'Iberia muda regras',programas:['Iberia Plus'],data:hj,fonte:'https://pp.com/a4'}]})}); return true; })()""")
+        ir('novidades')
+        ok(pg.locator('[data-a="notFiltro"][data-v="imperdivel"]').inner_text().strip().endswith('(1)'), 'chip Imperdíveis mostra quantas há')
+        pg.click('[data-a="notFiltro"][data-v="imperdivel"]'); pg.wait_for_timeout(200)
+        t = txt(pg)
+        ok('5.000 pontos bônus' in t and 'Livelo dá 60%' not in t and '5.000 pontos extras numa ação só' in t, 'Imperdíveis: a da Accor (5 mil pts numa reserva) com o motivo')
+        pg.screenshot(path=f'{OUT}/16-imperdiveis.png', full_page=False)
+        pg.click('[data-a="notFiltro"][data-v=""]'); pg.wait_for_timeout(200)
+        smiles = pg.evaluate("MMApp.H.programas().find(p=>p.nome==='Smiles').id")
+        pg.select_option('#notProg', smiles); pg.wait_for_timeout(250)
+        t = txt(pg)
+        ok('Livelo dá 60%' in t and 'ALL Accor' not in t and 'LATAM tem' not in t, 'filtro por programa (Smiles)')
+        opts = pg.locator('#notProg option').all_inner_texts()
+        ok(any('Iberia Plus (não cadastrado)' in o for o in opts), 'lista também programa citado que não é seu')
+        pg.select_option('#notProg', ''); pg.wait_for_timeout(200)
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

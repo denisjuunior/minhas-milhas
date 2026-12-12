@@ -666,7 +666,7 @@
 
 
   // ==================================================================== NOVIDADES DO MUNDO DAS MILHAS (IA)
-  var TIPOS_NOT = [['', 'Tudo'], ['transferencia', 'Transferências'], ['promocao', 'Promoções'], ['status', 'Status match/challenge'], ['resgate', 'Resgates bons'], ['regra', 'Mudanças'], ['noticia', 'Notícias']];
+  var TIPOS_NOT = [['', 'Tudo'], ['imperdivel', '⭐ Imperdíveis'], ['transferencia', 'Transferências'], ['promocao', 'Promoções'], ['status', 'Status match/challenge'], ['resgate', 'Resgates bons'], ['regra', 'Mudanças'], ['noticia', 'Notícias']];
   function noticias() { return cfgJSON('noticias_ia') || { itens: [] }; }
   function chaveNot(x) { return x.fonte || chaveTxt(x.titulo); }
   /* Atualizar = lê os feeds (grátis). Pesquisa ampla = Claude/Gemini pesquisando na internet. */
@@ -701,6 +701,7 @@
   A.notBuscar = function () { buscarNoticias(false, false); };
   A.notAmpla = function () { buscarNoticias(false, true); };
   A.notFiltro = function (d) { st.notFiltro = d.v; APP.render(); };
+  A.notProg = function () { var el = document.getElementById('notProg'); st.notProg = el ? el.value : ''; APP.render(); };
   function meusProgramas(x) { return (x.programas || []).map(function (n) { return E.casarPrograma(n, H.programas()); }).filter(Boolean); }
   T.novidades = function () {
     var n = noticias(), f = st.notFiltro || '', custo = E.custoMilheiro(S.db, hoje()).porMilheiro;
@@ -712,8 +713,20 @@
       (n.lidas ? '<div style="margin-top:4px">' + n.lidas + ' matérias lidas' + (n.organizado === false ? ' · sem a IA nesta leitura' + (n.motivo ? ' (' + esc(n.motivo) + ')' : '') + ' — mostrando só o que fala de milhas/pontos' : '') + '</div>' : '') +
       '<div style="display:grid;gap:2px;margin-top:4px">' + fs.map(function (x) { return '<span>' + (x.ok ? '✓ ' : '✗ ') + esc(x.nome) + (x.ok ? ' — ' + x.itens + ' matéria(s)' + (x.recente ? ', a mais nova de ' + esc(x.recente) : '') : ' — não respondeu') + '</span>'; }).join('') + '</div></details>' : '<span style="flex:1;font-size:11.5px;color:var(--cinza)">' + (n.data ? 'Atualizado ' + E.dataBR(n.data).slice(0, 5) + (isFinite(Date.parse(n.lido_em || '')) ? ' ' + new Date(n.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') : '') + '</span>') +
       '<button class="btn sec peq" data-a="notAmpla"' + (st.notBuscando ? ' disabled' : '') + '>' + ic('ia', 14) + (st.notBuscando === 'ampla' ? ' Pesquisando…' : ' Pesquisa ampla') + '</button></div>';
-    h += '<div class="chips">' + TIPOS_NOT.map(function (t) { return '<button class="chip ' + (f === t[0] ? 'on' : '') + '" data-a="notFiltro" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
-    var l = (n.itens || []).filter(function (x) { return !f || x.tipo === f; }).map(function (x) { return { x: x, meus: meusProgramas(x) }; })
+    // leva 9.19: imperdíveis e filtro por programa
+    var usdC = H.cotacao ? H.cotacao('USD', 'BRL') : null, imp = function (x) { return E.ehImperdivel(x, custo, usdC); };
+    var todos = (n.itens || []).map(function (x) { return { x: x, meus: meusProgramas(x), imp: imp(x) }; });
+    var nImp = todos.filter(function (o) { return o.imp; }).length;
+    var progsLista = {}; todos.forEach(function (o) { o.meus.forEach(function (p) { progsLista[p.id] = p.nome; }); (o.x.programas || []).forEach(function (nm) { if (!E.casarPrograma(nm, H.programas())) progsLista['n:' + nm] = nm; }); });
+    var pf = st.notProg || '', opcoes = Object.keys(progsLista).sort(function (a, b) { return (a.indexOf('n:') === 0) - (b.indexOf('n:') === 0) || progsLista[a].localeCompare(progsLista[b]); });
+    h += '<div class="chips">' + TIPOS_NOT.map(function (t) { return '<button class="chip ' + (f === t[0] ? 'on' : '') + '" data-a="notFiltro" data-v="' + t[0] + '">' + t[1] + (t[0] === 'imperdivel' && nImp ? ' (' + nImp + ')' : '') + '</button>'; }).join('') + '</div>';
+    if (opcoes.length) h += '<select id="notProg" onchange="MMApp.A.notProg()" aria-label="Filtrar por programa" style="max-width:320px;height:40px;border:1px solid #DCD6EA;border-radius:12px;padding:0 12px;background:#fff;font:inherit;font-size:14px;color:var(--texto)"><option value="">Todos os programas</option>' +
+      opcoes.map(function (k) { return '<option value="' + esc(k) + '"' + (pf === k ? ' selected' : '') + '>' + esc(progsLista[k]) + (k.indexOf('n:') === 0 ? ' (não cadastrado)' : '') + '</option>'; }).join('') + '</select>';
+    var l = todos.filter(function (o) {
+      if (f === 'imperdivel' ? !o.imp : f && o.x.tipo !== f) return false;
+      if (!pf) return true;
+      return pf.indexOf('n:') === 0 ? (o.x.programas || []).indexOf(pf.slice(2)) >= 0 : o.meus.some(function (p) { return p.id === pf; });
+    })
       .sort(function (a, b) { return String(b.x.data || '').localeCompare(String(a.x.data || '')) || (b.meus.length ? 1 : 0) - (a.meus.length ? 1 : 0); });
     if (!l.length) return h + '<div class="vazio">' + ic('ia', 40, '#B9A8F5', 1.5) + '<span>' + (n.data ? 'Nada nesta categoria.' : 'Toque em “Atualizar”. Depois o app busca sozinho uma vez por dia.') + '</span></div></main>';
     var cores = { transferencia: ['#F59F00', '#17151F', 'transferência'], promocao: ['#FFD8A8', '#17151F', 'promoção'], status: ['#7048E8', '#fff', 'status'], resgate: ['#2B8A3E', '#fff', 'resgate'], regra: ['#C92A2A', '#fff', 'mudança'], noticia: ['#868E96', '#fff', 'notícia'] };
@@ -721,10 +734,10 @@
       var x = o.x, c = cores[x.tipo] || cores.noticia, vencida = x.validade && x.validade < hoje();
       var usd = H.cotacao ? H.cotacao('USD', 'BRL') : null, reais = x.valor_reais || (x.valor_usd && usd ? x.valor_usd * usd : 0);
       var mil = reais && x.pontos ? reais / x.pontos * 1000 : null;
-      h += '<section class="cartao" style="gap:6px;' + (vencida ? 'opacity:.55' : '') + '"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="badge" style="background:' + c[0] + ';color:' + c[1] + '">' + c[2] + '</span>' +
+      h += '<section class="cartao" style="gap:6px;' + (vencida ? 'opacity:.55' : '') + (o.imp ? 'border:2px solid #F59F00;' : '') + '"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + (o.imp ? '<span class="badge" style="background:#E8590C;color:#fff" title="' + esc(o.imp) + '">⭐ imperdível</span>' : '') + '<span class="badge" style="background:' + c[0] + ';color:' + c[1] + '">' + c[2] + '</span>' +
         o.meus.slice(0, 3).map(function (p) { return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700">' + H.tile(p, 20, 7) + esc(p.nome) + '</span>'; }).join('') +
         (x.idioma === 'en' ? '<span class="badge" style="background:#E7F5FF;color:#1864AB">EN</span>' : '') + '<span style="margin-left:auto;font-size:11.5px;color:var(--cinza)">' + esc(x.fonte_nome || '') + (x.fonte_nome && x.data ? ' · ' : '') + (x.data ? E.dataBR(x.data) : '') + '</span></div>' +
-        '<b style="font-size:15px;line-height:1.3">' + esc(x.titulo) + '</b>' + (x.resumo ? '<div style="font-size:13px;line-height:1.5;color:var(--suave)">' + esc(x.resumo) + '</div>' : '');
+        '<b style="font-size:15px;line-height:1.3">' + esc(x.titulo) + '</b>' + (o.imp ? '<span style="font-size:12px;font-weight:700;color:#E8590C">' + esc(o.imp) + '</span>' : '') + (x.resumo ? '<div style="font-size:13px;line-height:1.5;color:var(--suave)">' + esc(x.resumo) + '</div>' : '');
       if (mil) h += '<div class="aviso ' + (custo && mil > custo ? 'verde' : 'azul') + '" style="padding:8px 12px"><span>' + (x.classe ? esc({ economica: 'Econômica', executiva: 'Executiva', primeira: 'Primeira' }[x.classe]) + ': ' : '') + (x.valor_usd && !x.valor_reais ? 'US$ ' + Number(x.valor_usd).toLocaleString('pt-BR') + ' (≈ R$ ' + Math.round(reais).toLocaleString('pt-BR') + ')' : 'R$ ' + Number(reais).toLocaleString('pt-BR')) + ' em dinheiro ou ' + pts(x.pontos) + ' pts → <b>cada 1.000 pts vale R$ ' + mil.toFixed(2).replace('.', ',') + '</b>' + (custo ? (mil > custo ? ' (acima do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ' — ótimo uso)' : ' (abaixo do seu custo de R$ ' + custo.toFixed(2).replace('.', ',') + ')') : '') + '</span></div>';
       h += '<div style="display:flex;gap:10px;align-items:center;font-size:12px">' + (x.validade ? '<span style="color:' + (vencida ? '#C92A2A' : 'var(--cinza)') + '">' + (vencida ? 'encerrada em ' : 'vale até ') + E.dataBR(x.validade) + '</span>' : '') + (x.tambem_em && x.tambem_em.length ? '<span style="color:var(--cinza)" title="' + esc(x.tambem_em.join(', ')) + '">também em ' + x.tambem_em.length + ' site(s)</span>' : '') +
         '<button class="btn sec peq" style="margin-left:auto;height:28px;padding:0 10px;font-size:12px" data-a="tarefaDaNoticia" data-k="' + esc(x.fonte || x.titulo) + '">' + ic('check', 13) + ' Tarefa</button>' +

@@ -14,7 +14,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.18.0';
+var VERSAO_API = '1.19.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -1009,7 +1009,9 @@ function classificarFeeds_(itens, programas) {
     'Responda SOMENTE com JSON: {"itens": [{"id": número, "util": true|false, "tipo": "transferencia"|"promocao"|"status"|"resgate"|"regra"|"noticia", "titulo": título em português (traduza se estiver em inglês), ' +
     '"resumo": 1-2 frases em português com o essencial, "programas": [programas citados], "validade": AAAA-MM-DD ou null, "origem": programa de origem (só transferência), "destino": programa de destino (só transferência), ' +
     '"bonus_pct": bônus em % (só transferência), "inicio": AAAA-MM-DD ou null, "fim": AAAA-MM-DD ou null, "valor_reais": preço em R$ do produto/passagem (resgates) ou null, "valor_usd": preço em US$ ou null, ' +
-    '"pontos": pontos/milhas do resgate ou null, "classe": "economica"|"executiva"|"primeira" ou null}]}. Não invente números que não estão no texto.\n\n' +
+    '"pontos": pontos/milhas do resgate ou null, "classe": "economica"|"executiva"|"primeira" ou null, ' +
+    '"imperdivel": true só se for oferta FORA DA CURVA (ex.: 5 mil pontos extras por uma única reserva, transferência com 100%+ de bônus, compra de pontos pela metade, executiva por muito menos milhas que o normal, status alto por match), senão false, ' +
+    '"imperdivel_motivo": até 8 palavras dizendo por quê, ou null}]}. Não invente números que não estão no texto.\n\n' +
     lote.map(function (n, i) { return '[' + i + '] (' + n.idioma + ', ' + n.fonte_nome + ', ' + (n.data || '?') + ') ' + n.titulo + ' — ' + n.resumo.slice(0, 300); }).join('\n');
   var r = gemini_([{ text: texto }], { sistema: IA_SISTEMA }) || {};
   var d = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : ''; };
@@ -1019,7 +1021,8 @@ function classificarFeeds_(itens, programas) {
       programas: (Array.isArray(x.programas) ? x.programas : []).slice(0, 6).map(function (p) { return String(p).slice(0, 40); }), data: n.data, validade: d(x.validade) || d(x.fim),
       origem: String(x.origem || '').slice(0, 40), destino: String(x.destino || '').slice(0, 40), bonus_pct: Number(x.bonus_pct) > 0 ? Number(x.bonus_pct) : '', inicio: d(x.inicio), fim: d(x.fim),
       valor_reais: Number(x.valor_reais) > 0 ? Number(x.valor_reais) : '', valor_usd: Number(x.valor_usd) > 0 ? Number(x.valor_usd) : '', pontos: Number(x.pontos) > 0 ? Math.round(Number(x.pontos)) : '',
-      classe: /^(economica|executiva|primeira)$/.test(x.classe) ? x.classe : '', fonte: n.link, fonte_nome: n.fonte_nome, idioma: n.idioma };
+      classe: /^(economica|executiva|primeira)$/.test(x.classe) ? x.classe : '', fonte: n.link, fonte_nome: n.fonte_nome, idioma: n.idioma,
+      imperdivel: x.imperdivel === true, imperdivel_motivo: x.imperdivel === true ? String(x.imperdivel_motivo || '').slice(0, 60) : '' };
   });
 }
 /* Leva 9.13: matéria em inglês chega em português. A IA já traduz quando organiza; o que escapou (ou veio sem IA) passa pelo Google Tradutor do Apps Script (grátis). */
@@ -1297,6 +1300,8 @@ function montarResumo_(d, hoje, appUrl) {
   if (urg) alertas.push('<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
   if (reclamar.length) alertas.push('<b>' + reclamar.length + ' compra(s)</b> para reclamar');
   if (bons.length) alertas.push('<b>' + bons.length + ' resgate(s)</b> valendo mais que o seu custo do milheiro');
+  var custoN = E.custoMilheiro(d, hoje).porMilheiro, imperdN = noticias.filter(function (x) { return E.ehImperdivel(x, custoN, usdBRL); });
+  if (imperdN.length) alertas.unshift('<b>⭐ ' + imperdN.length + ' imperdível(is)</b>: ' + imperdN.slice(0, 2).map(function (x) { return h_(x.titulo); }).join('; '));
   var tarefas = tarefasPendentes_(d, hoje), tarefasUrg = tarefas.filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
   if (tarefasUrg.length) alertas.push('<b>' + tarefasUrg.length + ' tarefa(s)</b> com prazo até ' + br_(E.addDias(hoje, 3)) + ': ' + tarefasUrg.slice(0, 2).map(function (t) { return h_(t.titulo); }).join('; '));
   semGasto.forEach(function (c) { alertas.push('informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
@@ -1341,7 +1346,10 @@ function montarResumo_(d, hoje, appUrl) {
   if (tarefas.length) corpo += secao('Tarefas', '#E8590C', tabela(tarefas.slice(0, 8).map(function (t) {
     return linha((t.link ? '<a href="' + h_(t.link) + '" style="color:#17151F;text-decoration:none">' + h_(t.titulo) + '</a>' : h_(t.titulo)), t.prazo ? '<span style="color:' + (E.diasEntre(hoje, t.prazo) <= 3 ? '#C92A2A' : '#6B6880') + '">até ' + br_(t.prazo) + '</span>' : '', t.obs ? h_(t.obs) : '');
   }).join('')), tarefas.length + ' pendente(s)');
+  var imperd = noticias.filter(function (x) { return E.ehImperdivel(x, custo, usdBRL); });
   if (noticias.length) corpo += secao('Novidades das milhas', '#0CA678', noticias.map(function (x) {
+    var imp = E.ehImperdivel(x, custo, usdBRL);
+    if (imp) x = Object.assign({}, x, { titulo: '⭐ IMPERDÍVEL · ' + x.titulo, resumo: (x.resumo ? x.resumo + ' ' : '') + '(' + imp + ')' });
     var reais = x.valor_reais || (x.valor_usd && usdBRL ? x.valor_usd * usdBRL : 0);
     var mil = reais && x.pontos ? fmtR_(reais / x.pontos * 1000) + ' por 1.000 pts' : '';
     return '<div style="padding:9px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + (x.fonte ? '<a href="' + h_(x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(x.titulo) + '</a>' : h_(x.titulo)) + '</div>' +
@@ -1443,7 +1451,7 @@ function resumoTarde() {
   try { itens = JSON.parse(cfgN ? cfgN.valor : '{}').itens || []; } catch (e) {}
   var meu = function (x) { return (x.programas || []).some(function (n) { return E.casarPrograma(n, progs); }); };
   var doDia = E.juntarNoticias(itens.filter(function (x) { return x.visto_em === hoje || x.data === hoje; }))
-    .map(function (x) { return { x: x, m: (meu(x) ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; }).sort(function (a, b) { return b.m - a.m; }).map(function (o) { return o.x; }).slice(0, 15);
+    .map(function (x) { return { x: x, m: (E.ehImperdivel(x) ? 4 : 0) + (meu(x) ? 2 : 0) + (x.tipo !== 'noticia' ? 1 : 0) }; }).sort(function (a, b) { return b.m - a.m; }).map(function (o) { return o.x; }).slice(0, 15);
   var tarefas = tarefasPendentes_(d, hoje).filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
   if (!doDia.length && !tarefas.length) return 'nada de novo hoje';
   var url = props.getProperty('APP_URL') || APP_PADRAO, F = "font-family:Manrope,'Segoe UI',Helvetica,Arial,sans-serif;";
@@ -1455,11 +1463,13 @@ function resumoTarde() {
   if (tarefas.length) html += '<div style="background:#FFF4E6;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#7A3E00"><b>Tarefas para os próximos dias:</b><br>' +
     tarefas.map(function (t) { return '• ' + h_(t.titulo) + ' — até ' + br_(t.prazo); }).join('<br>') + '</div>';
   html += doDia.map(function (x) {
-    return '<div style="padding:10px 0;border-top:1px solid #F3F1F8"><div style="font-size:11px;font-weight:800;color:#868E96;text-transform:uppercase">' + h_(NOME[x.tipo] || x.tipo || '') + (meu(x) ? ' · seu programa' : '') + (x.fonte_nome ? ' · ' + h_(x.fonte_nome) : '') + (x.tambem_em && x.tambem_em.length ? ' (+' + x.tambem_em.length + ')' : '') + '</div>' +
+    var imp = E.ehImperdivel(x);
+    return '<div style="padding:10px 0;border-top:1px solid #F3F1F8"><div style="font-size:11px;font-weight:800;color:#868E96;text-transform:uppercase">' + (imp ? '<span style="color:#E8590C">⭐ imperdível · </span>' : '') + h_(NOME[x.tipo] || x.tipo || '') + (meu(x) ? ' · seu programa' : '') + (x.fonte_nome ? ' · ' + h_(x.fonte_nome) : '') + (x.tambem_em && x.tambem_em.length ? ' (+' + x.tambem_em.length + ')' : '') + '</div>' +
       '<div style="font-size:14px;font-weight:800;margin:3px 0">' + (x.fonte ? '<a href="' + h_(x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(x.titulo) + '</a>' : h_(x.titulo)) + '</div>' +
       (x.resumo ? '<div style="font-size:12.5px;color:#6B6880;line-height:1.5">' + h_(x.resumo) + '</div>' : '') + (x.validade ? '<div style="font-size:11.5px;color:#C92A2A;margin-top:2px">vale até ' + br_(x.validade) + '</div>' : '') + '</div>';
   }).join('') + '<p style="margin:14px 0 0"><a href="' + h_(url) + '" style="color:#5F3DC4;font-weight:700">Abrir o Minhas Milhas</a></p></td></tr></table></td></tr></table></body></html>';
-  var assunto = 'Minhas Milhas · novidades de hoje' + (doDia.length ? ' (' + doDia.length + ')' : '') + (tarefas.length ? ' · ' + tarefas.length + ' tarefa(s)' : '');
+  var nImp = doDia.filter(function (x) { return E.ehImperdivel(x); }).length;
+  var assunto = (nImp ? '⭐ ' : '') + 'Minhas Milhas · novidades de hoje' + (doDia.length ? ' (' + doDia.length + ')' : '') + (tarefas.length ? ' · ' + tarefas.length + ' tarefa(s)' : '');
   MailApp.sendEmail({ to: props.getProperty('EMAIL_RESUMO') || EMAIL_PADRAO, subject: assunto, htmlBody: html, name: 'Minhas Milhas' });
   return assunto;
 }
