@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.21.0';
+  var API_MIN = '1.21.1';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {
@@ -794,8 +794,18 @@
     return mudou;
   }
   H.purgarPrivados = purgarPrivados;
-  purgarPrivados();
-  S.on(function () { if (purgarPrivados()) APP.render(); });
+  // leva 11.1: no aparelho do convidado, tira nomes de quem não divide pontos com ele (podiam estar guardados de antes)
+  function purgarNomesConvidado() {
+    if (S.meta.papel !== 'membro' || !S.meta.membroAcesso) return false;
+    var mid = S.meta.membroAcesso, d = S.db, donos = {};
+    (d.contas || []).forEach(function (c) { if (E.vivo(c)) donos[c.membro_id] = 1; });
+    ['clubes', 'reservas'].forEach(function (t) { (d[t] || []).forEach(function (r) { if (E.vivo(r) && r.divide_com === mid) donos[r.membro_id] = 1; }); });
+    var antes = (d.membros || []).length;
+    d.membros = (d.membros || []).filter(function (m) { return m.id === mid || donos[m.id]; });
+    return d.membros.length !== antes;
+  }
+  purgarPrivados(); purgarNomesConvidado();
+  S.on(function () { var a = purgarPrivados(), b = purgarNomesConvidado(); if (a || b) APP.render(); });
   var estPassos = document.createElement('style');
   estPassos.textContent = '.passos{display:flex;gap:6px;background:var(--fundo2);border-radius:14px;padding:4px}' +
     '.passos .passo{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:none;background:none;border-radius:11px;padding:8px 6px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cinza);cursor:pointer;min-height:40px}' +

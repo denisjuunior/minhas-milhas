@@ -87,6 +87,16 @@
   function cfg() { return E.configObj(S.db.config); }
   function porOrdem(a, b) { return (E.num(a.ordem) || 999) - (E.num(b.ordem) || 999) || String(a.nome).localeCompare(String(b.nome)); }
   function membros() { return S.db.membros.filter(E.vivo).sort(porOrdem); }
+  /* leva 11.1: no topo da Carteira só a família e quem divide pontos com você. Pessoa "privada" que não divide nada
+     (ex.: uma amiga que só usa o app para as milhas dela) não aparece. Quem entra como convidado não vê nomes no topo. */
+  function compartilha(id) {
+    var d = S.db, viva = function (x) { return E.vivo(x) && x.divide_com === id; };
+    return (d.movimentos || []).some(viva) || (d.clubes || []).some(viva) || (d.reservas || []).some(viva) || (d.compras || []).some(viva);
+  }
+  function membrosTopo() {
+    if (S.meta.papel === 'membro') return [];
+    return membros().filter(function (m) { return !(m.privado === true || m.privado === 'true') || compartilha(m.id); });
+  }
   function programas() { return S.db.programas.filter(E.vivo).sort(porOrdem); }
   function membro(id) { return S.db.membros.find(function (m) { return m.id === id; }); }
   function programa(id) { return S.db.programas.find(function (p) { return p.id === id; }); }
@@ -229,12 +239,13 @@
     var futuros = venc.filter(function (v) { return !v.vencido; });
     var em90 = futuros.reduce(function (s, v) { return s + v.pontos; }, 0);
     var prox = futuros[0];
-    var nome = CFG.NOME ? 'Olá, ' + esc(CFG.NOME) : 'Olá';
+    var nome = CFG.NOME && S.meta.papel !== 'membro' ? 'Olá, ' + esc(CFG.NOME) : 'Olá';   // quem entra como convidado não vê o nome do dono
 
     var h = '<main class="tela"><div class="topo"><div><div class="sub">' + nome + '</div><h1>Minhas Milhas</h1></div>' + indicadorSync() + '</div>';
-    if (ms.length > 1) {
+    var topo = membrosTopo();
+    if (topo.length > 1) {
       h += '<div class="chips"><button class="chip ' + (!filtro ? 'on' : '') + '" data-a="filtro" data-id="">Família</button>' +
-        ms.map(function (m) { return '<button class="chip ' + (filtro === m.id ? 'on' : '') + '" data-a="filtro" data-id="' + esc(m.id) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div>';
+        topo.map(function (m) { return '<button class="chip ' + (filtro === m.id ? 'on' : '') + '" data-a="filtro" data-id="' + esc(m.id) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div>';
     }
     var potT = E.potencialTotal ? E.potencialTotal(res, S.db.rotas || [], 'atual', filtro) : null;
     h += '<section class="total">' + (potT && potT.ganho > 0 ? '<button data-a="ir" data-t="potencial" style="align-self:flex-start;border:none;background:rgba(255,255,255,.12);color:#E3DBFF;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:600">Potencial com transferências: <b class="num" style="color:#fff">' + pts(potT.potencial) + '</b> ›</button>' : '') + '<div><div class="k">Saldo real · ' + esc(filtro ? membro(filtro).nome : 'família') + '</div><div class="v num">' + pts(total) + '</div></div>' +

@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.21.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.21.1'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -579,6 +579,14 @@ try:
           const a = MMStore.auth.token(); localStorage.setItem('mm_sessao_exp', String(Date.now()-1)); const b = MMStore.auth.token();
           ['mm_token','mm_exp','mm_sessao','mm_sessao_exp'].forEach(k=>localStorage.removeItem(k)); return [a, b]; })()""")
         ok(r == ['mms_x', None], 'usa a sessão de 60 dias quando o login do Google (1 h) já expirou (%s)' % r)
+
+        # ---- 11.1: topo da Carteira só com família e quem divide pontos; convidado não vê nomes
+        pg.evaluate("""(()=>{ MMStore.salvar('membros',{id:'m_ana',nome:'Ana Amiga',privado:true,acesso:'proprio',email:'ana@x.com'}); return true; })()""")
+        pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(250)
+        chips = pg.locator('main .chips').first.inner_text()
+        ok('Ana Amiga' not in chips and 'Acacio' in chips and 'Mãe' in chips, 'topo: sem a amiga privada que não divide nada; Acácio (divide) e Mãe aparecem (%s)' % chips.replace('\n', ' '))
+        r = pg.evaluate("""(()=>{ const m=MMStore.meta, p=m.papel; m.papel='membro'; MMApp.render(); const main=document.querySelector('main').innerText; const tem=!!document.querySelector('main .chips [data-a="filtro"]'); m.papel=p; MMApp.render(); return [tem, /Olá, Denilson/.test(main)]; })()""")
+        ok(r == [False, False], 'convidado não vê nomes no topo nem o nome do dono (%s)' % r)
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

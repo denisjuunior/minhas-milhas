@@ -16,7 +16,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.21.0';
+var VERSAO_API = '1.21.1';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -271,7 +271,12 @@ function filtrarParaMembro_(d, mid) {
   var dele = function (r) { return r.membro_id === mid; };
   var vips = (d.vip || []).filter(dele), idsVip = {}; vips.forEach(function (v) { idsVip[v.id] = 1; });
   return {
-    membros: (d.membros || []).map(function (m) { return { id: m.id, nome: m.nome, cor: m.cor, ordem: m.ordem, atualizado_em: m.atualizado_em, excluido: m.excluido, email: m.id === mid ? m.email : '' }; }),
+    // leva 11.1: o convidado só recebe o próprio cadastro e o de quem divide pontos com ele (nome aparece em "na conta de…")
+    membros: (d.membros || []).filter(function (m) {
+      if (m.id === mid) return true;
+      return (d.contas || []).some(function (c) { return c.membro_id === m.id && comParte[c.id]; }) ||
+        (d.clubes || []).some(function (c) { return c.membro_id === m.id && c.divide_com === mid; }) || (d.reservas || []).some(function (r) { return r.membro_id === m.id && r.divide_com === mid; });
+    }).map(function (m) { return { id: m.id, nome: m.nome, cor: m.cor, ordem: m.ordem, atualizado_em: m.atualizado_em, excluido: m.excluido, email: m.id === mid ? m.email : '' }; }),
     programas: d.programas || [], rotas: d.rotas || [], promocoes: d.promocoes || [],
     config: (d.config || []).filter(function (c) { return /^(cotacoes|favoritos|noticias_ia|promocoes_ia|lojas)$/.test(c.id); }),
     contas: (d.contas || []).filter(function (c) { return minhas[c.id] || comParte[c.id]; }),

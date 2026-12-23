@@ -999,3 +999,22 @@ test('leva 9.20: sessão de 60 dias — entra com o Google uma vez e depois usa 
   // quem não pode entrar (sem login Google válido) não cria sessão
   assert.equal(g.post({ token: 'T-RUIM', acao: 'sessao' }).ok, false);
 });
+
+test('leva 11.1: convidado (amiga) não recebe o nome de quem não divide pontos com ela; quem divide aparece', () => {
+  const fut = Math.floor(Date.now() / 1000) + 3600;
+  const tokens = Object.assign(tokOk(fut), {
+    'T-ANA': { aud: 'cid.apps.googleusercontent.com', email: 'ana@exemplo.com', email_verified: 'true', exp: String(fut) },
+    'T-ACA': { aud: 'cid.apps.googleusercontent.com', email: 'acacio@exemplo.com', email_verified: 'true', exp: String(fut) } });
+  const g = criarAmbiente({ tokens }); g.setup();
+  const t = () => new Date(Date.now() + 5000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'membros', registro: { id: 'm_ana', nome: 'Ana', email: 'ana@exemplo.com', acesso: 'proprio', privado: true, atualizado_em: t() } },
+    { tabela: 'membros', registro: { id: 'm_aca', nome: 'Acácio', email: 'acacio@exemplo.com', acesso: 'proprio', privado: true, atualizado_em: t() } },
+    { tabela: 'contas', registro: { id: 'c_ana', membro_id: 'm_ana', programa_id: 'p_smiles', atualizado_em: t() } },
+    { tabela: 'contas', registro: { id: 'c_eu', membro_id: 'm_eu', programa_id: 'p_accor', atualizado_em: t() } },
+    { tabela: 'movimentos', registro: { id: 'sp', conta_id: 'c_eu', data: '2026-12-01', tipo: 'saldo_inicial', pontos: 5000, origem: 'parte', divide_com: 'm_aca', divide_pts: 5000, atualizado_em: t() } }] });
+  const ana = g.post({ token: 'T-ANA', acao: 'pull' }).dados;
+  assert.deepEqual(ana.membros.map(m => m.nome), ['Ana'], 'Ana só vê o próprio cadastro');
+  const aca = g.post({ token: 'T-ACA', acao: 'pull' }).dados;
+  assert.deepEqual(aca.membros.map(m => m.id).sort(), ['m_aca', 'm_eu'], 'Acácio vê o dono da conta em que tem parte');
+});
