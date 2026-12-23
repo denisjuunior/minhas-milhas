@@ -530,7 +530,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.19.0';
+  var API_MIN = '1.21.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {

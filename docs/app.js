@@ -166,7 +166,7 @@
   }
 
   /* Celular: barra de baixo com 5 botões. Computador: menu lateral organizado por assunto. */
-  /* Menu: no celular, a barra de baixo (Carteira, Sala VIP, +, Potencial, Mais).
+  /* Menu: no celular, a barra de baixo (Carteira, Compras, +, Potencial, Mais) — leva 9.20: Compras no lugar da Sala VIP.
      No computador, menu lateral em grupos que abrem e fecham (o app lembra). */
   var NAV_GRUPOS = [
     ['ganhar', 'Ganhar pontos', [['clubes', 'clube', 'Clubes'], ['compras', 'sacola', 'Compras bonificadas'], ['cartoes', 'cartao', 'Cartões'], ['qualcartao', 'cartao', 'Qual cartão usar?']]],
@@ -186,7 +186,7 @@
         vis.map(function (x) { return b(x[0], x[1], x[2]); }).join('') + '</div>';
     }).join('');
     return '<nav class="nav" aria-label="Navegação">' +
-      b('carteira', 'carteira', 'Carteira') + b('vip', 'vip', 'Sala VIP', 'so-mob') +
+      b('carteira', 'carteira', 'Carteira') + b('compras', 'sacola', 'Compras', 'so-mob') +
       '<button class="mais" data-a="lancar" aria-label="Lançar pontos">' + ic('lancar', 26, '#fff', 2.2) + '</button>' +
       b('potencial', 'potencial', 'Potencial') + b('vencimentos', 'relogio', 'Vencimentos', 'so-desk') + b('extrato', 'extrato', 'Extrato em PDF', 'so-desk') +
       grupos + b('mais', 'config', 'Mais', 'nav-fim') + '</nav>';
@@ -487,6 +487,7 @@
     };
   }
   function folhaLancar() {
+    // leva 9.20: sem teclado na tela — o campo de pontos já abre com o teclado do celular; o essencial em cima e o resto em "Mais opções"
     var f = st.f, p = programa(f.programa), ms = membros();
     if (!ms.length || !programas().length) return cab('Lançar pontos') + '<div class="vazio">Cadastre a família e os programas primeiro (menu Mais).</div>';
     var conta = contaDe(f.membro, f.programa) || {};
@@ -495,31 +496,34 @@
     var qtd = Number(f.qtd || 0);
     var h = cab('Lançar pontos');
     h += '<div class="seg"><button class="' + (ent ? 'on' : '') + '" data-a="sentido" data-v="entrada">Entrou</button><button class="' + (!ent ? 'on' : '') + '" data-a="sentido" data-v="saida">Saiu</button></div>';
-    if (ms.length > 1) h += '<div class="campo"><span class="lbl">Para quem</span>' + chipsMembros(f.membro, 'fMembro') + '</div>';
+    h += '<div class="campo"><label class="lbl" for="qtd">Quantos pontos</label><div class="valor"><input id="qtd" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '" placeholder="0"><span style="font-size:13px;color:var(--cinza)">pts</span></div></div>';
     h += '<div class="campo"><span class="lbl">Programa</span>' + gradeProgramas(f.programa, 'fPrograma') + '</div>';
-    h += '<div class="campo"><label class="lbl" for="qtd">Quantos pontos</label><div class="valor"><input id="qtd" inputmode="numeric" autocomplete="off" data-f="qtd" value="' + esc(f.qtd ? pts(f.qtd) : '') + '" placeholder="0"><span style="font-size:13px;color:var(--cinza)">pts</span></div></div>';
+    if (ms.length > 1) h += '<div class="campo"><span class="lbl">' + (ent ? 'Para quem' : 'De quem') + '</span>' + chipsMembros(f.membro, 'fMembro') + '</div>';
     var origens = ent ? ORIGENS_ENT : ORIGENS_SAI;
-    h += '<div class="chips">' + origens.map(function (o) { return '<button class="chip peq ' + (f.origem === o[0] ? 'on' : '') + '" data-a="fOrigem" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    h += '<div class="campo"><span class="lbl">De onde veio</span><div class="chips">' + origens.map(function (o) { return '<button class="chip peq ' + (f.origem === o[0] ? 'on' : '') + '" data-a="fOrigem" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
+    if (ent && (f.origem === 'compra' || f.origem === 'clube')) h += '<div class="campo"><label class="lbl" for="vpago">Quanto pagou (R$) — entra no custo do milheiro</label><input id="vpago" type="number" step="0.01" min="0" inputmode="decimal" data-f="valor_pago" value="' + esc(f.valor_pago || '') + '"></div>';
+    // mais opções: data, observação, validade, dividir
     var outrasPessoas = ms.filter(function (m) { return m.id !== f.membro; });
+    var aberto = st.lancarMais || f.data !== hoje() || !!f.descricao || !!f.divide_com || f.alterarValidade;
+    var o = '<div class="lado"><div class="campo"><label class="lbl" for="data">Data</label><input type="date" id="data" data-f="data" data-r="1" value="' + esc(f.data) + '" max="' + E.addDias(hoje(), 1) + '"></div><div class="campo"><label class="lbl" for="desc">Obs.</label><input type="text" id="desc" data-f="descricao" value="' + esc(f.descricao || '') + '" placeholder="ex.: fatura nov"></div></div>';
+    if (ent && exp) {
+      o += '<div class="regra" style="background:' + (exp.venc ? 'var(--fundo2)' : claro(p.cor)) + '">' + ic('relogio', 16) + '<span>' + esc(f.alterarValidade && E.valida(f.validade) ? 'Vence em ' + E.dataBR(f.validade) + ' (data informada).' : exp.texto) + ' <button data-a="alterarValidade" style="border:none;background:none;color:var(--roxo);font-weight:700;padding:0;cursor:pointer;font:inherit">' + (f.alterarValidade ? 'usar a regra' : 'alterar') + '</button></span></div>';
+      if (f.alterarValidade) o += '<div class="campo"><label class="lbl" for="validade">Vence em</label><input type="date" id="validade" data-f="validade" data-r="1" value="' + esc(f.validade) + '"></div>';
+    }
     if (outrasPessoas.length) {   // leva 9.15: entradas e saídas, em % ou em pontos
       var emPts = f.divide_modo === 'pts';
-      h += '<div class="lado"><div class="campo"><label class="lbl" for="ldv">' + (ent ? 'Dividir com' : 'Sai também da parte de') + '</label><select id="ldv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outrasPessoas.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
+      o += '<div class="lado"><div class="campo"><label class="lbl" for="ldv">' + (ent ? 'Dividir com' : 'Sai também da parte de') + '</label><select id="ldv" data-f="divide_com" data-r="1"><option value="">— ninguém —</option>' + outrasPessoas.map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.divide_com === m.id ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>' +
         (f.divide_com ? '<div class="campo"><span class="lbl" style="display:flex;justify-content:space-between;align-items:center">Parte dele(a)<span class="seg" style="display:inline-grid;grid-template-columns:1fr 1fr;width:92px;height:26px;padding:2px"><button class="' + (!emPts ? 'on' : '') + '" style="font-size:11px;padding:0" data-a="divModo" data-v="pct">%</button><button class="' + (emPts ? 'on' : '') + '" style="font-size:11px;padding:0" data-a="divModo" data-v="pts">pts</button></span></span>' +
           (emPts ? '<input id="ldp" inputmode="numeric" data-f="divide_pts" data-live="1" value="' + esc(f.divide_pts || '') + '" placeholder="' + (qtd ? pts(Math.floor(qtd / 2)) : '1.000') + '" aria-label="Parte dele(a) em pontos">' : '<input id="ldp" inputmode="numeric" data-f="divide_pct" data-live="1" value="' + esc(f.divide_pct) + '" aria-label="Parte dele(a) em %">') + '</div>' : '<div></div>') + '</div>';
       if (f.divide_com && qtd > 0) {
         var parte = E.parteMov({ divide_com: f.divide_com, pontos: qtd, divide_pts: emPts ? Number(String(f.divide_pts || '').replace(/\D/g, '')) : 0, divide_pct: emPts ? 0 : Math.max(0, Math.min(100, E.num(f.divide_pct))) });
         var nm = esc((membro(f.membro) || {}).nome || ''), no = esc((membro(f.divide_com) || {}).nome || '');
-        h += '<p style="margin:0;font-size:12px;color:var(--suave)">' + (ent ? 'Os pontos entram na conta de ' + nm + '; ' + pts(parte) + ' ficam marcados como de ' + no + '.' : 'Saem ' + pts(qtd) + ' da conta de ' + nm + ': ' + pts(parte) + ' da parte de ' + no + ' e ' + pts(qtd - parte) + ' de ' + nm + '.') + '</p>';
+        o += '<p style="margin:0;font-size:12px;color:var(--suave)">' + (ent ? 'Os pontos entram na conta de ' + nm + '; ' + pts(parte) + ' ficam marcados como de ' + no + '.' : 'Saem ' + pts(qtd) + ' da conta de ' + nm + ': ' + pts(parte) + ' da parte de ' + no + ' e ' + pts(qtd - parte) + ' de ' + nm + '.') + '</p>';
       }
     }
-    if (ent && exp) {
-      h += '<div class="regra" style="background:' + (exp.venc ? 'var(--fundo2)' : claro(p.cor)) + '">' + ic('relogio', 16) + '<span>' + esc(f.alterarValidade && E.valida(f.validade) ? 'Vence em ' + E.dataBR(f.validade) + ' (data informada).' : exp.texto) + ' <button data-a="alterarValidade" style="border:none;background:none;color:var(--roxo);font-weight:700;padding:0;font-size:12px">' + (f.alterarValidade ? 'usar a regra' : 'alterar') + '</button></span></div>';
-      if (f.alterarValidade) h += '<div class="campo"><label class="lbl" for="validade">Vence em</label><input type="date" id="validade" data-f="validade" data-r="1" value="' + esc(f.validade) + '"></div>';
-    }
-    if (ent && (f.origem === 'compra' || f.origem === 'clube')) h += '<div class="campo"><label class="lbl" for="vpago">Quanto pagou (R$) — entra no custo do milheiro</label><input id="vpago" type="number" step="0.01" min="0" inputmode="decimal" data-f="valor_pago" value="' + esc(f.valor_pago || '') + '"></div>';
-    h += '<div class="lado"><div class="campo"><label class="lbl" for="data">Data</label><input type="date" id="data" data-f="data" data-r="1" value="' + esc(f.data) + '" max="' + E.addDias(hoje(), 1) + '"></div><div class="campo"><label class="lbl" for="desc">Obs. (opcional)</label><input type="text" id="desc" data-f="descricao" value="' + esc(f.descricao) + '" maxlength="80" placeholder="ex.: fatura nov"></div></div>';
-    h += '<div class="teclado">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'del'].map(function (k) { return '<button data-a="tecla" data-k="' + k + '" aria-label="' + (k === 'del' ? 'Apagar' : k) + '">' + (k === 'del' ? ic('apagar', 22) : k) + '</button>'; }).join('') + '</div>';
-    h += '<button class="btn lin" data-a="salvarLancar" id="btnLancar"' + (qtd > 0 ? '' : ' disabled') + '>' + rotuloLancar() + '</button>';
+    var resumoMais = [f.data !== hoje() ? E.dataBR(f.data) : 'hoje', f.descricao ? '“' + esc(f.descricao) + '”' : '', f.divide_com ? 'dividido' : '', ent && exp && exp.venc ? 'vence ' + E.dataBR(f.alterarValidade && E.valida(f.validade) ? f.validade : exp.venc) : ''].filter(Boolean).join(' · ');
+    h += '<details class="mais-opcoes"' + (aberto ? ' open' : '') + ' ontoggle="MMApp.st.lancarMais=this.open"><summary>Mais opções <span>' + resumoMais + '</span></summary><div class="mais-corpo">' + o + '</div></details>';
+    h += '<div class="lancar-rodape"><button class="btn lin" data-a="salvarLancar" id="btnLancar"' + (qtd > 0 ? '' : ' disabled') + '>' + rotuloLancar() + '</button></div>';
     return h;
   }
   function rotuloLancar() {
@@ -591,7 +595,7 @@
     paraNuvem: function () { if (!S.auth.token()) { S.auth.pedir(); toast('Entre com o Google para enviar'); return; } S.sairDoLocal(); toast('Enviando seus dados para a nuvem…'); },
     fechar: function () { fecharFolha(); },
 
-    lancar: function (d) { st.verTodosProgs = false; abrirFolha('lancar', novoLancar(d || {})); },
+    lancar: function (d) { st.verTodosProgs = false; st.lancarMais = false; abrirFolha('lancar', novoLancar(d || {})); setTimeout(function () { var q = document.getElementById('qtd'); if (q) try { q.focus(); } catch (e) {} }, 320); },
     verTodosProgs: function () { st.verTodosProgs = true; render(); },
     divModo: function (d) { st.f.divide_modo = d.v; render(); },
     sentido: function (d) { st.f.sentido = d.v; st.f.origem = d.v === 'entrada' ? 'cartao' : 'resgate'; render(); },
@@ -772,7 +776,10 @@
     }, 0);
   });
   // Enter num campo de data confirma
-  raiz.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.type === 'date') e.target.blur(); });
+  raiz.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.type === 'date') e.target.blur();
+    if (e.key === 'Enter' && e.target.id === 'qtd') { e.preventDefault(); if (Number(st.f.qtd || 0) > 0) A.salvarLancar(); }   // "Ok" do teclado já lança
+  });
 
   // ------------------------------------------------------------ registro (as levas novas acrescentam telas aqui)
   var TELAS = { carteira: telaCarteira, programa: telaPrograma, vencimentos: telaVencimentos, programas: telaProgramas, mais: telaMais, membros: telaMembros };

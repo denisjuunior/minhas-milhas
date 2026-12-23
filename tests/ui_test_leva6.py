@@ -50,7 +50,7 @@ try:
         ok(pg.locator('.sync .logo-danca').count() == 0, 'quando termina, volta ao normal')
 
         # ---- Compra na Centauro: prazo depois da entrega
-        mais('Compras bonificadas'); pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
+        pg.click('.nav button:has-text("Compras")'); pg.wait_for_timeout(250); pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
         pg.fill('#cl', 'Centauro')
         pg.locator('#cv').press_sequentially('50000'); pg.wait_for_timeout(100)
         ok(pg.locator('#cv').input_value() == '500,00', 'valor sem digitar vírgula: 50000 → 500,00')
@@ -224,7 +224,7 @@ try:
         pg.click('[data-a="vgFiltro"][data-v="executiva"]'); pg.wait_for_timeout(200)
         ok('LATAM econômica' not in txt(pg) and 'Smiles via Doha' in txt(pg), 'filtra por classe')
         pg.screenshot(path=f'{OUT}/07-viagem.png', full_page=True)
-        mais('Compras bonificadas'); pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
+        pg.click('.nav button:has-text("Compras")'); pg.wait_for_timeout(250); pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
         pg.fill('#cl', 'Magazine Luiza'); pg.locator('#cl').dispatch_event('change'); pg.locator('.folha h2').click(); pg.wait_for_timeout(300)
         pg.click('[data-a="compraLojaIA"]'); pg.wait_for_timeout(400)
         ok(pg.locator('#cdc').input_value() == '45' and pg.locator('#cp').input_value() == '4', 'IA trouxe 45 dias após a entrega e 4 pts/R$')
@@ -254,7 +254,7 @@ try:
         pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
         v = pg.evaluate("MMStore.db.vip.find(v=>v.nome==='Priority Pass · Visa Infinite')")
         ok(v and v['acessos_ano'] == 4 and v['renova'] == '03-15' and v['cartao_id'], 'sala VIP criada com 4 acessos/ano renovando em 15/03')
-        pg.click('.nav button:has-text("Sala VIP")'); pg.wait_for_timeout(300)
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")'); pg.wait_for_timeout(300)
         ok('Priority Pass · Visa Infinite' in txt(pg), 'aparece na Sala VIP automaticamente')
         mais('Cartões'); pg.click('button[data-a="cartaoEditar"]:has-text("Visa Infinite")'); pg.wait_for_timeout(200)
         etapa(pg, 2)

@@ -60,7 +60,7 @@ try:
         ok('490.000' in main_txt(pg), 'carteira mostra atalho do potencial')
 
         # ---------------- Sala VIP
-        pg.click('.nav button:has-text("Sala VIP")')
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")')
         pg.click('text=+ Novo acesso a sala VIP')
         pg.fill('#vn', 'Priority Pass'); pg.fill('#va', '4'); pg.fill('#vg', '1')
         pg.click('[data-a="vipSalvar"]'); pg.wait_for_timeout(300)
@@ -124,7 +124,7 @@ try:
         pg.fill('#csm', 'novaSenha22'); pg.click('[data-a="cofreAbrir"]'); pg.wait_for_timeout(2500)
         ok('Priority Pass' in main_txt(pg), 'senha nova funciona')
         # Sala VIP → Login abre o cofre filtrado
-        pg.click('.nav button:has-text("Sala VIP")')
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")')
         pg.click('[data-a="vipLogin"]'); pg.wait_for_timeout(300)
         ok('Mostrando logins de' in main_txt(pg), 'botão Login da Sala VIP abre os logins dela')
 

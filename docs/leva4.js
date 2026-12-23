@@ -181,6 +181,7 @@
       reclamada: ['reclamada' + (E.valida(c.rec_prazo) ? ' · solução até ' + E.dataBR(c.rec_prazo) : ''), 'var(--azul-claro)', 'var(--azul)'],
       reclamacao_vencida: ['reclamação sem solução', '#FFE3E3', '#A51111'] }[s];
   }
+  A.comprasArquivo = function () { st.comprasArquivo = !st.comprasArquivo; APP.render(); };
   T.compras = function () {
     var f = filtroAtual(), hj = hoje();
     var lista = vivos('compras').filter(function (c) { return !f || c.membro_id === f; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
@@ -190,7 +191,12 @@
     var h = '<main class="tela">' + topo('Compras bonificadas', '<button class="btn peq" data-a="compraEditar" data-id="">+ Nova</button>') + chipsFiltro();
     h += '<section class="total" style="background:#D6336C"><div><div class="k" style="color:#FFD6E4">A receber</div><div class="v num">' + pts(receber) + '</div><div style="font-size:13px;color:#FFD6E4">' + abertas.length + ' compra(s) esperando crédito' + (reclamar ? ' · ' + reclamar + ' para reclamar' : '') + '</div></div></section>';
     if (!lista.length) h += '<div class="vazio">' + ic('sacola', 40, '#F3A2C0', 1.5) + '<span>Comprou pelo shopping de pontos (Livelo, Esfera, Smiles…)? Registre aqui com o print, o prazo e a promessa de pontos.</span></div>';
-    lista.forEach(function (c) {
+    // leva 9.20: compras já pontuadas (ou canceladas) ficam arquivadas — aparecem só se pedir
+    var arquivada = function (c) { var x = E.situacaoCompra(c, hj); return x === 'creditada' || x === 'cancelada'; };
+    var nArq = lista.filter(arquivada).length, verArq = !!st.comprasArquivo;
+    if (lista.length && nArq === lista.length && !verArq) h += '<div class="vazio" style="padding:18px 10px">' + ic('check', 32, '#8CE99A', 1.6) + '<span>Todas as compras já pontuaram.</span></div>';
+    var mostrar = verArq ? lista : lista.filter(function (c) { return !arquivada(c); });
+    mostrar.forEach(function (c) {
       var p = H.programa(c.programa_id), m = H.membro(c.membro_id), s = E.situacaoCompra(c, hj), n = E.ptsCompra(c), tag = rotuloSituacao(c, hj), pz = E.prazoCompra(c);
       var pct = pz && c.data ? Math.max(0, Math.min(100, Math.round(E.diasEntre(c.data, hj) / Math.max(1, E.diasEntre(c.data, pz)) * 100))) : 0;
       h += '<section class="cartao" style="gap:8px"><div class="topo" style="align-items:flex-start;gap:10px"><div style="display:flex;gap:10px;align-items:center">' + (p ? H.tile(p, 40, 11) : '') + '<div><div style="font-size:15px;font-weight:800">' + esc(c.loja || 'Compra') + (c.pedido ? ' <span style="font-weight:500;color:var(--cinza);font-size:12px">#' + esc(c.pedido) + '</span>' : '') + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(m ? m.nome : '') + ' · ' + esc(p ? p.nome : '') + ' · ' + brl(c.valor) + (E.num(c.pts_por_real) ? ' × ' + String(c.pts_por_real).replace('.', ',') + ' pts/R$' : '') + '</div></div></div><span class="num" style="font-size:16px;font-weight:800;white-space:nowrap">+' + pts(n) + '</span></div>' +
@@ -206,6 +212,7 @@
         (s === 'reclamada' ? '<div class="aviso azul" style="padding:8px 12px"><span style="flex:1">Reclamada em ' + E.dataBR(c.rec_em) + (c.rec_protocolo ? ' · protocolo <b>' + esc(c.rec_protocolo) + '</b>' : '') + (E.valida(c.rec_prazo) ? ' · solução até <b>' + E.dataBR(c.rec_prazo) + '</b> (' + Math.max(0, E.diasEntre(hj, c.rec_prazo)) + 'd)' : '') + '</span><button class="btn sec peq" style="height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Ver</button></div>' : '') +
         (s === 'reclamacao_vencida' ? '<div class="aviso vermelho" style="padding:8px 12px"><span style="flex:1">O prazo de solução (' + E.dataBR(c.rec_prazo) + ')' + (c.rec_protocolo ? ' do protocolo <b>' + esc(c.rec_protocolo) + '</b>' : '') + ' acabou e faltam ' + pts(E.faltaCompra(c)) + ' pts.</span><button class="btn peq" style="background:#C92A2A;height:34px" data-a="compraReclamar" data-id="' + esc(c.id) + '">Cobrar de novo</button></div>' : '') + '</section>';
     });
+    if (nArq) h += '<button class="btn sec peq" style="align-self:center" data-a="comprasArquivo">' + ic('olho', 15) + (verArq ? ' Esconder as já pontuadas' : ' Ver as já pontuadas (' + nArq + ')') + '</button>';
     // lojas guardadas (regras de prazo): dá para apagar as que não usa mais ou que saíram da parceria
     var rl = regrasLojas(), ks = Object.keys(rl).sort(function (a, b) { return String(rl[a].loja).localeCompare(String(rl[b].loja)); });
     if (ks.length && H.sanfona) h += H.sanfona('lojasGuardadas', 'Lojas guardadas', ks.length + ' loja' + (ks.length > 1 ? 's' : ''), '<span style="font-size:12px;color:var(--cinza);line-height:1.5">O app lembra o prazo e os pontos de cada loja. Apague as que você não compra mais ou que saíram da parceria (as compras já registradas não mudam).</span>' +
@@ -733,7 +740,7 @@
   // ==================================================================== MAIS
   APP.gancho('mais', function () {
     var abertas = vivos('compras').filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hoje())); }).length;
-    return item('compras', 'sacola', 'var(--rosa-claro)', 'var(--rosa)', 'Compras bonificadas', abertas + ' esperando crédito') +
+    return item('vip', 'vip', '#E7F5FF', '#1C7ED6', 'Sala VIP', 'acessos e salas dos cartões') +
       item('voos', 'aviao', 'var(--azul-claro)', 'var(--azul)', 'Voos', voos().length + ' voo(s)') +
       item('extrato', 'extrato', 'var(--roxo-claro)', 'var(--roxo)', 'Extrato em PDF', 'por pessoa, programa e período');
   });

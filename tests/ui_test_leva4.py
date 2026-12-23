@@ -36,7 +36,7 @@ try:
         saldo('Accor ALL', '10000')
 
         # ---- Compras bonificadas
-        mais('Compras bonificadas')
+        pg.click('.nav button:has-text("Compras")'); pg.wait_for_timeout(250)
         ok('A RECEBER' in txt(pg).upper(), 'tela de compras abre')
         pg.click('[data-a="compraEditar"] >> nth=0'); pg.wait_for_timeout(200)
         ok('Cole aqui (Ctrl+V)' in pg.locator('.folha').text_content(), 'campo de print com Ctrl+V na compra (na sanfona)')
@@ -56,8 +56,9 @@ try:
         ok('prazo passou' in txt(pg) and 'Reclamação pronta' in txt(pg), 'compra atrasada oferece reclamação pronta')
         pg.click('.nav button:has-text("Carteira")'); pg.wait_for_timeout(200)
         ok('pts a receber de compras' in txt(pg), 'carteira mostra pontos a receber')
-        mais('Compras bonificadas'); pg.click('[data-a="compraCreditar"]'); pg.wait_for_timeout(200)
+        pg.click('.nav button:has-text("Compras")'); pg.wait_for_timeout(250); pg.click('[data-a="compraCreditar"]'); pg.wait_for_timeout(200)
         pg.click('[data-a="compraCreditoSalvar"]'); pg.wait_for_timeout(300)
+        if pg.locator('[data-a="comprasArquivo"]').count(): pg.click('[data-a="comprasArquivo"]'); pg.wait_for_timeout(200)   # leva 9.20: pontuadas ficam arquivadas
         ok('creditada' in txt(pg), 'compra creditada')
         ok(pg.evaluate("MMStore.db.movimentos.some(m=>m.origem==='bonus' && m.pontos===12345)"), 'crédito de 12.345 lançado')
         pg.screenshot(path=f'{OUT}/02-compras.png', full_page=True)

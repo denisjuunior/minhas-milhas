@@ -126,9 +126,25 @@
   // ---------------------------------------------------------- login Google
   var Auth = Store.auth = {
     pronto: false,
+    // leva 9.20: a sessão do app (60 dias, renova com o uso) vem antes do login do Google (que vale 1 hora)
     token: function () {
+      var ss = localStorage.getItem('mm_sessao'), sexp = Number(localStorage.getItem('mm_sessao_exp') || 0);
+      if (ss && sexp > Date.now() + 60000) return ss;
+      return Auth.tokenGoogle();
+    },
+    tokenGoogle: function () {
       var t = localStorage.getItem('mm_token'), exp = Number(localStorage.getItem('mm_exp') || 0);
       return t && exp > Date.now() + 60000 ? t : null;
+    },
+    temSessao: function () { return !!localStorage.getItem('mm_sessao') && Number(localStorage.getItem('mm_sessao_exp') || 0) > Date.now() + 60000; },
+    // troca o login do Google (1 h) por uma sessão de 60 dias neste aparelho
+    criarSessao: function () {
+      var g = Auth.tokenGoogle(); if (!g || Auth.temSessao() || Auth.criando) return Promise.resolve();
+      Auth.criando = true;
+      var ap = /Android/i.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone' : /Windows/i.test(navigator.userAgent) ? 'Windows' : /Mac/i.test(navigator.userAgent) ? 'Mac' : 'navegador';
+      return api('sessao', { token: g, aparelho: ap }).then(function (j) {
+        if (j.sessao) { localStorage.setItem('mm_sessao', j.sessao); localStorage.setItem('mm_sessao_exp', String(j.exp)); }
+      }).catch(function (e) { console.warn('Sessão não criada:', e.message); }).then(function () { Auth.criando = false; });
     },
     email: function () { return localStorage.getItem('mm_email') || ''; },
     iniciar: function () {
@@ -145,7 +161,8 @@
     pedir: function () { if (Auth.pronto) try { google.accounts.id.prompt(); } catch (e) {} },
     botao: function (el) { if (Auth.pronto && el) google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'pt-BR' }); },
     sair: function () {
-      ['mm_token', 'mm_exp', 'mm_email'].forEach(function (k) { localStorage.removeItem(k); });
+      if (localStorage.getItem('mm_sessao')) api('sair', { token: localStorage.getItem('mm_sessao') }).catch(function () {});   // encerra a sessão no servidor
+      ['mm_token', 'mm_exp', 'mm_email', 'mm_sessao', 'mm_sessao_exp'].forEach(function (k) { localStorage.removeItem(k); });
       try { google.accounts.id.disableAutoSelect(); } catch (e) {}
       Store.status = 'login'; avisar();
     }
@@ -163,7 +180,9 @@
           localStorage.setItem('mm_exp', String(payload.exp * 1000));
           localStorage.setItem('mm_email', String(payload.email || '').toLowerCase());
           Store.meta.email = String(payload.email || '').toLowerCase();
-          Store.status = 'ok'; avisar(); Store.sync();
+          localStorage.removeItem('mm_sessao'); localStorage.removeItem('mm_sessao_exp');
+          Store.status = 'ok'; avisar();
+          Auth.criarSessao().then(function () { Store.sync(); });
         } catch (e) { console.error(e); }
       }
     });
@@ -172,7 +191,7 @@
 
   // ---------------------------------------------------------- sincronização
   function api(acao, dados) {
-    var corpo = Object.assign({ acao: acao, token: Auth.token() }, dados || {});
+    var corpo = Object.assign({ acao: acao, token: Auth.token() }, dados || {});   // dados.token (se houver) substitui
     return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow' })
       .then(function (r) { return r.json(); })
       .then(function (j) { if (!j.ok) { var e = new Error(j.mensagem || j.erro); e.codigo = j.erro; throw e; } return j; });
@@ -186,6 +205,7 @@
     if (!navigator.onLine) { Store.status = 'offline'; avisar(); return Promise.resolve(); }
     if (!Auth.token()) { Store.status = 'login'; avisar(); Auth.pedir(); return Promise.resolve(); }
     if (rodando) { deNovo = true; return Promise.resolve(); }
+    if (!Auth.temSessao() && Auth.tokenGoogle()) Auth.criarSessao();   // quem já estava logado ganha a sessão longa na próxima sincronização
     rodando = true; Store.status = 'sincronizando'; avisar();
 
     if (Store.meta.papel === 'membro' && Store.meta.acesso !== 'proprio') Store.fila = [];   // acesso só de consulta não envia nada
@@ -211,7 +231,7 @@
       Store.erro = '';
       return persistir();
     }).catch(function (e) {
-      if (e.codigo === 'sem_login' || e.codigo === 'login_invalido') { localStorage.removeItem('mm_token'); Store.status = 'login'; Auth.pedir(); }
+      if (e.codigo === 'sem_login' || e.codigo === 'login_invalido') { ['mm_token', 'mm_sessao', 'mm_sessao_exp'].forEach(function (k) { localStorage.removeItem(k); }); Store.status = 'login'; Auth.pedir(); }
       else if (e.codigo === 'sem_permissao') { Store.status = 'erro'; Store.erro = e.message; }
       else { Store.status = navigator.onLine ? 'erro' : 'offline'; Store.erro = e.message || 'Falha ao sincronizar'; }
     }).then(function () {

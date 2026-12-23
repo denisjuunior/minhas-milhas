@@ -11,10 +11,12 @@
  *   EMAIL_RESUMO       e-mail que recebe o resumo diário (padrão denn.junior@gmail.com) — leva 7
  *   APP_URL            endereço do app (padrão https://denisjuunior.github.io/minhas-milhas/)
  *   ANTHROPIC_KEY      opcional: chave do Claude para consultas amplas (pagas); sem crédito, volta ao Gemini grátis
+ *   FIN_TOKEN          senha da integração com o Minhas Finanças (gerada lá por gerarTokenMilhas) — leva 10
+ *   FIN_MEMBRO         opcional: pessoa dona dos cartões que chegam do Finanças (padrão: a primeira da família)
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.19.0';
+var VERSAO_API = '1.21.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -65,10 +67,14 @@ function doGet() {
 function doPost(e) {
   try {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    // leva 10: o servidor do Minhas Finanças conversa direto com este, com senha própria (não usa login Google)
+    if (req.acao === 'fin_cartoes' || req.acao === 'fin_sync') { var rf = finIntegracao_(req); rf.ok = true; rf.agora = agoraISO_(); rf.versao = VERSAO_API; return json_(rf); }
     var email = verificarLogin_(req.token);
     var ac = acesso_(email), r;
     ACAO_ = String(req.acao || '');
     // quem não é dono: "proprio" lança e edita só o que é dele (contas, pontos, cartões…); "leitura" só consulta
+    if (req.acao === 'sessao') { var ss = criarSessao_(email, req.aparelho); ss.ok = true; ss.agora = agoraISO_(); ss.versao = VERSAO_API; return json_(ss); }
+    if (req.acao === 'sair') { var sr = sairSessao_(req.token); sr.ok = true; sr.versao = VERSAO_API; return json_(sr); }
     var livres = { ping: 1, pull: 1, cotacoes: 1 }, doMembro = { push: 1, upload: 1, ia_ler: 1, ia_cartao: 1 };
     if (ac.papel !== 'admin' && !livres[req.acao] && !(ac.acesso === 'proprio' && doMembro[req.acao])) throw erro_('somente_leitura', ac.acesso === 'proprio' ? 'Essa função é só do dono do app.' : 'Seu acesso é só para consultar.');
     if (req.acao === 'ping') r = { email: email, papel: ac.papel, membro_id: ac.membro_id || '', acesso: ac.acesso || '' };
@@ -108,10 +114,83 @@ function json_(obj) {
 function erro_(codigo, mensagem) { var e = new Error(mensagem); e.codigo = codigo; e.mensagem = mensagem; return e; }
 function agoraISO_() { return new Date().toISOString(); }
 
+// ---------------------------------------------------------------- integração com o Minhas Finanças (leva 10)
+/* O Finanças manda o cadastro básico (nome, banco, final, cor, cancelado_em) e o gasto por mês ("gastos").
+   Os campos do Milhas (programa, pontos por dólar, anuidade, sala VIP) não são tocados.
+   No campo "gastos", os meses que chegam substituem os daqui; os outros meses ficam como estão. */
+var FIN_CAMPOS_ = ['nome', 'banco', 'final', 'cor', 'cancelado_em'];
+function finIntegracao_(req) {
+  var esperado = String(PropertiesService.getScriptProperties().getProperty('FIN_TOKEN') || '');
+  var veio = String(req.fin_token || '');
+  if (esperado.length < 24) throw erro_('fin_token', 'Integração não configurada no Milhas: crie a propriedade FIN_TOKEN.');
+  var dif = esperado.length ^ veio.length;
+  for (var i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ (veio.charCodeAt(i) || 0);
+  if (dif) throw erro_('fin_token', 'Senha da integração inválida (FIN_TOKEN diferente do MILHAS_TOKEN do Finanças).');
+  var d = pull_('').dados;
+  if (req.acao === 'fin_cartoes') return { cartoes: d.cartoes.filter(function (c) { return !c.excluido; }) };
+
+  var porId = {}; d.cartoes.forEach(function (c) { porId[c.id] = c; });
+  var membro = PropertiesService.getScriptProperties().getProperty('FIN_MEMBRO') ||
+    ((d.membros || []).filter(function (m) { return !m.excluido; }).sort(function (a, b) { return (Number(a.ordem) || 999) - (Number(b.ordem) || 999); })[0] || { id: 'm_eu' }).id;
+  var agora = agoraISO_(), ops = [];
+  (req.cartoes || []).slice(0, 100).forEach(function (c) {
+    if (!c || !c.id || String(c.id).length > 64) return;
+    var atual = porId[c.id], r = atual ? JSON.parse(JSON.stringify(atual)) : { id: String(c.id), membro_id: membro };
+    var mudou = !atual;
+    FIN_CAMPOS_.forEach(function (k) {
+      if (c[k] === undefined) return;
+      var v = k === 'cancelado_em' ? (/^\d{4}-\d{2}-\d{2}$/.test(String(c[k] || '')) ? String(c[k]) : '') : String(c[k] == null ? '' : c[k]).slice(0, 80);
+      if (String(r[k] || '') !== v) { r[k] = v; mudou = true; }
+    });
+    var g = {}; try { g = JSON.parse(r.gastos || '{}') || {}; } catch (e) { g = {}; }
+    Object.keys(c.gastos || {}).forEach(function (m) {
+      if (!/^\d{4}-\d{2}$/.test(m)) return;
+      var v = Math.round(Number(c.gastos[m]) * 100) / 100;
+      if (isFinite(v) && g[m] !== v) { g[m] = v; mudou = true; }
+    });
+    r.gastos = JSON.stringify(g);
+    if (mudou) { r.atualizado_em = agora; ops.push({ tabela: 'cartoes', registro: r }); }
+  });
+  var res = ops.length ? push_(ops) : { gravados: 0 };
+  return { gravados: res.gravados };
+}
+
 // ---------------------------------------------------------------- login
+
+/* Leva 9.20: sessão própria de 60 dias (renova sozinha com o uso). O login do Google vale só 1 hora; com a sessão,
+   o app entra com o Google uma vez e depois usa a sessão — não precisa logar todo dia.
+   Guardada em Propriedades do Script: SESS_<id> = {h: hash do segredo, email, exp}. "Sair" apaga a sessão do aparelho. */
+var SESSAO_DIAS_ = 60;
+function hashSessao_(seg) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(seg))); }
+function criarSessao_(email, aparelho) {
+  var props = PropertiesService.getScriptProperties();
+  var id = Utilities.getUuid().replace(/-/g, '').slice(0, 16), seg = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  var exp = Date.now() + SESSAO_DIAS_ * 864e5;
+  props.setProperty('SESS_' + id, JSON.stringify({ h: hashSessao_(seg), email: email, exp: exp, criada: agoraISO_(), ap: String(aparelho || '').slice(0, 60) }));
+  // no máximo 10 sessões por e-mail: apaga as mais antigas
+  var todas = props.getProperties(), minhas = Object.keys(todas).filter(function (k) { return k.indexOf('SESS_') === 0; }).map(function (k) {
+    var o = {}; try { o = JSON.parse(todas[k]); } catch (e) {} return { k: k, o: o };
+  }).filter(function (x) { return x.o.email === email || !(x.o.exp > Date.now()); }).sort(function (a, b) { return (b.o.exp || 0) - (a.o.exp || 0); });
+  minhas.forEach(function (x, i) { if (!(x.o.exp > Date.now()) || (x.o.email === email && i >= 10)) props.deleteProperty(x.k); });
+  return { sessao: 'mms_' + id + '.' + seg, exp: exp };
+}
+function lerSessao_(token) {
+  var m = /^mms_([a-f0-9]{16})\.([a-f0-9]{64})$/.exec(String(token || ''));
+  if (!m) return null;
+  var props = PropertiesService.getScriptProperties(), raw = props.getProperty('SESS_' + m[1]), o;
+  if (!raw) throw erro_('login_invalido', 'Sessão encerrada. Entre de novo com o Google.');
+  try { o = JSON.parse(raw); } catch (e) { o = {}; }
+  if (o.h !== hashSessao_(m[2])) throw erro_('login_invalido', 'Sessão inválida. Entre de novo com o Google.');
+  if (!(o.exp > Date.now())) { props.deleteProperty('SESS_' + m[1]); throw erro_('login_invalido', 'Sessão expirada. Entre de novo com o Google.'); }
+  if (o.exp - Date.now() < (SESSAO_DIAS_ - 1) * 864e5) { o.exp = Date.now() + SESSAO_DIAS_ * 864e5; props.setProperty('SESS_' + m[1], JSON.stringify(o)); }   // renova com o uso (no máx. 1x por dia)
+  return { id: m[1], email: o.email, exp: o.exp };
+}
+function sairSessao_(token) { var m = /^mms_([a-f0-9]{16})\./.exec(String(token || '')); if (m) PropertiesService.getScriptProperties().deleteProperty('SESS_' + m[1]); return { saiu: !!m }; }
 
 function verificarLogin_(token) {
   if (!token) throw erro_('sem_login', 'Entre com a sua conta Google.');
+  var sess = lerSessao_(token);
+  if (sess) { acesso_(sess.email); return sess.email; }
   var props = PropertiesService.getScriptProperties();
   var cache = CacheService.getScriptCache();
   var chave = 'tk_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token)).substring(0, 43);

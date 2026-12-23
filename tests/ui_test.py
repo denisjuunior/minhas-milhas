@@ -59,13 +59,14 @@ try:
         pg.wait_for_timeout(300)
         ok(pg.locator('.total .v').inner_text() == '110.600', 'família soma 110.600')
 
-        # lançar 2.000 pelo teclado
+        # lançar 2.000 digitando no campo
         pg.click('.nav .mais')
         pg.wait_for_selector('.folha h2:has-text("Lançar pontos")')
         pg.click('.folha .chip:has-text("Eu")')
         if not pg.locator('.folha .prog:has-text("Esfera")').count(): pg.click('[data-a="verTodosProgs"]')
         pg.click('.folha .prog:has-text("Esfera")')
-        for k in ['2', '000']: pg.click(f'.teclado button[data-k="{k}"]')
+        pg.fill('#qtd', '2000'); pg.wait_for_timeout(150)   # leva 9.20: sem teclado na tela, digita direto
+        pg.click('.mais-opcoes summary'); pg.wait_for_timeout(150)
         txt = pg.locator('#btnLancar').inner_text()
         ok('2.000 pts em Esfera' in txt, 'botão mostra "Lançar 2.000 pts em Esfera"')
         regra = pg.locator('.folha .regra').inner_text()

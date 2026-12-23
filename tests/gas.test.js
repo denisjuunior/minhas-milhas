@@ -39,12 +39,12 @@ function criarAmbiente(opts = {}) {
   const ctx = {
     console,
     LanguageApp: { translate: (t, de, para) => { ctx.__traduzidos = (ctx.__traduzidos || 0) + 1; return 'PT: ' + t; } },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props) }) },
     CacheService: { getScriptCache: () => ({ get: k => cacheMem[k] || null, put: (k, v) => { cacheMem[k] = v; } }) },
     Utilities: {
       base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'), base64Encode: b => Buffer.from(b).toString('base64'),
       computeDigest: (_, s) => require('crypto').createHash('sha256').update(s).digest(),
-      DigestAlgorithm: { SHA_256: 'sha256' },
+      DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(),
       formatDate: (d, tz, f) => f.includes('HH') ? d.toISOString() : d.toISOString().slice(0, 10),
       base64Decode: (b) => Buffer.from(b, 'base64'),
       newBlob: (bytes, mime, nome) => ({ bytes, mime, nome }), sleep: () => {}
@@ -601,7 +601,10 @@ test('leva 8.1: buscas nos sites usam os programas cadastrados e o e-mail lembra
   assert.ok(g.__drive !== undefined);
   const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString();
   const addM = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
-  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'clubes', registro: { id: 'kb', nome: 'ALL Signature', membro_id: 'm_eu', programa_id: 'p_accor', pts_mes: 1000, dia: 15, inicio: hoje, ativo: true, assinado_em: addM(-16), ben_nome: 'Experiência Absolute', ben_cada: 4, ben_validade: 12, ben_niveis: 3, atualizado_em: t } }] });
+  // nível 1 vence daqui a ~15 dias, qualquer que seja a data de hoje (antes dependia do dia em que o teste rodava)
+  let base = g.MMEngine.addDias(hoje, 15); while (Number(base.slice(8, 10)) > 28) base = g.MMEngine.addDias(base, -1);
+  const diaBase = Number(base.slice(8, 10)), assinado = (() => { const d = new Date(base + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 16); return d.toISOString().slice(0, 10); })();
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'clubes', registro: { id: 'kb', nome: 'ALL Signature', membro_id: 'm_eu', programa_id: 'p_accor', pts_mes: 1000, dia: diaBase, inicio: hoje, ativo: true, assinado_em: assinado, ben_nome: 'Experiência Absolute', ben_cada: 4, ben_validade: 12, ben_niveis: 3, atualizado_em: t } }] });
   g.resumoDiario();
   const html = g.__emails[0].htmlBody;
   assert.match(html, /Benefícios do clube para usar/); assert.match(html, /nível 3/);
@@ -928,4 +931,71 @@ test('leva 9.18: e-mail da tarde só com as novidades de hoje (sem repetidas) e 
   const g2 = amb({ props: {}, feeds: {} }); g2.setup(); const n2 = g2.__emails.length; assert.equal(g2.resumoTarde(), 'nada de novo hoje'); assert.equal(g2.__emails.length, n2);
   // leitura de 4 em 4 h não manda e-mail sem AVISO_NOVIDADES = sim
   assert.match(g.novidadesAgendadas(), /sem e-mail na hora|madrugada/);
+});
+
+// ---------------------------------------------------------------- leva 10: integração com o Minhas Finanças
+const FIN = 'f'.repeat(40);
+const finPost = (g, body) => g.post(Object.assign({ fin_token: FIN }, body));
+
+test('leva 10: integração recusa sem FIN_TOKEN e com senha errada (sem login Google)', () => {
+  const g = amb(); g.setup();
+  assert.match(finPost(g, { acao: 'fin_sync', cartoes: [] }).mensagem, /FIN_TOKEN/);
+  const h = amb({ props: { FIN_TOKEN: FIN } }); h.setup();
+  const r = h.post({ acao: 'fin_sync', fin_token: 'errada', cartoes: [{ id: 'x', nome: 'X' }] });
+  assert.equal(r.erro, 'fin_token');
+  assert.equal(h.post({ token: 'T-OK', acao: 'pull' }).dados.cartoes.length, 0);
+});
+
+test('leva 10: fin_sync cria cartão novo na pessoa principal e atualiza só os campos do Finanças', () => {
+  const g = amb({ props: { FIN_TOKEN: FIN } }); g.setup();
+  const t = new Date(Date.now() - 60000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'cartoes', registro: { id: 'ca_1', nome: 'C6', membro_id: 'm_eu', programa_id: 'p_livelo', pts_por_dolar: 2.5, anuidade: 1200, anuidade_tipo: 'meta', gastos: '{"2026-10":3000,"2026-11":2000}', atualizado_em: t } }] });
+  const r = finPost(g, { acao: 'fin_sync', cartoes: [
+    { id: 'ca_1', nome: 'C6 Carbon', banco: 'C6', final: '9999', cor: '#222', cancelado_em: '', gastos: { '2026-11': 2500.5, '2026-12': 4100 } },
+    { id: 'fin_novo', nome: 'Nubank', banco: 'Nu', final: '1234', gastos: { '2026-12': 800 } }] });
+  assert.equal(r.ok, true);
+  assert.equal(r.gravados, 2);
+  assert.equal(r.versao, g.VERSAO_API);
+  const cs = g.post({ token: 'T-OK', acao: 'pull' }).dados.cartoes;
+  const c6 = cs.find(c => c.id === 'ca_1'), nu = cs.find(c => c.id === 'fin_novo');
+  assert.equal(c6.nome, 'C6 Carbon');
+  assert.equal(c6.programa_id, 'p_livelo');        // campo do Milhas preservado
+  assert.equal(c6.pts_por_dolar, 2.5);
+  assert.equal(c6.anuidade_tipo, 'meta');
+  assert.deepEqual(JSON.parse(c6.gastos), { '2026-10': 3000, '2026-11': 2500.5, '2026-12': 4100 });
+  assert.equal(nu.membro_id, 'm_eu');
+  // mandar de novo igual não regrava nada
+  assert.equal(finPost(g, { acao: 'fin_sync', cartoes: [{ id: 'fin_novo', nome: 'Nubank', banco: 'Nu', final: '1234', gastos: { '2026-12': 800 } }] }).gravados, 0);
+});
+
+test('leva 10: fin_cartoes devolve os cartões ativos para o Finanças importar', () => {
+  const g = amb({ props: { FIN_TOKEN: FIN } }); g.setup();
+  const t = new Date().toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'cartoes', registro: { id: 'ca_1', nome: 'C6', membro_id: 'm_eu', atualizado_em: t } },
+    { tabela: 'cartoes', registro: { id: 'ca_2', nome: 'Velho', membro_id: 'm_eu', excluido: true, atualizado_em: t } }] });
+  const r = finPost(g, { acao: 'fin_cartoes' });
+  assert.deepEqual(r.cartoes.map(c => c.id), ['ca_1']);
+});
+
+test('leva 9.20: sessão de 60 dias — entra com o Google uma vez e depois usa a sessão; sair encerra', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const s = g.post({ token: 'T-OK', acao: 'sessao', aparelho: 'Android' });
+  assert.equal(s.ok, true); assert.match(s.sessao, /^mms_[a-f0-9]{16}\.[a-f0-9]{64}$/);
+  assert.ok(s.exp - Date.now() > 59 * 864e5);
+  const r = g.post({ token: s.sessao, acao: 'pull' });   // sem token do Google
+  assert.equal(r.ok, true); assert.ok(r.dados);
+  const ruim = g.post({ token: s.sessao.slice(0, -4) + 'aaaa', acao: 'pull' });
+  assert.equal(ruim.ok, false); assert.equal(ruim.erro, 'login_invalido');
+  // o segredo não fica guardado, só o hash
+  const props = g.__props || {}; const k = Object.keys(props).find(x => x.startsWith('SESS_'));
+  if (k) assert.ok(!props[k].includes(s.sessao.split('.')[1]));
+  const sai = g.post({ token: s.sessao, acao: 'sair' }); assert.equal(sai.saiu, true);
+  const depois = g.post({ token: s.sessao, acao: 'pull' }); assert.equal(depois.ok, false); assert.equal(depois.erro, 'login_invalido');
+  // sessão vencida não entra
+  const s2 = g.post({ token: 'T-OK', acao: 'sessao' });
+  const id = s2.sessao.slice(4, 20), pr = g.PropertiesService.getScriptProperties(), o = JSON.parse(pr.getProperty('SESS_' + id)); o.exp = Date.now() - 1000; pr.setProperty('SESS_' + id, JSON.stringify(o));
+  assert.equal(g.post({ token: s2.sessao, acao: 'ping' }).erro, 'login_invalido');
+  // quem não pode entrar (sem login Google válido) não cria sessão
+  assert.equal(g.post({ token: 'T-RUIM', acao: 'sessao' }).ok, false);
 });

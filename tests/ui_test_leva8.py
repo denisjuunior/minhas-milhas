@@ -80,7 +80,7 @@ try:
         ok(len(vips) == 4 and sorted(v.get('cartao_item') or '' for v in vips) == ['', 'Sala VIP Bradesco', 'Salas VIP LATAM', 'The Centurion Lounge (Amex)'], 'cria um item na Sala VIP por sala (programa + 3 próprias)')
 
         # ---- Tela Sala VIP
-        pg.click('.nav button:has-text("Sala VIP")'); pg.wait_for_timeout(300)
+        pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")'); pg.wait_for_timeout(300)
         t = txt(pg)
         ok('The Centurion Lounge (Amex) · Amex Platinum' in t and 'Priority Pass · Amex Platinum' in t, 'salas próprias e programa aparecem na Sala VIP')
         ok('Onde usar seus cartões' in t and 'Amex Platinum · 3 aeroporto(s)' in t, 'Sala VIP mostra onde usar cada cartão')

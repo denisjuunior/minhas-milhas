@@ -175,7 +175,7 @@ try:
         ok(nomes[:7] == ['Livelo', 'Accor ALL', 'TudoAzul', 'Esfera', 'LATAM Pass', 'Smiles', 'Uau'] or nomes[:6] == ['Livelo', 'Accor ALL', 'TudoAzul', 'Esfera', 'LATAM Pass', 'Smiles'], 'favoritos primeiro: %s' % nomes)
         ok('Aeroplan' not in nomes and pg.locator('[data-a="verTodosProgs"]').count() == 1, 'outros programas ficam atrás de "+ outros"')
         pg.click('.folha .chip:has-text("Eu")'); pg.click('.folha .prog:has-text("Accor ALL")')
-        pg.click('.folha [data-v="atividade"]'); pg.fill('#qtd', '2000'); pg.select_option('#ldv', acacio); pg.wait_for_timeout(300)
+        pg.click('.folha [data-v="atividade"]'); pg.fill('#qtd', '2000'); pg.click('.mais-opcoes summary'); pg.select_option('#ldv', acacio); pg.wait_for_timeout(300)
         ok('1.000 ficam marcados como de Acácio' in pg.locator('.folha').inner_text(), 'dividir ao lançar mostra a parte do Acácio')
         pg.screenshot(path=f'{OUT}/10-lancar-dividir.png', full_page=True)
         pg.click('#btnLancar'); pg.wait_for_timeout(300)

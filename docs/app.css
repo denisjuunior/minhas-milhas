@@ -162,3 +162,15 @@ details summary::before{content:"▸ ";color:var(--cinza)} details[open] summary
 .linha-prog .linha-abrir{flex:1;min-width:0;display:flex;align-items:center;gap:12px;background:none;border:none;padding:12px 0;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .linha-prog .lapis{flex:none;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:none;border-radius:10px;background:none;color:#ADB5BD;cursor:pointer}
 .linha-prog .lapis:hover{background:var(--fundo2);color:var(--texto)}
+
+/* leva 9.20 — lançar pontos */
+.mais-opcoes{border:1px solid var(--linha,#ECE8F4);border-radius:14px;padding:0 14px}
+.mais-opcoes>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:46px;font-weight:700;font-size:14px}
+.mais-opcoes>summary::-webkit-details-marker{display:none}
+.mais-opcoes>summary::before{content:none}
+.mais-opcoes>summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--cinza);border-bottom:2px solid var(--cinza);transform:rotate(45deg);margin-left:auto;transition:transform .15s}
+.mais-opcoes[open]>summary::after{transform:rotate(-135deg)}
+.mais-opcoes>summary span{font-weight:500;font-size:12.5px;color:var(--cinza);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mais-corpo{display:flex;flex-direction:column;gap:12px;padding:0 0 14px}
+.lancar-rodape{position:sticky;bottom:calc(-22px - env(safe-area-inset-bottom));margin-bottom:calc(-22px - env(safe-area-inset-bottom));padding:10px 0 calc(16px + env(safe-area-inset-bottom));background:linear-gradient(to top,#fff 82%,rgba(255,255,255,0));z-index:2}
+.lancar-rodape .btn{width:100%}

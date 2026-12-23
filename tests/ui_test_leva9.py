@@ -197,7 +197,7 @@ try:
         pg.locator('section.cartao:has-text("Adcos") [data-a="compraCreditar"]').click(); pg.wait_for_timeout(200)
         ok(pg.locator('#ccq').input_value() in ('1.907', '1907'), 'Caiu o restante já sugere o que falta')
         pg.click('[data-a="compraCreditoSalvar"]'); pg.wait_for_timeout(250)
-        ok(pg.evaluate("MMStore.db.compras.find(c=>c.id==='cp1').pts_recebidos") == 2119 and 'creditada' in pg.locator('section.cartao:has-text("Adcos")').inner_text(), 'soma ao que já caiu e fecha a compra')
+        ok(pg.evaluate("MMStore.db.compras.find(c=>c.id==='cp1').pts_recebidos") == 2119 and pg.locator('section.cartao:has-text("Adcos")').count() == 0, 'soma ao que já caiu e fecha a compra (vai para as já pontuadas)')
 
         # ---- 9.3: compra compacta, vários prints (Ctrl+V), IA só no escolhido, lojas guardadas
         pg.evaluate("""window._up=[]; window._ia=[]; MMStore.upload = function (pasta, nome, mime, b64) { window._up.push(nome); return Promise.resolve({ id: 'drv' + window._up.length, url: 'https://drive.google.com/file/d/drv' + window._up.length, nome: nome }); };
@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.19.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.21.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -549,6 +549,36 @@ try:
         opts = pg.locator('#notProg option').all_inner_texts()
         ok(any('Iberia Plus (não cadastrado)' in o for o in opts), 'lista também programa citado que não é seu')
         pg.select_option('#notProg', ''); pg.wait_for_timeout(200)
+
+        # ---- 9.20: barra de baixo com Compras, compras pontuadas arquivadas, lançar sem teclado, sessão longa
+        barra = [x.strip() for x in pg.locator('.nav > button:visible').all_inner_texts()]
+        ok('Compras' in barra and 'Sala VIP' not in barra, 'barra de baixo: Compras no lugar da Sala VIP (%s)' % barra)
+        pg.click('.nav button:has-text("Mais")'); pg.wait_for_timeout(200)
+        ok(pg.locator('.linha:has-text("Sala VIP")').count() == 1, 'Sala VIP continua em Mais')
+        pg.evaluate("""(()=>{ const m=MMApp.H.membros()[0], p=MMApp.H.programas()[0], hj=MMEngine.hojeISO();
+          MMStore.salvar('compras',{id:'cp_ok',membro_id:m.id,programa_id:p.id,loja:'Loja Já Pontuou',data:MMEngine.addDias(hj,-40),valor:100,pts_por_real:5,pts_previstos:500,situacao:'creditada',pts_recebidos:500,prazo:MMEngine.addDias(hj,-5)});
+          MMStore.salvar('compras',{id:'cp_ab',membro_id:m.id,programa_id:p.id,loja:'Loja Esperando',data:MMEngine.addDias(hj,-3),valor:100,pts_por_real:5,pts_previstos:500,situacao:'pendente',prazo:MMEngine.addDias(hj,20)}); return true; })()""")
+        pg.click('.nav button:has-text("Compras")'); pg.wait_for_timeout(250)
+        t = txt(pg)
+        ok('Loja Esperando' in t and 'Loja Já Pontuou' not in t, 'compra já pontuada fica arquivada')
+        pg.click('[data-a="comprasArquivo"]'); pg.wait_for_timeout(200)
+        ok('Loja Já Pontuou' in txt(pg), '"Ver as já pontuadas" mostra o arquivo')
+        pg.click('[data-a="comprasArquivo"]'); pg.wait_for_timeout(200)
+        # lançar: sem teclado na tela, campo de pontos com foco, Enter lança, extras em "Mais opções"
+        pg.click('.nav .mais'); pg.wait_for_timeout(450)
+        ok(pg.locator('.folha .teclado').count() == 0, 'sem o teclado numérico na tela')
+        ok(pg.evaluate("document.activeElement && document.activeElement.id") == 'qtd', 'o campo de pontos já abre com o cursor (teclado do celular)')
+        ok(pg.locator('.mais-opcoes:not([open])').count() == 1 and pg.locator('#data:visible').count() == 0, 'data, observação, validade e divisão ficam em "Mais opções"')
+        antes = pg.evaluate("MMStore.db.movimentos.length")
+        pg.fill('#qtd', '1234'); pg.press('#qtd', 'Enter'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("MMStore.db.movimentos.length") == antes + 1 and pg.locator('.folha').count() == 0, 'Enter no campo de pontos já lança')
+        pg.screenshot(path=f'{OUT}/17-lancar.png', full_page=False)
+        # sessão longa: com sessão guardada, o app não precisa do login do Google
+        r = pg.evaluate("""(()=>{ localStorage.setItem('mm_token','g'); localStorage.setItem('mm_exp', String(Date.now()-1000));
+          localStorage.setItem('mm_sessao','mms_x'); localStorage.setItem('mm_sessao_exp', String(Date.now()+59*864e5));
+          const a = MMStore.auth.token(); localStorage.setItem('mm_sessao_exp', String(Date.now()-1)); const b = MMStore.auth.token();
+          ['mm_token','mm_exp','mm_sessao','mm_sessao_exp'].forEach(k=>localStorage.removeItem(k)); return [a, b]; })()""")
+        ok(r == ['mms_x', None], 'usa a sessão de 60 dias quando o login do Google (1 h) já expirou (%s)' % r)
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))

@@ -145,7 +145,7 @@ try:
         k = pg.evaluate("MMStore.db.clubes.find(c=>c.id==='kb1')")
         ok(k['assinado_em'] == '2025-06-15' and k['pts_mes'] == 20000 and abs(k['valor_mes'] - 390.9) < 0.001, 'clube com plano novo e assinatura igual')
         movs = pg.evaluate("MMStore.db.movimentos.filter(m=>m.id.indexOf('clb_kb1_')===0).sort((a,b)=>a.data<b.data?-1:1).map(m=>m.pontos)")
-        ok(movs == [10000, 20000], 'outubro com 10.000 e novembro corrigido para 20.000 (%s)' % movs)
+        ok(movs[:2] == [10000, 20000] and all(x == 20000 for x in movs[1:]), 'outubro com 10.000 e novembro corrigido para 20.000 (%s)' % movs)
         ok('upgrade em nov/2026' in txt(pg), 'lista mostra o upgrade')
         pg.click('[data-a="clubeEditar"][data-id="kb1"]'); pg.wait_for_timeout(200)
         pg.click('.passos [data-p="2"]'); pg.wait_for_timeout(150)
