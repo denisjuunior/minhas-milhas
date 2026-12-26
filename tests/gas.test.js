@@ -382,7 +382,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'recebido_em'); assert.equal(cab[cab.length - 3], 'gastos');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'status_em'); assert.equal(cab[cab.length - 5], 'gastos');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -723,7 +723,7 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-12, -2), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-14, -4), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
 });
 
 
@@ -1056,4 +1056,31 @@ test('leva 11.5: cartão novo bloqueado (pendente de desbloqueio) — guarda na 
   const h = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app').html;
   assert.match(h, /1 cartão bloqueado<\/b> aguardando desbloqueio: XP Visa Infinite \(recebido em/);
   assert.doesNotMatch(h, /Velho cancelado|Desbloqueado/);
+});
+
+test('leva 11.6: bloqueio e validade vão e voltam com o Minhas Finanças (vale quem mudou por último) e o e-mail avisa a validade', () => {
+  const g = amb({ props: { FIN_TOKEN: FIN, feeds: {} } }); g.setup();
+  const hoje = g.hojeSP_(), t = new Date(Date.now() - 60000).toISOString();
+  const antigo = new Date(Date.now() - 3600e3).toISOString(), recente = new Date(Date.now() - 1000).toISOString();
+  const ymVence = g.MMEngine.addMeses(hoje.slice(0, 7) + '-01', 1).slice(0, 7);
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'cartoes', registro: { id: 'ca_1', nome: 'XP', membro_id: 'm_eu', bloqueado: true, recebido_em: '2026-12-20', validade_mes: '2031-08', status_em: recente, atualizado_em: t } },
+    { tabela: 'cartoes', registro: { id: 'ca_2', nome: 'Inter', membro_id: 'm_eu', bloqueado: false, validade_mes: ymVence, status_em: antigo, atualizado_em: t } }] });
+  const r = finPost(g, { acao: 'fin_sync', cartoes: [
+    { id: 'ca_1', nome: 'XP', bloqueado: false, validade_mes: '2030-01', status_em: antigo },             // Finanças mais velho: não muda
+    { id: 'ca_2', nome: 'Inter', bloqueado: true, recebido_em: '2026-12-24', validade_mes: '2032-05', status_em: recente },   // Finanças mais novo: muda
+    { id: 'fin_3', nome: 'Nubank', bloqueado: true, recebido_em: 'lixo', validade_mes: '13/40', status_em: recente }] });
+  assert.equal(r.ok, true);
+  const cs = g.post({ token: 'T-OK', acao: 'pull' }).dados.cartoes, k = (id) => cs.find(c => c.id === id);
+  assert.equal(k('ca_1').bloqueado, true); assert.equal(k('ca_1').validade_mes, '2031-08');
+  assert.equal(k('ca_2').bloqueado, true); assert.equal(k('ca_2').recebido_em, '2026-12-24'); assert.equal(k('ca_2').validade_mes, '2032-05'); assert.equal(k('ca_2').status_em, recente);
+  assert.equal(k('fin_3').bloqueado, true); assert.equal(k('fin_3').recebido_em, ''); assert.equal(k('fin_3').validade_mes, '');   // datas inválidas não entram
+  // a resposta traz a situação daqui, para o Finanças aplicar o que for mais novo
+  const s1 = r.situacao.find(x => x.id === 'ca_1');
+  assert.deepEqual([s1.bloqueado, s1.recebido_em, s1.validade_mes, s1.status_em], [true, '2026-12-20', '2031-08', recente]);
+  // e-mail: validade no próximo mês aparece em "Para hoje"
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'cartoes', registro: Object.assign({}, k('ca_2'), { validade_mes: ymVence, atualizado_em: new Date(Date.now() + 5000).toISOString() }) }] });
+  const h = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app').html;
+  assert.match(h, new RegExp('<b>Inter</b> vence em <b>' + ymVence.slice(5, 7) + '/' + ymVence.slice(2, 4)));
+  assert.doesNotMatch(h, /<b>XP<\/b> vence/);
 });

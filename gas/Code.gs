@@ -16,7 +16,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.22.0';
+var VERSAO_API = '1.23.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -27,7 +27,7 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'divide_pts'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos', 'bloqueado', 'recebido_em'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos', 'bloqueado', 'recebido_em', 'validade_mes', 'status_em'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido', 'cartao_item'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
   reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar', 'promo_tipo', 'promo_valor', 'promo_obs', 'reservado_em', 'resgate_parte'],
@@ -116,9 +116,16 @@ function agoraISO_() { return new Date().toISOString(); }
 
 // ---------------------------------------------------------------- integração com o Minhas Finanças (leva 10)
 /* O Finanças manda o cadastro básico (nome, banco, final, cor, cancelado_em) e o gasto por mês ("gastos").
+   Leva 11.6: a situação do cartão (bloqueado, recebido_em, validade_mes) vai e volta — vale a de status_em mais novo.
    Os campos do Milhas (programa, pontos por dólar, anuidade, sala VIP) não são tocados.
    No campo "gastos", os meses que chegam substituem os daqui; os outros meses ficam como estão. */
 var FIN_CAMPOS_ = ['nome', 'banco', 'final', 'cor', 'cancelado_em'];
+var FIN_SITUACAO_ = ['bloqueado', 'recebido_em', 'validade_mes'];   // leva 11.6: vai e volta, com status_em (quem mudou por último)
+function situacaoLimpa_(c) {
+  var b = c.bloqueado === true || c.bloqueado === 'true' || c.bloqueado === 'TRUE' || c.bloqueado === 1;
+  return { bloqueado: b, recebido_em: b && /^\d{4}-\d{2}-\d{2}$/.test(String(c.recebido_em || '')) ? String(c.recebido_em) : '',
+    validade_mes: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(c.validade_mes || '')) ? String(c.validade_mes) : '' };
+}
 function finIntegracao_(req) {
   var esperado = String(PropertiesService.getScriptProperties().getProperty('FIN_TOKEN') || '');
   var veio = String(req.fin_token || '');
@@ -142,6 +149,13 @@ function finIntegracao_(req) {
       var v = k === 'cancelado_em' ? (/^\d{4}-\d{2}-\d{2}$/.test(String(c[k] || '')) ? String(c[k]) : '') : String(c[k] == null ? '' : c[k]).slice(0, 80);
       if (String(r[k] || '') !== v) { r[k] = v; mudou = true; }
     });
+    // leva 11.6: bloqueio e validade valem nos dois apps; ganha quem mudou por último
+    var stVeio = String(c.status_em || ''), stAqui = String(r.status_em || '');
+    if (stVeio && /^\d{4}-\d{2}-\d{2}T/.test(stVeio) && (!atual || stVeio > stAqui)) {
+      var sv = situacaoLimpa_(c);
+      FIN_SITUACAO_.forEach(function (k) { if (String(r[k] === undefined ? '' : r[k]) !== String(sv[k])) { r[k] = sv[k]; mudou = true; } });
+      if (stAqui !== stVeio) { r.status_em = stVeio; mudou = true; }
+    }
     var g = {}; try { g = JSON.parse(r.gastos || '{}') || {}; } catch (e) { g = {}; }
     Object.keys(c.gastos || {}).forEach(function (m) {
       if (!/^\d{4}-\d{2}$/.test(m)) return;
@@ -152,7 +166,11 @@ function finIntegracao_(req) {
     if (mudou) { r.atualizado_em = agora; ops.push({ tabela: 'cartoes', registro: r }); }
   });
   var res = ops.length ? push_(ops) : { gravados: 0 };
-  return { gravados: res.gravados };
+  // devolve a situação de cada cartão daqui, para o Finanças ficar igual (ele aplica só o que for mais novo)
+  var depois = ops.length ? pull_('').dados.cartoes : d.cartoes;
+  return { gravados: res.gravados, situacao: depois.filter(function (c) { return !c.excluido; }).map(function (c) {
+    var o = { id: c.id }; FIN_SITUACAO_.concat(['status_em']).forEach(function (k) { o[k] = c[k] === undefined ? '' : c[k]; }); return o;
+  }) };
 }
 
 // ---------------------------------------------------------------- login
@@ -1394,6 +1412,9 @@ function montarResumo_(d, hoje, appUrl) {
   semGasto.forEach(function (c) { av('💳', '#1C7ED6', 'Informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
   var bloq = (d.cartoes || []).filter(function (c) { return E.vivo(c) && E.bool(c.bloqueado) && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje); });   // leva 11.5
   if (bloq.length) av('🔒', '#E67700', '<b>' + bloq.length + ' ' + pl(bloq.length, 'cartão bloqueado', 'cartões bloqueados') + '</b> aguardando desbloqueio: ' + bloq.slice(0, 3).map(function (c) { return h_(c.nome) + (E.valida(c.recebido_em) ? ' (recebido em ' + br_(c.recebido_em).slice(0, 5) + ')' : ''); }).join('; '));
+  var ymHoje = hoje.slice(0, 7), ymLim = E.addMeses(hoje.slice(0, 7) + '-01', 2).slice(0, 7);
+  var vencendoK = (d.cartoes || []).filter(function (c) { return E.vivo(c) && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje) && /^\d{4}-\d{2}$/.test(String(c.validade_mes || '')) && c.validade_mes <= ymLim; });
+  vencendoK.forEach(function (c) { var mm = c.validade_mes.slice(5, 7) + '/' + c.validade_mes.slice(2, 4); av('📅', '#C92A2A', c.validade_mes < ymHoje ? 'O <b>' + h_(c.nome) + '</b> venceu em ' + mm + ' — confira se o novo chegou' : 'O <b>' + h_(c.nome) + '</b> vence em <b>' + mm + '</b> — fique de olho no cartão novo'); });
   if (promo.vigentes.length) av('🔁', '#F59F00', '<b>' + promo.vigentes.length + ' ' + pl(promo.vigentes.length, 'promoção', 'promoções') + '</b> de transferência em vigor');
   metas.forEach(function (x) { if (x.p.promoFecha) av('🎯', '#1C7ED6', 'A promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
   if (alertas.length) corpo += '<tr><td style="padding:0 20px 14px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFFFFF;border:1px solid #F3D9A4;border-radius:18px">' +

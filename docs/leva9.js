@@ -414,12 +414,13 @@
     var bq = E.bool(f.bloqueado), salvo = f.id && porId('cartoes', f.id), bqSalvo = salvo && E.bool(salvo.bloqueado);
     var blq = (bqSalvo ? '<div class="aviso-bloq" data-bloq="1" style="display:flex;gap:10px;align-items:center;background:#FFF3BF;border-radius:14px;padding:10px 12px"><span style="font-size:20px">🔒</span><span style="flex:1;font-size:13px;line-height:1.4;color:#5C3D00"><b>Aguardando desbloqueio</b>' + (E.valida(salvo.recebido_em) ? '<br>recebido em ' + E.dataBR(salvo.recebido_em) : '') + '</span><button class="btn peq" data-a="cartaoDesbloquear">Já desbloqueei</button></div>' : '') +
       '<div class="trava" data-bloq="1"><span>Cartão bloqueado<small>Cartão novo que ainda precisa ser desbloqueado</small></span><button class="sw ' + (bq ? 'on' : '') + '" data-a="cartaoBloq" aria-label="Cartão bloqueado" aria-pressed="' + bq + '"><i></i></button></div>' +
-      (bq ? '<div class="campo" data-bloq="1"><label class="lbl" for="cBr">Recebido em (opcional)</label><input id="cBr" type="date" data-f="recebido_em" value="' + esc(f.recebido_em || '') + '"></div>' : '');
+      (bq ? '<div class="campo" data-bloq="1"><label class="lbl" for="cBr">Recebido em (opcional)</label><input id="cBr" type="date" data-f="recebido_em" value="' + esc(f.recebido_em || '') + '"></div>' : '') +
+      '<div class="campo" data-bloq="1"><label class="lbl" for="cVl">Validade (mês/ano)</label><input id="cVl" data-f="_validade" inputmode="numeric" maxlength="5" placeholder="MM/AA" autocomplete="cc-exp" value="' + esc(f._validade != null ? f._validade : validadeTxt(f.validade_mes)) + '"></div>';
     var h2 = h.replace(/(<label class="lbl" for="ct">[\s\S]*?<\/select><\/div><\/div>)/, '$1' + blq);
     h = h2 !== h ? h2 : h.replace(/(<div class="lado"><div class="campo"><label class="lbl" for="cp">)/, blq + '$1');
     return emEtapas(h, { nomes: ['Cartão', 'Pontos e anuidade', 'Sala VIP e foto'], chave: 'cartaoPasso', salvar: 'cartaoSalvar', rodape: ['cartaoExcluir'], proximo: 'cartaoProximo',
       passoDe: function (el) {
-        if (tem(el, '#cu,#cn,#cb,#cf,#ct,#cBr,[data-a="cartaoBloq"],[data-a="cartaoDesbloquear"],[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
+        if (tem(el, '#cu,#cn,#cb,#cf,#ct,#cBr,#cVl,[data-a="cartaoBloq"],[data-a="cartaoDesbloquear"],[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
         if (tem(el, '#cp,#cd,#cc,#cA,#cAi,#cAx,[data-a="cartaoCobrand"]') || (el.getAttribute && el.getAttribute('data-anuidade'))) return 1;
         if (tem(el, '[data-a="cartaoCor"]') || el.tagName === 'DETAILS') return 2;
         return -1;
@@ -430,10 +431,24 @@
     if (passo === 0 && !String(f.nome || '').trim()) { H.toast('Dê um nome ao cartão'); return; }
     A.etapaIr({ k: 'cartaoPasso', p: passo + 1 });
   };
+  function validadeTxt(ym) { return /^\d{4}-\d{2}$/.test(String(ym || '')) ? ym.slice(5, 7) + '/' + ym.slice(2, 4) : ''; }
+  function validadeMes(t) {
+    var m = /^\s*(\d{1,2})\s*\/?\s*(\d{2}|\d{4})\s*$/.exec(String(t || '')); if (!m) return '';
+    var mes = Number(m[1]), ano = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
+    return mes >= 1 && mes <= 12 && ano >= 2000 && ano <= 2099 ? ano + '-' + ('0' + mes).slice(-2) : '';
+  }
+  H.validadeTxt = validadeTxt; H.validadeMes = validadeMes;
+  // MM/AA: põe a barra sozinho enquanto digita
+  document.addEventListener('input', function (e) {
+    var el = e.target; if (!el || el.id !== 'cVl') return;
+    var dg = el.value.replace(/\D/g, '').slice(0, 4), v = dg.length > 2 ? dg.slice(0, 2) + '/' + dg.slice(2) : dg;
+    if (el.value !== v) el.value = v;
+    if (st.f) st.f._validade = v;
+  }, true);
   A.cartaoBloq = function () { st.f.bloqueado = !E.bool(st.f.bloqueado); if (st.f.bloqueado && !E.valida(st.f.recebido_em)) st.f.recebido_em = hoje(); APP.render(); };
   A.cartaoDesbloquear = function () {
     var f = st.f, c = f.id && porId('cartoes', f.id); if (!c) return;
-    S.salvar('cartoes', Object.assign({}, c, { bloqueado: false, recebido_em: '' }));
+    S.salvar('cartoes', Object.assign({}, c, { bloqueado: false, recebido_em: '', status_em: new Date().toISOString() }));
     f.bloqueado = false; f.recebido_em = ''; APP.render(); H.toast(c.nome + ' desbloqueado');
   };
   A.cartaoAnuidade = function (d) { st.f.anuidade_tipo = d.v === 'cheia' ? '' : d.v; APP.render(); };
@@ -446,7 +461,13 @@
     var extra = { link: /^https?:\/\//i.test(String(f.link || '').trim()) ? String(f.link).trim() : '', anuidade_tipo: t, anuidade_desc: t === 'desconto' ? Math.min(100, Number(H.soDigitos(f.anuidade_desc)) || 0) || '' : '',
       anuidade_cond: t ? String(f.anuidade_cond || '').trim().slice(0, 80) : '', anuidade_ate: t && E.valida(f.anuidade_ate) ? f.anuidade_ate : '',
       anuidade_inicio: E.valida(f.anuidade_inicio) ? f.anuidade_inicio : '', cancelado_em: E.valida(f.cancelado_em) ? f.cancelado_em : '',
-      bloqueado: E.bool(f.bloqueado), recebido_em: E.bool(f.bloqueado) && E.valida(f.recebido_em) ? f.recebido_em : '' };
+      bloqueado: E.bool(f.bloqueado), recebido_em: E.bool(f.bloqueado) && E.valida(f.recebido_em) ? f.recebido_em : '',
+      validade_mes: f._validade != null ? validadeMes(f._validade) : (/^\d{4}-\d{2}$/.test(String(f.validade_mes || '')) ? f.validade_mes : '') };
+    if (f._validade != null && String(f._validade).trim() && !extra.validade_mes) { H.toast('Validade inválida: use MM/AA (ex.: 08/31)'); return; }
+    var antesK = id && porId('cartoes', id);   // leva 11.6: marca quando a situação mudou (vale também no Minhas Finanças)
+    if (!antesK || E.bool(antesK.bloqueado) !== extra.bloqueado || String(antesK.recebido_em || '') !== extra.recebido_em || String(antesK.validade_mes || '') !== extra.validade_mes) {
+      if (!antesK && !extra.bloqueado && !extra.validade_mes) extra.status_em = ''; else extra.status_em = new Date().toISOString();
+    }
     if (t === 'meta') Object.assign(extra, metaSalvar(f)); else Object.assign(extra, { anuidade_mensal: '', anuidade_faixas: '' });
     cartaoSalvar96.apply(this, arguments);
     var c = id ? porId('cartoes', id) : ((S.db.cartoes || []).length > antes ? S.db.cartoes[S.db.cartoes.length - 1] : null);
@@ -544,7 +565,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.22.0';
+  var API_MIN = '1.23.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {
