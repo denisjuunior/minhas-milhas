@@ -897,13 +897,35 @@
     return { alvo: alvo, proprio: v.proprio, comTransferencias: v.comTransferencias, semBonus: totalSem, falta: v.falta, pct: pct, pctSaldo: alvo ? Math.min(100, Math.round(v.proprio / alvo * 100)) : 0,
       da: v.da, daSoComSaldo: v.daSoComSaldo, promoFecha: v.da && totalSem < alvo, dias: dias, origens: v.origens };
   }
-  /* Qual cartão rende mais numa compra: pontos = valor em US$ × pontos por dólar. */
-  function melhorCartao(cartoes, valorBRL, cotacaoUSD, membroId) {
+  /* Leva 11.8: pontuação do cartão por programa — compras nacionais, internacionais e na parceira (ex.: Horizon:
+     MileagePlus 0,5 / 1 / 1 na United + Marriott 1 / 2 / 2 na Marriott). Campo "pontuacao" (JSON); sem ele, usa programa_id + pts_por_dolar. */
+  function pontuacaoCartao(c) {
+    var l = [];
+    try { l = typeof c.pontuacao === 'string' ? (c.pontuacao ? JSON.parse(c.pontuacao) : []) : (c.pontuacao || []); } catch (e) { l = []; }
+    l = (Array.isArray(l) ? l : []).map(function (x) { return { programa_id: String(x.programa_id || ''), nac: num(x.nac), int: num(x.int), parceiro: String(x.parceiro || ''), par: num(x.par) }; })
+      .filter(function (x) { return x.nac > 0 || x.int > 0 || x.par > 0; });
+    if (!l.length && num(c.pts_por_dolar) > 0) l = [{ programa_id: c.programa_id || '', nac: num(c.pts_por_dolar), int: 0, parceiro: '', par: 0 }];
+    return l;
+  }
+  /* tipo: 'nacional' | 'internacional' | 'parceiro'. Sem taxa internacional, vale a nacional; sem taxa na parceira, vale a internacional. */
+  function taxaPontuacao(x, tipo) {
+    if (tipo === 'parceiro') return x.par || x.int || x.nac;
+    if (tipo === 'internacional') return x.int || x.nac;
+    return x.nac;
+  }
+  function pontosCompra(c, usd, tipo) {
+    return pontuacaoCartao(c).map(function (x) { var t = taxaPontuacao(x, tipo); return { programa_id: x.programa_id, taxa: t, parceiro: x.parceiro, pontos: Math.floor(num(usd) * t + 1e-6) }; })
+      .filter(function (x) { return x.taxa > 0; });
+  }
+  /* Qual cartão rende mais numa compra: pontos = valor em US$ × pontos por dólar (somando os programas do cartão). */
+  function melhorCartao(cartoes, valorBRL, cotacaoUSD, membroId, tipo) {
     var usd = num(valorBRL) / (num(cotacaoUSD) > 0 ? num(cotacaoUSD) : 5.5);
     return (cartoes || []).filter(vivo).filter(function (c) {
-      return num(c.pts_por_dolar) > 0 && (!membroId || c.membro_id === membroId || String(c.adicionais || '').split(',').indexOf(membroId) >= 0);
-    }).map(function (c) { return { cartao: c, pontos: Math.floor(usd * num(c.pts_por_dolar) + 1e-6), programa_id: c.programa_id || '' }; })
-      .sort(function (a, b) { return b.pontos - a.pontos; });
+      return pontuacaoCartao(c).length && (!membroId || c.membro_id === membroId || String(c.adicionais || '').split(',').indexOf(membroId) >= 0);
+    }).map(function (c) {
+      var pp = pontosCompra(c, usd, tipo || 'nacional');
+      return { cartao: c, porPrograma: pp, pontos: pp.reduce(function (t, x) { return t + x.pontos; }, 0), programa_id: (pp[0] || {}).programa_id || c.programa_id || '' };
+    }).filter(function (x) { return x.porPrograma.length; }).sort(function (a, b) { return b.pontos - a.pontos; });
   }
 
   /* Benefícios periódicos do clube (ex.: ALL Signature — Experiência Absolute a cada 4 meses, níveis 1→2→3, vale 12 meses).
@@ -982,7 +1004,7 @@
     oportunidadesPlano: oportunidadesPlano, palavrasPlano: palavrasPlano, cicloClube: cicloClube, anuidadeEfetiva: anuidadeEfetiva, anuidadeDoMes: anuidadeDoMes, faixasAnuidade: faixasAnuidade, gastosCartao: gastosCartao, parcelaAnuidade: parcelaAnuidade, cortesSaldoInicial: cortesSaldoInicial, antesDoSaldoInicial: antesDoSaldoInicial, regra: regra, explicar: explicar, vencDataFixa: vencDataFixa, mmdd: mmdd, conta: conta, resumo: resumo, vencimentos: vencimentos,
     indexar: indexar, configObj: configObj, fmtPts: fmtPts, bool: bool, num: num, vivo: vivo,
     niveis: niveis, nivelDaConta: nivelDaConta, progressoNivel: progressoNivel, previsaoReserva: previsaoReserva, noites: noites,
-    inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, bonusRota: bonusRota, potencial: potencial,
+    inicioPeriodo: inicioPeriodo, vipSaldo: vipSaldo, pontuacaoCartao: pontuacaoCartao, pontosCompra: pontosCompra, taxaPontuacao: taxaPontuacao, bonusRota: bonusRota, potencial: potencial,
     potencialTotal: potencialTotal, valorDoMilheiroUsado: valorDoMilheiroUsado, situacaoCompra: situacaoCompra, faltaCompra: faltaCompra, prazoCompra: prazoCompra, compraAberta: compraAberta, precisaReclamar: precisaReclamar, reclamacaoCompra: reclamacaoCompra, ptsCompra: ptsCompra, vinculosAtivos: vinculosAtivos, previsaoParceiro: previsaoParceiro, partesDivididas: partesDivididas, parteMov: parteMov, fimDoTexto: fimDoTexto, mesmaNoticia: mesmaNoticia, juntarNoticias: juntarNoticias, ehImperdivel: ehImperdivel, visaoMembro: visaoMembro, ultimaAtualizacao: ultimaAtualizacao, creditosDeClube: creditosDeClube, tempoClube: tempoClube, extrato: extrato, planosDoClube: planosDoClube, planoDoMes: planoDoMes, mudarPlano: mudarPlano, casarPrograma: casarPrograma, promocoesParaRotas: promocoesParaRotas, viabilidadeEmissao: viabilidadeEmissao, usosVoucher: usosVoucher, rotasSugeridas: rotasSugeridas, progressoMeta: progressoMeta, beneficiosClube: beneficiosClube, melhorCartao: melhorCartao, fmtProporcao: fmtProporcao, CATALOGO_ROTAS: CATALOGO_ROTAS, saldoVoucher: saldoVoucher, jaLancado: jaLancado, custoMilheiro: custoMilheiro, calcularTransferencia: calcularTransferencia,
     ENTRADAS: ENTRADAS, SAIDAS: SAIDAS
   };

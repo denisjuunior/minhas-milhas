@@ -158,17 +158,19 @@
   // ==================================================================== QUAL CARTÃO USAR
   function cotUSD() { return (H.cotacao && H.cotacao('USD', 'BRL')) || 5.5; }
   T.qualcartao = function () {
-    var v = st.qcValor || '', f = filtroAtual(), l = E.melhorCartao(S.db.cartoes, E.num(v), cotUSD(), f);
+    var v = st.qcValor || '', f = filtroAtual(), tipo = st.qcTipo || 'nacional', l = E.melhorCartao(S.db.cartoes, E.num(v), cotUSD(), f, tipo);
     var h = '<main class="tela"><div class="topo"><h1>Qual cartão usar?</h1>' + H.indicadorSync() + '</div>';
     h += '<p style="margin:0;font-size:13px;line-height:1.5;color:var(--suave)">Digite o valor da compra e veja qual cartão rende mais pontos (pontos por dólar × cotação de hoje: US$ 1 = ' + brl(cotUSD()) + ').</p>';
-    h += '<section class="cartao" style="gap:10px">' + campo('qcV', 'Valor da compra (R$)', '<input id="qcV" data-qc="1" inputmode="numeric" value="' + esc(v ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '') + '" placeholder="0,00" style="font-size:22px;font-weight:800">') + '</section>';
-    var semPts = vivos('cartoes').filter(function (c) { return !E.num(c.pts_por_dolar); });
+    h += '<section class="cartao" style="gap:10px">' + campo('qcV', 'Valor da compra (R$)', '<input id="qcV" data-qc="1" inputmode="numeric" value="' + esc(v ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '') + '" placeholder="0,00" style="font-size:22px;font-weight:800">') +
+      '<div class="seg" data-qctipo="1" style="grid-template-columns:repeat(3,1fr)">' + [['nacional', 'Nacional'], ['internacional', 'Internacional'], ['parceiro', 'Na parceira']].map(function (o) { return '<button class="' + (tipo === o[0] ? 'on' : '') + '" data-a="qcTipo" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></section>';
+    var semPts = vivos('cartoes').filter(function (c) { return !E.pontuacaoCartao(c).length; });
     if (!l.length) h += '<div class="vazio">' + ic('cartao', 40, '#B9A8F5', 1.5) + '<span>Cadastre os cartões com “pontos por dólar” para comparar.</span></div>';
     var max = l.length ? l[0].pontos || 1 : 1;
     l.forEach(function (x, i) {
       var p = H.programa(x.programa_id), c = x.cartao;
       h += '<section class="cartao" style="gap:6px;' + (i === 0 && E.num(v) ? 'border:2px solid #2B8A3E' : '') + '"><div style="display:flex;gap:10px;align-items:center"><span style="width:42px;height:28px;border-radius:6px;background:' + esc(c.cor || '#17151F') + (c.foto ? ' url(' + c.foto + ') center/cover' : '') + ';flex:none"></span>' +
-        '<div style="flex:1;min-width:0"><b>' + esc(c.nome) + '</b>' + (i === 0 && E.num(v) ? ' <span class="badge" style="background:#2B8A3E;color:#fff">melhor</span>' : '') + '<div style="font-size:12px;color:var(--suave)">' + esc(c.banco || '') + ' · ' + String(E.num(c.pts_por_dolar)).replace('.', ',') + ' pt/US$' + (p ? ' → ' + esc(p.nome) : '') + '</div></div>' +
+        '<div style="flex:1;min-width:0"><b>' + esc(c.nome) + '</b>' + (i === 0 && E.num(v) ? ' <span class="badge" style="background:#2B8A3E;color:#fff">melhor</span>' : '') + '<div style="font-size:12px;color:var(--suave);line-height:1.45">' + (c.banco ? esc(c.banco) + ' · ' : '') + x.porPrograma.map(function (pp) { var pr = H.programa(pp.programa_id); return String(Math.round(pp.taxa * 100) / 100).replace('.', ',') + ' pt/US$' + (pr ? ' → ' + esc(pr.nome) : '') + (tipo === 'parceiro' && pp.parceiro ? ' (na ' + esc(pp.parceiro) + ')' : ''); }).join(' + ') + '</div>' +
+        (E.num(v) && x.porPrograma.length > 1 ? '<div style="font-size:12px;margin-top:2px">' + x.porPrograma.map(function (pp) { var pr = H.programa(pp.programa_id); return '<b class="num">+' + pts(pp.pontos) + '</b> ' + esc(pr ? pr.nome : ''); }).join(' + ') + '</div>' : '') + '</div>' +
         '<div class="num" style="font-size:20px;font-weight:800">' + (E.num(v) ? '+' + pts(x.pontos) : '') + '</div></div>' +
         (E.num(v) ? '<div style="height:6px;border-radius:3px;background:#F0EEF5;overflow:hidden"><i style="display:block;height:100%;width:' + Math.round(x.pontos / max * 100) + '%;background:' + (i === 0 ? '#2B8A3E' : '#B9A8F5') + '"></i></div>' : '') + '</section>';
     });
@@ -184,6 +186,7 @@
     clearTimeout(tQc); tQc = setTimeout(APP.render, 450);
   }, true);
   var tQc = null;
+  A.qcTipo = function (d) { st.qcTipo = d.v; APP.render(); };
   var telaCartoes = T.cartoes;
   T.cartoes = function () { var h = telaCartoes(), i = h.indexOf('</p>'); var b = '<button class="aviso azul" data-a="ir" data-t="qualcartao"><span class="tag" style="background:#2B8A3E">' + ic('cartao', 14, '#fff', 2) + '</span><span><b>Qual cartão usar?</b> Compare quantos pontos cada cartão rende numa compra.</span></button>'; return i > 0 ? h.slice(0, i + 4) + b + h.slice(i + 4) : b + h; };
 

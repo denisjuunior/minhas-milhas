@@ -82,7 +82,7 @@ try:
         # ---- Tela Sala VIP
         pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")'); pg.wait_for_timeout(300)
         t = txt(pg)
-        ok('The Centurion Lounge (Amex) · Amex Platinum' in t and 'Priority Pass · Amex Platinum' in t, 'salas próprias e programa aparecem na Sala VIP')
+        ok(all(pg.locator('.vip-sala', has_text=n).count() == 1 and 'Amex Platinum' in pg.locator('.vip-sala', has_text=n).inner_text() for n in ('The Centurion Lounge (Amex)', 'Priority Pass')), 'salas próprias e programa aparecem na Sala VIP')
         ok('Onde usar seus cartões' in t and 'Amex Platinum · 3 aeroporto(s)' in t, 'Sala VIP mostra onde usar cada cartão')
         pg.click('details[data-sanfona^="vipOnde_"] > summary'); pg.wait_for_timeout(150)
         pg.fill('[data-salafiltro^="filtroSalas_"]', 'lisboa') if pg.locator('[data-salafiltro^="filtroSalas_"]').count() else None

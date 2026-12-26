@@ -870,7 +870,7 @@
   // ==================================================================== MAIS
   APP.gancho('mais', function () {
     var abertas = vivos('compras').filter(function (c) { return E.compraAberta(E.situacaoCompra(c, hoje())); }).length;
-    return item('vip', 'vip', '#E7F5FF', '#1C7ED6', 'Sala VIP', 'acessos e salas dos cartões') +
+    return item('vip', 'vip', '#F3F0FF', '#5F3DC4', 'Sala VIP', 'acessos e salas dos cartões') +
       item('voos', 'aviao', 'var(--azul-claro)', 'var(--azul)', 'Voos', voos().length + ' voo(s)') +
       item('extrato', 'extrato', 'var(--roxo-claro)', 'var(--roxo)', 'Extrato em PDF', 'por pessoa, programa e período');
   });

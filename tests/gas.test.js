@@ -382,7 +382,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'funcao'); assert.equal(cab[cab.length - 6], 'gastos');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'pontuacao'); assert.equal(cab[cab.length - 7], 'gastos');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -723,7 +723,7 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-15, -5), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-16, -6), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
 });
 
 

@@ -1,5 +1,5 @@
 # Teste de ponta a ponta da leva 9: menu lateral, e-mail da família, planos de viagem guardados e acompanhados, assentos com milhas.
-import subprocess, time, sys, os, shutil, tempfile, json
+import json, subprocess, time, sys, os, shutil, tempfile, json
 from playwright.sync_api import sync_playwright
 AQUI = os.path.dirname(os.path.abspath(__file__))
 ORIG = os.path.join(AQUI, '..', 'docs')
@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.24.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.25.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -587,6 +587,69 @@ try:
         ok('Ana Amiga' not in chips and 'Acacio' in chips and 'Mãe' in chips, 'topo: sem a amiga privada que não divide nada; Acácio (divide) e Mãe aparecem (%s)' % chips.replace('\n', ' '))
         r = pg.evaluate("""(()=>{ const m=MMStore.meta, p=m.papel; m.papel='membro'; MMApp.render(); const main=document.querySelector('main').innerText; const tem=!!document.querySelector('main .chips [data-a="filtro"]'); m.papel=p; MMApp.render(); return [tem, /Olá, Denilson/.test(main)]; })()""")
         ok(r == [False, False], 'convidado não vê nomes no topo nem o nome do dono (%s)' % r)
+
+        # ---- 11.8: Sala VIP por sala (vários cartões na mesma), filtros, United Club "(2 acessos/ano)"
+        pg.evaluate("""(function(){ var S=MMStore;
+          S.salvar('cartoes',{id:'k_plat',nome:'The Platinum Card',banco:'Bradesco',membro_id:'m_eu',cor:'#B0B0B0'});
+          S.salvar('cartoes',{id:'k_hor',nome:'Bradesco Horizon',banco:'Bradesco',membro_id:'m_eu',cor:'#17151F'});
+          var v=function(id,nome,item,cart,ac){ S.salvar('vip',{id:id,nome:nome,membro_id:'m_eu',cartao_id:cart,cartao_item:item,acessos_ano:ac,convidados:0,renova:'01-01',ordem:1}); };
+          v('vx1','Bradesco Lounge · The Platinum Card','Bradesco Lounge','k_plat','');
+          v('vx2','Bradesco Lounge · The Platinum Card','Bradesco Lounge','k_plat','');
+          v('vx3','Bradesco Lounge · Bradesco Horizon','Bradesco Lounge','k_hor','');
+          v('vx4','Salas Delta (voando pela companhia) · The Platinum Card','Salas Delta (voando pela companhia)','k_plat','');
+          v('vx5','Salas VIP Delta (voando pela companhia) · The Platinum Card','Salas VIP Delta (voando pela companhia)','k_plat','');
+          v('vx6','United Club (2 acessos/ano) · Bradesco Horizon','United Club (2 acessos/ano)','k_hor','');
+          v('vx7','Priority Pass · Bradesco Horizon','','k_hor',4);
+          MMApp.st.filtro=''; MMApp.st.vipFiltro=''; MMApp.st._migVipNome=false; MMApp.H.ir('vip'); })()"""); pg.wait_for_timeout(300)
+        salas = pg.evaluate("Array.from(document.querySelectorAll('.vip-sala')).map(function(s){ return {n: s.querySelector('div[style*=\"font-weight:800\"]').innerText, a: s.querySelectorAll('.vip-acesso').length, t: s.innerText}; })")
+        bl = [x for x in salas if x['n'] == 'Bradesco Lounge']
+        ok(len(bl) == 1 and bl[0]['a'] == 2 and 'cadastrado 2×' in bl[0]['t'], 'Bradesco Lounge aparece uma vez, com o Platinum e o Horizon (%s)' % bl)
+        ok(len([x for x in salas if 'Delta' in x['n']]) == 1, '"Salas Delta" e "Salas VIP Delta" viram uma sala só')
+        uc = [x for x in salas if x['n'].startswith('United Club')]
+        ok(uc and '2 de 2' in uc[0]['t'] and 'ilimitado' not in uc[0]['t'].split('\n')[0], 'United Club (2 acessos/ano) não aparece mais como ilimitado (%s)' % (uc and uc[0]['t'][:80]))
+        ok(pg.evaluate("MMStore.db.vip.filter(function(v){return v.id==='vx6'})[0].acessos_ano") == 2, 'o número de acessos do nome foi gravado no cadastro')
+        pg.screenshot(path=f'{OUT}/22-salavip.png', full_page=True)
+        pg.click('[data-a="vipFiltro"][data-v="programas"]'); pg.wait_for_timeout(150)
+        nomes = pg.evaluate("Array.from(document.querySelectorAll('.vip-sala')).map(function(s){return s.innerText.split('\\n')[0]})")
+        ok(any('Priority Pass' in n for n in nomes) and not any('Bradesco Lounge' in n for n in nomes), 'filtro Programas: só Priority Pass e afins (%s)' % nomes)
+        pg.click('[data-a="vipFiltro"][data-v="ilimitado"]'); pg.wait_for_timeout(150)
+        nomes = pg.evaluate("Array.from(document.querySelectorAll('.vip-sala')).map(function(s){return s.innerText.split('\\n')[0]})")
+        ok(any('Bradesco Lounge' in n for n in nomes) and not any('United' in n or 'Priority' in n for n in nomes), 'filtro Ilimitadas (%s)' % nomes)
+        pg.click('[data-a="vipFiltro"][data-v="limitado"]'); pg.wait_for_timeout(150)
+        nomes = pg.evaluate("Array.from(document.querySelectorAll('.vip-sala')).map(function(s){return s.innerText.split('\\n')[0]})")
+        ok(any('United' in n for n in nomes) and any('Priority' in n for n in nomes) and not any('Bradesco Lounge' in n for n in nomes), 'filtro Com limite de usos (%s)' % nomes)
+        pg.screenshot(path=f'{OUT}/23-salavip-limite.png', full_page=False)
+        pg.evaluate("MMApp.st.vipFiltro=''; MMApp.render(); true"); pg.wait_for_timeout(100)
+        if pg.locator('[data-vipbusca]').count():
+            pg.fill('[data-vipbusca]', 'horizon'); pg.wait_for_timeout(100)
+            vis = pg.evaluate("Array.from(document.querySelectorAll('.vip-sala')).filter(function(s){return s.style.display!=='none'}).length")
+            ok(vis >= 3, 'busca por cartão mostra as salas do Horizon (%d)' % vis)
+            pg.fill('[data-vipbusca]', ''); pg.evaluate("MMApp.st.vipBusca=''; true")
+        pg.click('.vip-sala:has-text("United Club") [data-a="vipUsar"]'); pg.wait_for_timeout(150)
+        pg.click('[data-a="vipSalvarUso"]'); pg.wait_for_timeout(200)
+        ok('1 de 2' in pg.locator('.vip-sala:has-text("United Club")').inner_text(), 'registrar uso desconta (1 de 2)')
+
+        # ---- 11.8: cartão que pontua em 2 programas (Horizon: MileagePlus + Marriott), nacional / internacional / na parceira
+        pg.evaluate("MMApp.H.ir('cartoes'); MMApp.A.cartaoEditar({id:'k_hor'}); MMApp.A.etapaIr({k:'cartaoPasso', p:1}); true"); pg.wait_for_timeout(200)
+        pg.select_option('#cp', 'p_smiles'); pg.fill('#cd', '0,5'); pg.fill('[data-pt="0:int"]', '1'); pg.fill('[data-pt="0:par"]', '1'); pg.fill('[data-pt="0:parceiro"]', 'GOL')
+        pg.click('[data-a="cartaoPontAdd"]'); pg.wait_for_timeout(150)
+        ok(pg.input_value('#cd') == '0,5' and pg.input_value('[data-pt="0:parceiro"]') == 'GOL', 'adicionar programa não apaga o que foi digitado')
+        pg.select_option('[data-ptsel="1"]', 'p_accor'); pg.fill('[data-pt="1:nac"]', '1'); pg.fill('[data-pt="1:int"]', '2'); pg.fill('[data-pt="1:par"]', '2'); pg.fill('[data-pt="1:parceiro"]', 'Accor')
+        pg.screenshot(path=f'{OUT}/24-cartao-pontuacao.png', full_page=False)
+        pg.evaluate("MMApp.A.cartaoSalvar(); true"); pg.wait_for_timeout(250)
+        k = pg.evaluate("MMStore.db.cartoes.filter(function(c){return c.id==='k_hor'})[0]")
+        pt = json.loads(k['pontuacao'] or '[]')
+        ok(len(pt) == 2 and pt[0]['nac'] == 0.5 and pt[1]['int'] == 2 and pt[1]['parceiro'] == 'Accor' and k['programa_id'] == 'p_smiles' and k['pts_por_dolar'] == 0.5, 'pontuação em 2 programas guardada (%s)' % pt)
+        pg.evaluate("MMApp.H.fecharFolha(); MMApp.H.ir('cartoes'); true"); pg.wait_for_timeout(150)
+        lt = pg.locator('button.linha', has_text='Bradesco Horizon').inner_text()
+        ok('0,5 nac.' in lt and '1 int.' in lt and '2 na Accor' in lt, 'lista de cartões mostra a pontuação dos 2 programas (%s)' % lt.replace('\n', ' | ')[:160])
+        pg.screenshot(path=f'{OUT}/25-cartoes-pontuacao.png', full_page=False)
+        pg.evaluate("MMApp.st.qcValor=String(5.4*1000); MMApp.st.qcTipo='internacional'; MMApp.H.ir('qualcartao'); true"); pg.wait_for_timeout(200)
+        qc = pg.locator('main').inner_text()
+        cot = pg.evaluate("(MMApp.H.cotacao && MMApp.H.cotacao('USD','BRL')) || 5.5"); pg.evaluate("MMApp.st.qcValor=String(%s*1000); MMApp.render(); true" % cot); pg.wait_for_timeout(150); qc = pg.locator('main').inner_text()
+        ok('+3.000' in qc and '+1.000' in qc and '+2.000' in qc, 'Qual cartão usar: internacional soma os 2 programas (+1.000 + 2.000)')
+        pg.screenshot(path=f'{OUT}/26-qualcartao.png', full_page=False)
+        pg.evaluate("MMApp.st.qcTipo='nacional'; MMApp.H.ir('carteira'); true")
 
         # ---- 11.5: cartão novo bloqueado (pendente de desbloqueio)
         pg.evaluate("MMApp.H.ir('cartoes'); MMApp.A.cartaoEditar({id:''}); true"); pg.wait_for_timeout(200)

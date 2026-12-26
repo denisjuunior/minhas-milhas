@@ -35,30 +35,100 @@
   }
   function textoVip(r) { return r.qtd ? (r.restantes + (r.ilimitado ? '+' : '') + ' acesso' + (r.restantes === 1 && !r.ilimitado ? '' : 's')) : 'nenhum cadastrado'; }
 
+  /* Leva 11.8: Sala VIP organizada por SALA — vários cartões podem dar acesso à mesma (ex.: Bradesco Lounge pelo Amex e pelo Horizon).
+     Filtros: ilimitadas, programas (Priority Pass, LoungeKey…) e com limite de usos. */
+  var PROG_VIP_RE = /loungekey|lounge key|priority pass|airport companion|airport experience|dragon ?pass/i;
+  function nomeSala(v) { return String(v.cartao_item || String(v.nome || '').split(' · ')[0] || '').replace(/\s*\(\s*\d+\s*acessos?[^)]*\)\s*/i, ' ').replace(/\s+/g, ' ').trim(); }
+  function chaveSala(v) { return nomeSala(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b(salas?|vip|the)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function acessosDoNome(v) { var m = /\(\s*(\d+)\s*acessos?\s*(\/|por)?\s*ano\s*\)/i.exec(String(v.cartao_item || '') + ' ' + String(v.nome || '')); return m ? Number(m[1]) : 0; }
+  function saldoVip(v) { var x = !(E.num(v.acessos_ano) > 0) && acessosDoNome(v) ? Object.assign({}, v, { acessos_ano: acessosDoNome(v) }) : v; return E.vipSaldo(x, S.db.vip_usos, hoje()); }
+  function gruposVip(mid) {
+    var g = {}, ordem = [];
+    vipsDe(mid).forEach(function (v) {
+      var k = chaveSala(v) || v.id, n = nomeSala(v) || v.nome;
+      if (!g[k]) { g[k] = { chave: k, nome: n, acessos: [] }; ordem.push(k); }
+      if (n.length < g[k].nome.length) g[k].nome = n;
+      var s = saldoVip(v), dup = g[k].acessos.filter(function (a) { return a.v.cartao_id === v.cartao_id && a.v.membro_id === v.membro_id && a.s.ilimitado === s.ilimitado; })[0];
+      if (dup && v.cartao_id) { dup.ids.push(v.id); return; }   // mesma sala, mesmo cartão e pessoa cadastrada 2x: mostra uma vez
+      g[k].acessos.push({ v: v, s: s, ids: [v.id] });
+    });
+    return ordem.map(function (k) {
+      var x = g[k];
+      x.ilimitado = x.acessos.some(function (a) { return a.s.ilimitado; });
+      x.limitado = x.acessos.some(function (a) { return !a.s.ilimitado; });
+      x.restantes = x.acessos.reduce(function (t, a) { return t + (a.s.ilimitado ? 0 : a.s.restantes); }, 0);
+      x.total = x.acessos.reduce(function (t, a) { return t + (a.s.ilimitado ? 0 : a.s.total); }, 0);
+      x.programa = PROG_VIP_RE.test(x.nome);
+      return x;
+    }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  }
+  H.gruposVip = gruposVip; H.chaveSala = chaveSala;
+  // uma vez: "United Club (2 acessos/ano)" sem número de acessos aparecia como ilimitado — grava o número que está no nome
+  function corrigirAcessosDoNome() {
+    if (st._migVipNome || S.meta.papel === 'membro') return; st._migVipNome = true;
+    vivos('vip').forEach(function (v) { var n = acessosDoNome(v); if (n && !(E.num(v.acessos_ano) > 0)) S.salvar('vip', Object.assign({}, v, { acessos_ano: n })); });
+  }
+  var VIP_FILTROS = [['', 'Todas'], ['ilimitado', 'Ilimitadas'], ['programas', 'Programas'], ['limitado', 'Com limite de usos']];
   T.vip = function () {
-    var f = filtroAtual(), lista = vipsDe(f), r = resumoVip(f);
+    corrigirAcessosDoNome();
+    var f = filtroAtual(), todos = gruposVip(f), vf = st.vipFiltro || '';
+    var lista = todos.filter(function (g) { return !vf || (vf === 'ilimitado' && g.ilimitado) || (vf === 'programas' && g.programa) || (vf === 'limitado' && g.limitado); });
     var h = '<main class="tela">' + topo('Sala VIP', '<button class="icone" data-a="ir" data-t="cofre" aria-label="Cofre de senhas">' + ic('cofre', 20) + '</button>') + chipsMembroFiltro();
-    h += '<section class="total" style="background:#1C7ED6;flex-direction:row;align-items:center;gap:16px"><div class="tile" style="width:56px;height:56px;border-radius:18px;background:rgba(255,255,255,.18);color:#fff">' + ic('vip', 30) + '</div><div><div class="k" style="color:#D0E6FF">Disponíveis agora</div><div class="v num" style="font-size:32px">' + (r.qtd ? r.restantes + (r.ilimitado ? ' + ilimitado' : '') : '—') + '</div></div></section>';
-    if (!lista.length) h += '<div class="vazio">' + ic('vip', 40, '#9AC2EE', 1.5) + '<span>Cadastre os acessos de cada cartão ou programa (ex.: cartão Black com 6 por ano, Priority Pass).</span></div>';
-    lista.forEach(function (v) {
-      var s = E.vipSaldo(v, S.db.vip_usos, hoje()), m = H.membro(v.membro_id), c = v.cartao_id ? porId('cartoes', v.cartao_id) : null;
-      var pontos = s.ilimitado ? '' : '<div style="display:flex;gap:4px">' + Array.from({ length: Math.min(s.total, 24) }, function (_, i) { return '<i style="flex:1;height:7px;border-radius:4px;display:block;background:' + (i < s.usados ? '#E4E1EC' : '#1C7ED6') + '"></i>'; }).join('') + '</div>';
-      var logins = loginsDoVip(v.id);
-      h += '<section class="cartao"><div class="topo" style="align-items:flex-start"><div><div style="font-size:15px;font-weight:800">' + esc(v.nome) + '</div><div style="font-size:12px;color:var(--cinza)">' + esc(m ? m.nome : '') + (c ? ' · ' + esc(c.nome) : '') + (E.num(v.convidados) ? ' · +' + E.num(v.convidados) + ' convidado(s)' : '') + '</div></div>' +
-        '<span class="num" style="font-size:15px;font-weight:800;color:#1864AB;white-space:nowrap">' + (s.ilimitado ? 'ilimitado' : s.restantes + ' de ' + s.total) + '</span></div>' + pontos +
-        '<div style="font-size:12px;color:var(--cinza)">Renova em ' + E.dataBR(s.renovaEm) + (s.usos.length ? ' · último uso ' + E.dataBR(s.usos[0].data) + (s.usos[0].local ? ' (' + esc(s.usos[0].local) + ')' : '') : '') + '</div>' +
-        '<div class="chips"><button class="btn peq" style="background:#1C7ED6;flex:1" data-a="vipUsar" data-id="' + esc(v.id) + '">Registrar uso</button>' +
-        '<button class="btn sec peq" style="flex:1" data-a="vipLogin" data-id="' + esc(v.id) + '">' + ic('cofre', 16) + (logins ? ' Login' : ' Cofre') + '</button>' +
-        '<button class="icone" style="width:40px;height:40px" data-a="vipEditar" data-id="' + esc(v.id) + '" aria-label="Editar acesso">' + ic('editar', 18) + '</button></div>';
-      if (s.usos.length) h += '<details><summary style="font-size:13px;font-weight:700;cursor:pointer;padding:4px 0">Usos neste período (' + s.usados + ')</summary><div class="lista">' + s.usos.map(function (u) {
-        var conf = st.confirmar === u.id;
-        return '<div class="linha"><span class="meio"><span class="n" style="font-size:14px">' + E.dataBR(u.data) + (u.local ? ' · ' + esc(u.local) : '') + '</span><span class="s">' + (E.num(u.pessoas) || 1) + ' pessoa(s)' + (u.obs ? ' · ' + esc(u.obs) : '') + '</span></span><button class="icone" style="width:36px;height:36px;' + (conf ? 'background:#FFE3E3;color:#A51111' : '') + '" data-a="vipExcluirUso" data-id="' + esc(u.id) + '" aria-label="' + (conf ? 'Toque de novo para excluir' : 'Excluir uso') + '">' + ic(conf ? 'check' : 'lixo', 16) + '</button></div>';
-      }).join('') + '</div></details>';
+    var nIlim = todos.filter(function (g) { return g.ilimitado; }).length, usos = todos.reduce(function (t, g) { return t + g.restantes; }, 0);
+    var tile = function (rot, val, cor) { return '<div style="flex:1;background:#fff;border:1px solid #EEECF3;border-radius:16px;padding:12px 14px"><div style="font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--cinza);font-weight:700">' + rot + '</div><div class="num" style="font-size:22px;font-weight:800;margin-top:2px;color:' + (cor || 'var(--tinta)') + '">' + val + '</div></div>'; };
+    if (todos.length) h += '<div class="vip-resumo" style="display:flex;gap:8px">' + tile('Salas', todos.length) + tile('Ilimitadas', nIlim, '#2B8A3E') + tile('Usos contados', usos, '#5F3DC4') + '</div>';
+    if (todos.length) h += '<div class="chips" data-vipfiltros="1">' + VIP_FILTROS.map(function (o) {
+      var n = o[0] === '' ? todos.length : todos.filter(function (g) { return (o[0] === 'ilimitado' && g.ilimitado) || (o[0] === 'programas' && g.programa) || (o[0] === 'limitado' && g.limitado); }).length;
+      return '<button class="chip ' + (vf === o[0] ? 'on' : '') + '" data-a="vipFiltro" data-v="' + o[0] + '">' + o[1] + ' <span style="opacity:.6">' + n + '</span></button>';
+    }).join('') + '</div>';
+    if (todos.length > 6) h += '<input type="search" data-vipbusca="1" placeholder="Buscar sala ou cartão" aria-label="Buscar sala ou cartão" value="' + esc(st.vipBusca || '') + '" style="height:44px">';
+    if (!todos.length) h += '<div class="vazio">' + ic('vip', 40, '#C5B8F5', 1.5) + '<span>Cadastre as salas que seus cartões dão acesso (no cadastro do cartão ou em “Novo acesso”).</span></div>';
+    else if (!lista.length) h += '<div class="vazio">Nenhuma sala nesse filtro.</div>';
+    var busca = String(st.vipBusca || '').toLowerCase();
+    lista.forEach(function (g) {
+      var cartoesTxt = g.acessos.map(function (a) { var c = a.v.cartao_id ? porId('cartoes', a.v.cartao_id) : null; return (c ? c.nome : '') + ' ' + (H.membro(a.v.membro_id) || {}).nome; }).join(' ');
+      var txtBusca = (g.nome + ' ' + cartoesTxt).toLowerCase(), oculto = busca && txtBusca.indexOf(busca) < 0;
+      var pill = g.ilimitado ? '<span class="badge" style="background:#EBFBEE;color:#2B8A3E">ilimitado</span>' : '<span class="badge num" style="background:' + (g.restantes ? '#F3F0FF;color:#5F3DC4' : '#FFE3E3;color:#C92A2A') + '">' + (g.restantes ? g.restantes + ' de ' + g.total : 'esgotado') + '</span>';
+      var tileCor = g.programa ? 'background:#FFF4E6;color:#D9480F' : 'background:#F3F0FF;color:#5F3DC4';
+      h += '<section class="cartao vip-sala" data-busca="' + esc(txtBusca) + '" style="gap:8px' + (oculto ? ';display:none' : '') + '">' +
+        '<div style="display:flex;gap:12px;align-items:center"><span class="tile" style="width:38px;height:38px;border-radius:12px;' + tileCor + '">' + ic('vip', 20) + '</span>' +
+        '<div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800;line-height:1.3">' + esc(g.nome) + '</div><div style="font-size:12px;color:var(--cinza)">' + (g.programa ? 'programa de salas · ' : '') + g.acessos.length + ' ' + (g.acessos.length === 1 ? 'forma de entrar' : 'formas de entrar') + '</div></div>' + pill + '</div>';
+      var usosG = [];
+      g.acessos.forEach(function (a) {
+        var v = a.v, s = a.s, c = v.cartao_id ? porId('cartoes', v.cartao_id) : null, m = H.membro(v.membro_id), logins = loginsDoVip(v.id);
+        usosG = usosG.concat(s.usos.map(function (u) { return { u: u, quem: c ? c.nome : v.nome }; }));
+        var det = s.ilimitado ? 'ilimitado' : 'restam <b>' + s.restantes + '</b> de ' + s.total + ' · renova ' + E.dataBR(s.renovaEm).slice(0, 5);
+        if (E.num(v.convidados)) det += ' · +' + E.num(v.convidados) + ' convidado' + (E.num(v.convidados) > 1 ? 's' : '');
+        if (v.obs) det += ' · ' + esc(v.obs);
+        if (a.ids.length > 1) det += ' · <span title="o mesmo acesso está cadastrado mais de uma vez">cadastrado ' + a.ids.length + '×</span>';
+        h += '<div class="vip-acesso" style="display:flex;gap:10px;align-items:center;border-top:1px solid #F1EFF5;padding-top:8px">' +
+          '<span style="flex:none;width:30px;height:20px;border-radius:4px;background:' + esc(c && c.cor || '#ADB5BD') + (c && c.foto && /^data:image\//.test(c.foto) ? ' url(' + c.foto + ') center/cover' : '') + '"></span>' +
+          '<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:700;line-height:1.3">' + esc(c ? c.nome : (v.cartao_item || v.nome)) + (m ? ' <span style="font-weight:500;color:var(--cinza)">· ' + esc(m.nome) + '</span>' : '') + '</div>' +
+          '<div style="font-size:12px;color:var(--suave);line-height:1.4">' + det + '</div>' +
+          (s.ilimitado ? '' : '<div style="display:flex;gap:3px;margin-top:5px">' + Array.from({ length: Math.min(s.total, 24) }, function (_, i) { return '<i style="flex:1;height:5px;border-radius:3px;display:block;background:' + (i < s.usados ? '#E4E1EC' : '#7950F2') + '"></i>'; }).join('') + '</div>') + '</div>' +
+          '<button class="btn sec peq" style="flex:none;height:34px;padding:0 12px" data-a="vipUsar" data-id="' + esc(v.id) + '"' + (!s.ilimitado && !s.restantes ? ' disabled' : '') + '>Usar</button>' +
+          (logins ? '<button class="icone" style="width:34px;height:34px;flex:none" data-a="vipLogin" data-id="' + esc(v.id) + '" aria-label="Login no cofre">' + ic('cofre', 16) + '</button>' : '') +
+          '<button class="icone" style="width:34px;height:34px;flex:none" data-a="vipEditar" data-id="' + esc(v.id) + '" aria-label="Editar acesso">' + ic('editar', 16) + '</button></div>';
+      });
+      if (usosG.length) {
+        usosG.sort(function (x, y) { return x.u.data < y.u.data ? 1 : -1; });
+        h += '<details><summary style="font-size:12.5px;font-weight:700;cursor:pointer;padding:2px 0;color:var(--suave)">Usos neste período (' + usosG.length + ')</summary><div class="lista">' + usosG.map(function (o) {
+          var u = o.u, conf = st.confirmar === u.id;
+          return '<div class="linha"><span class="meio"><span class="n" style="font-size:13.5px">' + E.dataBR(u.data) + (u.local ? ' · ' + esc(u.local) : '') + '</span><span class="s">' + esc(o.quem) + ' · ' + (E.num(u.pessoas) || 1) + ' pessoa(s)' + (u.obs ? ' · ' + esc(u.obs) : '') + '</span></span><button class="icone" style="width:34px;height:34px;' + (conf ? 'background:#FFE3E3;color:#A51111' : '') + '" data-a="vipExcluirUso" data-id="' + esc(u.id) + '" aria-label="' + (conf ? 'Toque de novo para excluir' : 'Excluir uso') + '">' + ic(conf ? 'check' : 'lixo', 15) + '</button></div>';
+        }).join('') + '</div></details>';
+      }
       h += '</section>';
     });
     h += '<button class="btn sec peq" style="align-self:flex-start" data-a="vipEditar" data-id="">+ Novo acesso a sala VIP</button>';
     return h + '</main>';
   };
+  A.vipFiltro = function (d) { st.vipFiltro = d.v || ''; APP.render(); };
+  // busca sem redesenhar a tela (não perde o foco do campo)
+  document.addEventListener('input', function (e) {
+    var el = e.target; if (!el || !el.dataset || !el.dataset.vipbusca) return;
+    st.vipBusca = el.value; var q = el.value.toLowerCase();
+    document.querySelectorAll('.vip-sala').forEach(function (sec) { sec.style.display = !q || String(sec.getAttribute('data-busca')).indexOf(q) >= 0 ? '' : 'none'; });
+  }, true);
   function loginsDoVip(id) { return Object.keys(cofreCache).filter(function (k) { return cofreCache[k].obj && cofreCache[k].obj.vip_id === id; }).length; }
 
   F.vip = function () {
@@ -80,7 +150,7 @@
     h += '<p style="margin:0;font-size:14px"><b>' + esc(v ? v.nome : '') + '</b></p>';
     h += '<div class="lado">' + campo('ud', 'Data', inp('ud', 'data', f.data, 'type="date"')) + campo('ul', 'Sala / aeroporto', inp('ul', 'local', f.local, 'type="text" maxlength="60" placeholder="ex.: GRU T3"')) + '</div>';
     h += '<div class="campo"><span class="lbl">Quantas pessoas entraram</span><div class="chips">' + Array.from({ length: Math.max(1, max) }, function (_, i) { var n = i + 1; return '<button class="chip ' + (Number(f.pessoas) === n ? 'on' : '') + '" data-a="vipPessoas" data-v="' + n + '">' + n + (n === 1 ? ' (só titular)' : '') + '</button>'; }).join('') + '</div></div>';
-    h += '<button class="btn lin" style="background:#1C7ED6" data-a="vipSalvarUso">Registrar</button>';
+    h += '<button class="btn lin" data-a="vipSalvarUso">Registrar</button>';
     return h;
   };
   function mdParaBR(md) { return /^\d{2}-\d{2}$/.test(md || '') ? md.slice(3) + '/' + md.slice(0, 2) : ''; }
@@ -248,6 +318,19 @@
       (foto ? '' : '<i style="position:absolute;left:7px;top:14px;width:11px;height:8px;border-radius:2px;background:#F5D58A"></i><i style="position:absolute;right:-14px;top:-18px;width:56px;height:56px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + '"></i>') +
       (E.bool(c.bloqueado) ? '<i style="position:absolute;inset:0;background:rgba(23,21,31,.45);display:grid;place-items:center;font-style:normal;font-size:16px" aria-hidden="true">🔒</i>' : '') + '</span>';
   }
+  /* leva 11.8: "MileagePlus 0,5 · 1 int. · 1 na United + Marriott 1 · 2 int. · 2 na Marriott" */
+  function pontTxt(c, p) {
+    var l = E.pontuacaoCartao(c), v = function (n) { return String(Math.round(n * 100) / 100).replace('.', ','); };
+    if (!l.length) return p ? '→ <b style="color:' + H.escuro(p.cor) + '">' + esc(p.nome) + '</b>' : '';
+    return l.map(function (x) {
+      var pr = x.programa_id && H.programa(x.programa_id), t = [];
+      if (x.nac) t.push(v(x.nac) + (x.int || x.par ? ' nac.' : ' pt/US$'));
+      if (x.int && x.int !== x.nac) t.push(v(x.int) + ' int.'); else if (x.int && !x.nac) t.push(v(x.int) + ' int.');
+      if (x.par) t.push(v(x.par) + ' na ' + esc(x.parceiro || 'parceira'));
+      return (pr ? '<b style="color:' + H.escuro(pr.cor) + '">' + esc(pr.nome) + '</b> ' : '') + t.join(' · ');
+    }).join(' + ');
+  }
+  H.pontTxt = pontTxt;
   T.cartoes = function () {
     var f = filtroAtual();
     var lista = vivos('cartoes').filter(function (c) { return !f || c.membro_id === f || String(c.adicionais || '').split(',').indexOf(f) >= 0; });
@@ -273,7 +356,7 @@
       var bloq = E.bool(c.bloqueado) && !cancelado;   // leva 11.5
       var vm = /^\d{4}-\d{2}$/.test(String(c.validade_mes || '')) ? c.validade_mes : '', ymH = H.hoje().slice(0, 7), vtx = vm ? vm.slice(5, 7) + '/' + vm.slice(2, 4) : '';
       var vence = vm && !cancelado ? (vm < ymH ? 'venceu' : vm <= E.addMeses(ymH + '-01', 2).slice(0, 7) ? 'vence' : '') : '';
-      var resumo = [bloq ? '<b style="color:#B35C00">aguardando desbloqueio' + (E.valida(c.recebido_em) ? ' · recebido em ' + E.dataBR(c.recebido_em) : '') + '</b>' : '', (E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '') + (p ? ' → <b style="color:' + H.escuro(p.cor) + '">' + esc(p.nome) + '</b>' : ''), anu,
+      var resumo = [bloq ? '<b style="color:#B35C00">aguardando desbloqueio' + (E.valida(c.recebido_em) ? ' · recebido em ' + E.dataBR(c.recebido_em) : '') + '</b>' : '', pontTxt(c, p), anu,
         vips.length ? 'Sala VIP: ' + esc(vips.map(function (v) { return v.cartao_item || String(v.nome).split(' · ')[0]; }).join(', ')) : '', ad.length ? 'adicional: ' + esc(ad.join(', ')) : ''].filter(Boolean).join(' · ');
       return '<button class="linha" data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="gap:12px;padding:10px 0' + (cancelado ? ';opacity:.6' : '') + '" aria-label="Editar ' + esc(c.nome) + '">' + miniCartao(c) +
         '<span class="meio"><span class="n" style="font-size:14.5px">' + esc(c.nome) + (bloq ? ' <span class="badge" style="background:#FFF3BF;color:#8A5A00;font-size:10.5px">bloqueado</span>' : '') + (vence ? ' <span class="badge" style="background:#FFE3E3;color:#C92A2A;font-size:10.5px">' + vence + ' ' + vtx + '</span>' : '') + (cbp ? ' <span class="badge" style="background:' + H.claro(cbp.cor) + ';color:' + H.escuro(cbp.cor) + ';font-size:10.5px">co-branded ' + esc(cbp.nome) + '</span>' : '') + '</span>' +

@@ -85,7 +85,7 @@ try:
         pg.screenshot(path=f'{OUT}/03-cartao-form.png', full_page=True)
         pg.click('[data-a="cartaoSalvar"]'); pg.wait_for_timeout(300)
         t = main_txt(pg)
-        ok('co-branded TudoAzul' in t and '2,5 pts/US$' in t, 'cartão co-branded aparece com pontuação')
+        ok('co-branded TudoAzul' in t and '2,5 pt/US$' in t, 'cartão co-branded aparece com pontuação')
         pg.screenshot(path=f'{OUT}/04-cartoes.png', full_page=True)
 
         # ---------------- Cofre

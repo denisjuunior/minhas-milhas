@@ -255,7 +255,7 @@ try:
         v = pg.evaluate("MMStore.db.vip.find(v=>v.nome==='Priority Pass · Visa Infinite')")
         ok(v and v['acessos_ano'] == 4 and v['renova'] == '03-15' and v['cartao_id'], 'sala VIP criada com 4 acessos/ano renovando em 15/03')
         pg.click('.nav button:has-text("Mais")'); pg.click('.linha:has-text("Sala VIP")'); pg.wait_for_timeout(300)
-        ok('Priority Pass · Visa Infinite' in txt(pg), 'aparece na Sala VIP automaticamente')
+        ok(pg.locator('.vip-sala', has_text='Priority Pass').count() == 1 and 'Visa Infinite' in pg.locator('.vip-sala', has_text='Priority Pass').inner_text(), 'aparece na Sala VIP automaticamente (sala Priority Pass, pelo Visa Infinite)')
         mais('Cartões'); pg.click('button[data-a="cartaoEditar"]:has-text("Visa Infinite")'); pg.wait_for_timeout(200)
         etapa(pg, 2)
         ok(pg.locator('[data-a="cartaoVipProg"][data-v="Priority Pass"].on').count() == 1 and pg.locator('#cva').input_value() == '4', 'ao editar o cartão, a sala VIP vem preenchida')

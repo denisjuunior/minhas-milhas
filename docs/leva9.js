@@ -410,6 +410,8 @@
       campo('cAx', 'Cartão cancelado em', '<input id="cAx" type="date" data-f="cancelado_em" data-r="1" value="' + esc(f.cancelado_em || '') + '">') + '</div>' +
       '<span data-anuidade="1" style="font-size:11.5px;color:var(--cinza);line-height:1.45">No custo do milheiro a anuidade entra <b>mês a mês</b> (1/12 por mês), a partir de quando você começou a usar o app (ou da data acima), e para no cancelamento.</span>';
     h = h.replace(/(<div class="campo"><label class="lbl" for="cA">[\s\S]*?<\/div>)/, '$1' + an);
+    // leva 11.8: pontuação por programa (nacional / internacional / na parceira), vários programas
+    h = h.replace(/<div class="lado"><div class="campo"><label class="lbl" for="cp">[\s\S]*?for="cd">[\s\S]*?<\/div><\/div>/, pontuacaoHTML(f));
     // leva 11.5: cartão novo ainda bloqueado (pendente de desbloqueio)
     var bq = E.bool(f.bloqueado), salvo = f.id && porId('cartoes', f.id), bqSalvo = salvo && E.bool(salvo.bloqueado);
     var fn = f.funcao || (f.id ? '' : 'credito');   // leva 11.7: crédito, débito ou múltiplo
@@ -423,7 +425,7 @@
     return emEtapas(h, { nomes: ['Cartão', 'Pontos e anuidade', 'Sala VIP e foto'], chave: 'cartaoPasso', salvar: 'cartaoSalvar', rodape: ['cartaoExcluir'], proximo: 'cartaoProximo',
       passoDe: function (el) {
         if (tem(el, '#cu,#cn,#cb,#cf,#ct,#cBr,#cVl,[data-a="cartaoFuncao"],[data-a="cartaoBloq"],[data-a="cartaoDesbloquear"],[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
-        if (tem(el, '#cp,#cd,#cc,#cA,#cAi,#cAx,[data-a="cartaoCobrand"]') || (el.getAttribute && el.getAttribute('data-anuidade'))) return 1;
+        if (tem(el, '#cp,#cd,#cc,#cA,#cAi,#cAx,[data-a="cartaoCobrand"],[data-pont]') || (el.getAttribute && el.getAttribute('data-anuidade'))) return 1;
         if (tem(el, '[data-a="cartaoCor"]') || el.tagName === 'DETAILS') return 2;
         return -1;
       } });
@@ -447,6 +449,52 @@
     if (el.value !== v) el.value = v;
     if (st.f) st.f._validade = v;
   }, true);
+  // ---- 11.8: pontuação em vários programas
+  function numBR(v) { var t = String(v == null ? '' : v).trim().replace(/\s/g, ''); if (!t) return ''; if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); var n = Number(t); return isFinite(n) && n >= 0 ? n : ''; }
+  function txtNum(n) { return n === '' || n == null || !(Number(n) > 0) ? '' : String(n).replace('.', ','); }
+  function linhasPont(f) {
+    if (!f._pont) f._pont = E.pontuacaoCartao(f).map(function (x) { return { programa_id: x.programa_id, nac: txtNum(x.nac), int: txtNum(x.int), parceiro: x.parceiro, par: txtNum(x.par) }; });
+    if (!f._pont.length) f._pont.push({ programa_id: f.programa_id || '', nac: txtNum(f.pts_por_dolar), int: '', parceiro: '', par: '' });
+    return f._pont;
+  }
+  function pontuacaoHTML(f) {
+    var ls = linhasPont(f), progs = H.programas();
+    var opc = function (sel) { return '<option value="">— nenhum / cashback —</option>' + progs.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join(''); };
+    var inN = function (i, k, v, ph) { return '<input' + (i === 0 && k === 'nac' ? ' id="cd"' : '') + ' data-pt="' + i + ':' + k + '" inputmode="decimal" maxlength="5" value="' + esc(v || '') + '" placeholder="' + ph + '" style="text-align:center;min-width:0;width:100%;padding:0 4px">'; };
+    var h = '<div class="campo" data-pont="1"><span class="lbl">Pontuação (pontos por US$ 1)</span><div style="display:flex;flex-direction:column;gap:10px">';
+    ls.forEach(function (x, i) {
+      h += '<div class="pont-linha" style="border:1px solid #EEECF3;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="display:flex;gap:8px;align-items:center"><select id="' + (i === 0 ? 'cp' : 'cp' + i) + '" data-ptsel="' + i + '" style="flex:1;min-width:0">' + opc(x.programa_id) + '</select>' +
+        (ls.length > 1 ? '<button class="icone" style="width:38px;height:38px;flex:none" data-a="cartaoPontTirar" data-i="' + i + '" aria-label="Tirar este programa">' + ic('lixo', 16) + '</button>' : '') + '</div>' +
+        '<div style="display:flex;gap:6px"><label style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--cinza);font-weight:700;letter-spacing:.02em">NACIONAL' + inN(i, 'nac', x.nac, 'ex.: 1') + '</label>' +
+        '<label style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--cinza);font-weight:700;letter-spacing:.02em">INTERNACIONAL' + inN(i, 'int', x.int, 'igual') + '</label>' +
+        '<label style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--cinza);font-weight:700;letter-spacing:.02em">NA PARCEIRA' + inN(i, 'par', x.par, '—') + '</label></div>' +
+        '<input data-pt="' + i + ':parceiro" maxlength="30" value="' + esc(x.parceiro || '') + '" placeholder="Parceira (ex.: United, Marriott, Azul)" style="height:40px">' + '</div>';
+    });
+    h += '<button class="btn sec peq" style="align-self:flex-start" data-a="cartaoPontAdd">+ Pontua em outro programa</button>';
+    return h + '<span style="font-size:11.5px;color:var(--cinza);line-height:1.45">Ex.: Bradesco Horizon — MileagePlus 0,5 nacional, 1 internacional, 1 na United; Marriott 1, 2 e 2 na Marriott.</span></div></div>';
+  }
+  H.pontuacaoHTML = pontuacaoHTML;
+  A.cartaoPontAdd = function () { linhasPont(st.f).push({ programa_id: '', nac: '', int: '', parceiro: '', par: '' }); APP.render(); };
+  A.cartaoPontTirar = function (d) { var l = linhasPont(st.f); l.splice(Number(d.i), 1); APP.render(); };
+  document.addEventListener('input', function (e) {
+    var el = e.target; if (!el || !el.dataset || !el.dataset.pt || !st.f || !st.f._pont) return;
+    e.stopImmediatePropagation();
+    var k = el.dataset.pt.split(':'), l = st.f._pont[Number(k[0])]; if (l) l[k[1]] = el.value;
+  }, true);
+  document.addEventListener('change', function (e) {
+    var el = e.target; if (!el || !el.dataset || el.dataset.ptsel === undefined || !st.f || !st.f._pont) return;
+    e.stopImmediatePropagation();
+    var l = st.f._pont[Number(el.dataset.ptsel)]; if (l) l.programa_id = el.value;
+    if (Number(el.dataset.ptsel) === 0) st.f.programa_id = el.value;
+  }, true);
+  function pontSalvar(f) {   // → { pontuacao, programa_id, pts_por_dolar } (o 1º programa continua em programa_id/pts_por_dolar)
+    var l = linhasPont(f).map(function (x) { return { programa_id: x.programa_id || '', nac: numBR(x.nac), int: numBR(x.int), parceiro: String(x.parceiro || '').trim().slice(0, 30), par: numBR(x.par) }; })
+      .filter(function (x) { return x.programa_id || x.nac || x.int || x.par; });
+    var p0 = l[0] || { programa_id: '', nac: '', int: '' };
+    return { pontuacao: l.length > 1 || (l[0] && (l[0].int || l[0].par || l[0].parceiro)) ? JSON.stringify(l) : '', programa_id: p0.programa_id, pts_por_dolar: p0.nac || p0.int || '' };
+  }
+  H.pontSalvar = pontSalvar;
   A.cartaoFuncao = function (d) { st.f.funcao = d.v; APP.render(); };
   A.cartaoBloq = function () { st.f.bloqueado = !E.bool(st.f.bloqueado); if (st.f.bloqueado && !E.valida(st.f.recebido_em)) st.f.recebido_em = hoje(); APP.render(); };
   A.cartaoDesbloquear = function () {
@@ -468,6 +516,7 @@
       validade_mes: f._validade != null ? validadeMes(f._validade) : (/^\d{4}-\d{2}$/.test(String(f.validade_mes || '')) ? f.validade_mes : ''),
       funcao: /^(credito|debito|multiplo)$/.test(String(f.funcao || '')) ? f.funcao : (id ? '' : 'credito') };
     if (f._validade != null && String(f._validade).trim() && !extra.validade_mes) { H.toast('Validade inválida: use MM/AA (ex.: 08/31)'); return; }
+    Object.assign(extra, pontSalvar(f));   // leva 11.8
     var antesK = id && porId('cartoes', id);   // leva 11.6: marca quando a situação mudou (vale também no Minhas Finanças)
     if (!antesK || E.bool(antesK.bloqueado) !== extra.bloqueado || String(antesK.recebido_em || '') !== extra.recebido_em || String(antesK.validade_mes || '') !== extra.validade_mes || String(antesK.funcao || '') !== extra.funcao) {
       if (!antesK && !extra.bloqueado && !extra.validade_mes && !extra.funcao) extra.status_em = ''; else extra.status_em = new Date().toISOString();
@@ -490,6 +539,7 @@
       if (p) { f.programa_id = p.id; achou.push('programa ' + p.nome); if (d.cobranded) { f.cobranded = true; f.cobrand_programa_id = p.id; } }
       else if (d.programa) achou.push('programa ' + d.programa + ' (não cadastrado)');
       if (d.pts_por_dolar) { f.pts_por_dolar = String(d.pts_por_dolar); achou.push(String(d.pts_por_dolar).replace('.', ',') + ' pts/US$'); }
+      if (p || d.pts_por_dolar) { f.pontuacao = ''; delete f._pont; }   // 11.8: a pontuação é remontada com o que a IA achou
       if (d.anuidade) { f.anuidade = String(d.anuidade); achou.push('anuidade'); }
       if (d.anuidade_tipo === 'meta' && (d.anuidade_faixas || []).length) { delete f._fxN; f.anuidade_faixas = JSON.stringify(d.anuidade_faixas); }
       if (d.anuidade_tipo && d.anuidade_tipo !== 'cheia') { f.anuidade_tipo = d.anuidade_tipo; if (d.anuidade_desc) f.anuidade_desc = String(d.anuidade_desc); if (d.anuidade_cond) f.anuidade_cond = d.anuidade_cond; achou.push(d.anuidade_tipo === 'isenta' ? 'isenção' : d.anuidade_tipo === 'meta' ? 'meta de gasto' : 'desconto'); }
@@ -569,7 +619,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.24.0';
+  var API_MIN = '1.25.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {

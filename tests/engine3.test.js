@@ -514,3 +514,19 @@ test('leva 9.19: promoções imperdíveis (fora da curva)', () => {
   assert.equal(E.ehImperdivel({ tipo: 'transferencia', bonus_pct: 120, validade: '2020-01-01' }), '');   // já acabou
   assert.match(E.ehImperdivel({ tipo: 'transferencia', bonus_pct: 120, validade: futuro }), /120%/);
 });
+
+test('leva 11.8: cartão que pontua em 2 programas, com taxa nacional, internacional e na parceira (Horizon)', () => {
+  const E = require('../docs/engine.js');
+  const horizon = { id: 'k1', nome: 'Bradesco Horizon', membro_id: 'm', programa_id: 'p_united', pts_por_dolar: 0.5,
+    pontuacao: JSON.stringify([{ programa_id: 'p_united', nac: 0.5, int: 1, parceiro: 'United', par: 1 }, { programa_id: 'p_marriott', nac: 1, int: 2, parceiro: 'Marriott', par: 2 }]) };
+  const simples = { id: 'k2', nome: 'Azul', membro_id: 'm', programa_id: 'p_azul', pts_por_dolar: 2.5 };
+  assert.equal(E.pontuacaoCartao(horizon).length, 2);
+  assert.deepEqual(E.pontuacaoCartao(simples), [{ programa_id: 'p_azul', nac: 2.5, int: 0, parceiro: '', par: 0 }]);
+  assert.deepEqual(E.pontosCompra(horizon, 1000, 'nacional').map(x => x.pontos), [500, 1000]);
+  assert.deepEqual(E.pontosCompra(horizon, 1000, 'internacional').map(x => x.pontos), [1000, 2000]);
+  assert.deepEqual(E.pontosCompra(simples, 1000, 'internacional').map(x => x.pontos), [2500]);   // sem taxa internacional, vale a nacional
+  const r = E.melhorCartao([horizon, simples], 5500, 5.5, 'm', 'internacional');
+  assert.equal(r[0].cartao.id, 'k1'); assert.equal(r[0].pontos, 3000); assert.equal(r[1].pontos, 2500);
+  const n = E.melhorCartao([horizon, simples], 5500, 5.5, 'm');
+  assert.equal(n[0].cartao.id, 'k2'); assert.equal(n[1].pontos, 1500);
+});
