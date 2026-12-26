@@ -382,7 +382,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'status_em'); assert.equal(cab[cab.length - 5], 'gastos');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'funcao'); assert.equal(cab[cab.length - 6], 'gastos');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -723,7 +723,7 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-14, -4), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-15, -5), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
 });
 
 
@@ -1083,4 +1083,14 @@ test('leva 11.6: bloqueio e validade vão e voltam com o Minhas Finanças (vale 
   const h = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app').html;
   assert.match(h, new RegExp('<b>Inter</b> vence em <b>' + ymVence.slice(5, 7) + '/' + ymVence.slice(2, 4)));
   assert.doesNotMatch(h, /<b>XP<\/b> vence/);
+});
+
+test('leva 11.7: função do cartão (crédito, débito ou múltiplo) vai e volta com o Finanças', () => {
+  const g = amb({ props: { FIN_TOKEN: FIN } }); g.setup();
+  const antigo = new Date(Date.now() - 3600e3).toISOString(), recente = new Date(Date.now() - 1000).toISOString(), t = new Date(Date.now() - 60000).toISOString();
+  g.post({ token: 'T-OK', acao: 'push', ops: [{ tabela: 'cartoes', registro: { id: 'ca_1', nome: 'Itaú', membro_id: 'm_eu', funcao: 'credito', status_em: antigo, atualizado_em: t } }] });
+  const r = finPost(g, { acao: 'fin_sync', cartoes: [{ id: 'ca_1', nome: 'Itaú', funcao: 'multiplo', status_em: recente }, { id: 'fin_2', nome: 'Conta', funcao: 'xyz', status_em: recente }] });
+  const cs = g.post({ token: 'T-OK', acao: 'pull' }).dados.cartoes;
+  assert.equal(cs.find(c => c.id === 'ca_1').funcao, 'multiplo'); assert.equal(cs.find(c => c.id === 'fin_2').funcao, '');
+  assert.equal(r.situacao.find(x => x.id === 'ca_1').funcao, 'multiplo');
 });

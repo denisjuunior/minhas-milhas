@@ -277,7 +277,7 @@
         vips.length ? 'Sala VIP: ' + esc(vips.map(function (v) { return v.cartao_item || String(v.nome).split(' · ')[0]; }).join(', ')) : '', ad.length ? 'adicional: ' + esc(ad.join(', ')) : ''].filter(Boolean).join(' · ');
       return '<button class="linha" data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="gap:12px;padding:10px 0' + (cancelado ? ';opacity:.6' : '') + '" aria-label="Editar ' + esc(c.nome) + '">' + miniCartao(c) +
         '<span class="meio"><span class="n" style="font-size:14.5px">' + esc(c.nome) + (bloq ? ' <span class="badge" style="background:#FFF3BF;color:#8A5A00;font-size:10.5px">bloqueado</span>' : '') + (vence ? ' <span class="badge" style="background:#FFE3E3;color:#C92A2A;font-size:10.5px">' + vence + ' ' + vtx + '</span>' : '') + (cbp ? ' <span class="badge" style="background:' + H.claro(cbp.cor) + ';color:' + H.escuro(cbp.cor) + ';font-size:10.5px">co-branded ' + esc(cbp.nome) + '</span>' : '') + '</span>' +
-        '<span class="s">' + esc(c.banco || '') + (c.final ? ' · •••• ' + esc(c.final) : '') + (tit ? ' · ' + esc(tit.nome) : '') + (vtx && !vence ? ' · val. ' + vtx : '') + '</span>' +
+        '<span class="s">' + esc(c.banco || '') + ({ credito: ' · crédito', debito: ' · débito', multiplo: ' · múltiplo' }[c.funcao] || '') + (c.final ? ' · •••• ' + esc(c.final) : '') + (tit ? ' · ' + esc(tit.nome) : '') + (vtx && !vence ? ' · val. ' + vtx : '') + '</span>' +
         '<span class="s" style="font-size:12px;line-height:1.45">' + resumo + '</span></span>' + ic('seta', 16, '#ADB5BD') + '</button>';
     }).join('') + '</section>';
     return h + '</main>';

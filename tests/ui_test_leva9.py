@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.23.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.24.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -590,20 +590,24 @@ try:
 
         # ---- 11.5: cartão novo bloqueado (pendente de desbloqueio)
         pg.evaluate("MMApp.H.ir('cartoes'); MMApp.A.cartaoEditar({id:''}); true"); pg.wait_for_timeout(200)
-        pg.fill('#cn', 'XP Visa Infinite'); pg.click('[data-a="cartaoBloq"]'); pg.wait_for_timeout(150)
+        pg.fill('#cn', 'XP Visa Infinite')
+        ok(pg.locator('[data-a="cartaoFuncao"].on').inner_text() == 'Crédito', 'cartão novo começa como Crédito')
+        pg.click('[data-a="cartaoFuncao"][data-v="multiplo"]'); pg.wait_for_timeout(100)
+        pg.click('[data-a="cartaoBloq"]'); pg.wait_for_timeout(150)
         ok(pg.locator('#cBr').is_visible() and pg.locator('#cBr').input_value() == pg.evaluate("MMApp.H.hoje()"), 'ligar "Cartão bloqueado" mostra "Recebido em" com a data de hoje')
         pg.screenshot(path=f'{OUT}/20-cartao-bloqueado-form.png', full_page=False)
         pg.type('#cVl', '0831'); pg.wait_for_timeout(100)
         ok(pg.locator('#cVl').input_value() == '08/31', 'validade põe a barra sozinha (%s)' % pg.locator('#cVl').input_value())
         pg.evaluate("MMApp.A.cartaoSalvar(); true"); pg.wait_for_timeout(250)
         kb = pg.evaluate("MMStore.db.cartoes.filter(function(c){return c.nome==='XP Visa Infinite'})[0]")
+        ok(kb and kb['funcao'] == 'multiplo', 'função múltiplo guardada')
         ok(kb and kb['validade_mes'] == '2031-08' and kb['status_em'], 'validade guardada como mês/ano e situação marcada para o Finanças (%s)' % (kb and {k: kb.get(k) for k in ('validade_mes', 'status_em')}))
         ok(kb and kb['bloqueado'] is True and kb['recebido_em'], 'cartão salvo como bloqueado (%s)' % (kb and {k: kb[k] for k in ('bloqueado', 'recebido_em')}))
         pg.evaluate("MMApp.H.fecharFolha(); MMApp.H.ir('cartoes'); true"); pg.wait_for_timeout(200)
         linha = pg.locator('button.linha', has_text='XP Visa Infinite')
         ok(linha.count() == 1 and 'bloqueado' in linha.inner_text() and 'aguardando desbloqueio' in linha.inner_text(), 'lista mostra a etiqueta "bloqueado" e "aguardando desbloqueio"')
         pg.screenshot(path=f'{OUT}/21-cartoes-bloqueado.png', full_page=False)
-        ok('val. 08/31' in linha.inner_text(), 'lista mostra a validade')
+        ok('val. 08/31' in linha.inner_text() and 'múltiplo' in linha.inner_text(), 'lista mostra a validade e a função')
         # validade perto do fim: etiqueta "vence MM/AA"
         pg.evaluate("(function(){ var c=MMStore.db.cartoes.filter(function(c){return c.nome==='XP Visa Infinite'})[0]; var ym=MMEngine.addMeses(MMApp.H.hoje().slice(0,7)+'-01',1).slice(0,7); MMStore.salvar('cartoes', Object.assign({}, c, {validade_mes: ym})); MMApp.render(); })()"); pg.wait_for_timeout(150)
         ok('vence ' in pg.locator('button.linha', has_text='XP Visa Infinite').inner_text(), 'validade no mês que vem: etiqueta "vence MM/AA"')
