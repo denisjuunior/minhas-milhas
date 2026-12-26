@@ -410,9 +410,16 @@
       campo('cAx', 'Cartão cancelado em', '<input id="cAx" type="date" data-f="cancelado_em" data-r="1" value="' + esc(f.cancelado_em || '') + '">') + '</div>' +
       '<span data-anuidade="1" style="font-size:11.5px;color:var(--cinza);line-height:1.45">No custo do milheiro a anuidade entra <b>mês a mês</b> (1/12 por mês), a partir de quando você começou a usar o app (ou da data acima), e para no cancelamento.</span>';
     h = h.replace(/(<div class="campo"><label class="lbl" for="cA">[\s\S]*?<\/div>)/, '$1' + an);
+    // leva 11.5: cartão novo ainda bloqueado (pendente de desbloqueio)
+    var bq = E.bool(f.bloqueado), salvo = f.id && porId('cartoes', f.id), bqSalvo = salvo && E.bool(salvo.bloqueado);
+    var blq = (bqSalvo ? '<div class="aviso-bloq" data-bloq="1" style="display:flex;gap:10px;align-items:center;background:#FFF3BF;border-radius:14px;padding:10px 12px"><span style="font-size:20px">🔒</span><span style="flex:1;font-size:13px;line-height:1.4;color:#5C3D00"><b>Aguardando desbloqueio</b>' + (E.valida(salvo.recebido_em) ? '<br>recebido em ' + E.dataBR(salvo.recebido_em) : '') + '</span><button class="btn peq" data-a="cartaoDesbloquear">Já desbloqueei</button></div>' : '') +
+      '<div class="trava" data-bloq="1"><span>Cartão bloqueado<small>Cartão novo que ainda precisa ser desbloqueado</small></span><button class="sw ' + (bq ? 'on' : '') + '" data-a="cartaoBloq" aria-label="Cartão bloqueado" aria-pressed="' + bq + '"><i></i></button></div>' +
+      (bq ? '<div class="campo" data-bloq="1"><label class="lbl" for="cBr">Recebido em (opcional)</label><input id="cBr" type="date" data-f="recebido_em" value="' + esc(f.recebido_em || '') + '"></div>' : '');
+    var h2 = h.replace(/(<label class="lbl" for="ct">[\s\S]*?<\/select><\/div><\/div>)/, '$1' + blq);
+    h = h2 !== h ? h2 : h.replace(/(<div class="lado"><div class="campo"><label class="lbl" for="cp">)/, blq + '$1');
     return emEtapas(h, { nomes: ['Cartão', 'Pontos e anuidade', 'Sala VIP e foto'], chave: 'cartaoPasso', salvar: 'cartaoSalvar', rodape: ['cartaoExcluir'], proximo: 'cartaoProximo',
       passoDe: function (el) {
-        if (tem(el, '#cu,#cn,#cb,#cf,#ct,[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
+        if (tem(el, '#cu,#cn,#cb,#cf,#ct,#cBr,[data-a="cartaoBloq"],[data-a="cartaoDesbloquear"],[data-a="cartaoAdicional"],[data-ia],[data-a="cartaoSemFoto"]')) return 0;
         if (tem(el, '#cp,#cd,#cc,#cA,#cAi,#cAx,[data-a="cartaoCobrand"]') || (el.getAttribute && el.getAttribute('data-anuidade'))) return 1;
         if (tem(el, '[data-a="cartaoCor"]') || el.tagName === 'DETAILS') return 2;
         return -1;
@@ -423,6 +430,12 @@
     if (passo === 0 && !String(f.nome || '').trim()) { H.toast('Dê um nome ao cartão'); return; }
     A.etapaIr({ k: 'cartaoPasso', p: passo + 1 });
   };
+  A.cartaoBloq = function () { st.f.bloqueado = !E.bool(st.f.bloqueado); if (st.f.bloqueado && !E.valida(st.f.recebido_em)) st.f.recebido_em = hoje(); APP.render(); };
+  A.cartaoDesbloquear = function () {
+    var f = st.f, c = f.id && porId('cartoes', f.id); if (!c) return;
+    S.salvar('cartoes', Object.assign({}, c, { bloqueado: false, recebido_em: '' }));
+    f.bloqueado = false; f.recebido_em = ''; APP.render(); H.toast(c.nome + ' desbloqueado');
+  };
   A.cartaoAnuidade = function (d) { st.f.anuidade_tipo = d.v === 'cheia' ? '' : d.v; APP.render(); };
   var cartaoEditar96 = A.cartaoEditar;
   A.cartaoEditar = function () { st.cartaoPasso = 0; return cartaoEditar96.apply(this, arguments); };
@@ -432,7 +445,8 @@
     var t = f.anuidade_tipo === 'desconto' || f.anuidade_tipo === 'isenta' || f.anuidade_tipo === 'meta' ? f.anuidade_tipo : '';
     var extra = { link: /^https?:\/\//i.test(String(f.link || '').trim()) ? String(f.link).trim() : '', anuidade_tipo: t, anuidade_desc: t === 'desconto' ? Math.min(100, Number(H.soDigitos(f.anuidade_desc)) || 0) || '' : '',
       anuidade_cond: t ? String(f.anuidade_cond || '').trim().slice(0, 80) : '', anuidade_ate: t && E.valida(f.anuidade_ate) ? f.anuidade_ate : '',
-      anuidade_inicio: E.valida(f.anuidade_inicio) ? f.anuidade_inicio : '', cancelado_em: E.valida(f.cancelado_em) ? f.cancelado_em : '' };
+      anuidade_inicio: E.valida(f.anuidade_inicio) ? f.anuidade_inicio : '', cancelado_em: E.valida(f.cancelado_em) ? f.cancelado_em : '',
+      bloqueado: E.bool(f.bloqueado), recebido_em: E.bool(f.bloqueado) && E.valida(f.recebido_em) ? f.recebido_em : '' };
     if (t === 'meta') Object.assign(extra, metaSalvar(f)); else Object.assign(extra, { anuidade_mensal: '', anuidade_faixas: '' });
     cartaoSalvar96.apply(this, arguments);
     var c = id ? porId('cartoes', id) : ((S.db.cartoes || []).length > antes ? S.db.cartoes[S.db.cartoes.length - 1] : null);
@@ -530,7 +544,7 @@
   A.bancoTirar = function (d) { var l = bancosManuais(); l.splice(Number(d.i), 1); S.salvar('config', { id: 'bancos', valor: JSON.stringify(l) }); APP.render(); };
 
   // servidor publicado mais velho que o app: avisa na carteira
-  var API_MIN = '1.21.1';
+  var API_MIN = '1.22.0';
   function versaoMenor(a, b) { var x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
   H.versaoMenor = versaoMenor;
   APP.gancho('carteira', function () {

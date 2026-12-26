@@ -245,7 +245,8 @@
   function miniCartao(c) {
     var cor = c.cor || '#5F3DC4', foto = c.foto && /^data:image\//.test(c.foto);
     return '<span style="flex:none;width:64px;aspect-ratio:1.586;border-radius:7px;box-shadow:0 2px 6px rgba(23,21,31,.14);overflow:hidden;position:relative;background:' + (foto ? '#E9E6F0 url(' + c.foto + ') center/cover no-repeat' : cor) + '">' +
-      (foto ? '' : '<i style="position:absolute;left:7px;top:14px;width:11px;height:8px;border-radius:2px;background:#F5D58A"></i><i style="position:absolute;right:-14px;top:-18px;width:56px;height:56px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + '"></i>') + '</span>';
+      (foto ? '' : '<i style="position:absolute;left:7px;top:14px;width:11px;height:8px;border-radius:2px;background:#F5D58A"></i><i style="position:absolute;right:-14px;top:-18px;width:56px;height:56px;border-radius:50%;background:' + H.misturar(cor, '#FFFFFF', .18) + '"></i>') +
+      (E.bool(c.bloqueado) ? '<i style="position:absolute;inset:0;background:rgba(23,21,31,.45);display:grid;place-items:center;font-style:normal;font-size:16px" aria-hidden="true">🔒</i>' : '') + '</span>';
   }
   T.cartoes = function () {
     var f = filtroAtual();
@@ -269,10 +270,11 @@
         if (ef === cheia) return 'anuidade ' + brl(cheia);
         return 'anuidade <s>' + brl(cheia) + '</s> ' + (ef ? brl(ef) : 'isenta') + (c.anuidade_cond ? ' (' + esc(c.anuidade_cond) + ')' : '');
       })();
-      var resumo = [(E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '') + (p ? ' → <b style="color:' + H.escuro(p.cor) + '">' + esc(p.nome) + '</b>' : ''), anu,
+      var bloq = E.bool(c.bloqueado) && !cancelado;   // leva 11.5
+      var resumo = [bloq ? '<b style="color:#B35C00">aguardando desbloqueio' + (E.valida(c.recebido_em) ? ' · recebido em ' + E.dataBR(c.recebido_em) : '') + '</b>' : '', (E.num(c.pts_por_dolar) ? String(c.pts_por_dolar).replace('.', ',') + ' pts/US$' : '') + (p ? ' → <b style="color:' + H.escuro(p.cor) + '">' + esc(p.nome) + '</b>' : ''), anu,
         vips.length ? 'Sala VIP: ' + esc(vips.map(function (v) { return v.cartao_item || String(v.nome).split(' · ')[0]; }).join(', ')) : '', ad.length ? 'adicional: ' + esc(ad.join(', ')) : ''].filter(Boolean).join(' · ');
       return '<button class="linha" data-a="cartaoEditar" data-id="' + esc(c.id) + '" style="gap:12px;padding:10px 0' + (cancelado ? ';opacity:.6' : '') + '" aria-label="Editar ' + esc(c.nome) + '">' + miniCartao(c) +
-        '<span class="meio"><span class="n" style="font-size:14.5px">' + esc(c.nome) + (cbp ? ' <span class="badge" style="background:' + H.claro(cbp.cor) + ';color:' + H.escuro(cbp.cor) + ';font-size:10.5px">co-branded ' + esc(cbp.nome) + '</span>' : '') + '</span>' +
+        '<span class="meio"><span class="n" style="font-size:14.5px">' + esc(c.nome) + (bloq ? ' <span class="badge" style="background:#FFF3BF;color:#8A5A00;font-size:10.5px">bloqueado</span>' : '') + (cbp ? ' <span class="badge" style="background:' + H.claro(cbp.cor) + ';color:' + H.escuro(cbp.cor) + ';font-size:10.5px">co-branded ' + esc(cbp.nome) + '</span>' : '') + '</span>' +
         '<span class="s">' + esc(c.banco || '') + (c.final ? ' · •••• ' + esc(c.final) : '') + (tit ? ' · ' + esc(tit.nome) : '') + '</span>' +
         '<span class="s" style="font-size:12px;line-height:1.45">' + resumo + '</span></span>' + ic('seta', 16, '#ADB5BD') + '</button>';
     }).join('') + '</section>';

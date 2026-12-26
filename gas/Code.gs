@@ -16,7 +16,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.21.2';
+var VERSAO_API = '1.22.0';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -27,7 +27,7 @@ var TABELAS = {
   movimentos: ['id', 'conta_id', 'data', 'tipo', 'pontos', 'origem', 'descricao', 'validade', 'atividade', 'valor_pago', 'criado_em', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'divide_pts'],
   config:     ['id', 'valor', 'atualizado_em', 'excluido'],
   // leva 2
-  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos'],
+  cartoes:    ['id', 'nome', 'banco', 'final', 'membro_id', 'adicionais', 'programa_id', 'pts_por_dolar', 'cobranded', 'cobrand_programa_id', 'anuidade', 'cor', 'obs', 'atualizado_em', 'excluido', 'foto', 'vip_programa', 'vip_acessos', 'vip_renova', 'vip_extras', 'vip_salas', 'link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos', 'bloqueado', 'recebido_em'],
   vip:        ['id', 'nome', 'membro_id', 'cartao_id', 'acessos_ano', 'convidados', 'renova', 'obs', 'ordem', 'atualizado_em', 'excluido', 'cartao_item'],
   vip_usos:   ['id', 'vip_id', 'data', 'local', 'pessoas', 'obs', 'atualizado_em', 'excluido'],
   reservas:   ['id', 'membro_id', 'programa_id', 'hotel', 'cidade', 'checkin', 'checkout', 'valor', 'moeda', 'cambio', 'pts_por_10', 'status_nivel', 'situacao', 'pts_previstos', 'status_pts_previstos', 'mov_id', 'obs', 'atualizado_em', 'excluido', 'divide_com', 'divide_pct', 'anexo', 'tipo', 'pts_usados', 'valor_pontos', 'mov_resgate', 'pts_manual', 'descontar', 'promo_tipo', 'promo_valor', 'promo_obs', 'reservado_em', 'resgate_parte'],
@@ -50,12 +50,12 @@ var TABELAS = {
 var NOMES_ABAS = { membros: 'Membros', programas: 'Programas', contas: 'Contas', movimentos: 'Movimentos', config: 'Config',
   cartoes: 'Cartoes', vip: 'SalaVIP', vip_usos: 'SalaVIP_Usos', reservas: 'Reservas', rotas: 'Transferencias', cofre: 'Cofre',
   clubes: 'Clubes', transferencias: 'Transferencias_Feitas', vouchers: 'Vouchers', vinculos: 'Vinculos', compras: 'Compras_Bonificadas', promocoes: 'Promocoes', metas: 'Metas', planos: 'Planos_Viagem' };
-var CAMPOS_BOOL = { excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1, privado: 1 };
+var CAMPOS_BOOL = { bloqueado: 1, excluido: 1, regra_renova: 1, regra_status: 1, regra_clube: 1, clube_ativo: 1, atividade: 1, cobranded: 1, ativo: 1, regra_nunca: 1, descontar: 1, concluida: 1, acompanhar: 1, privado: 1 };
 var CAMPOS_NUM = { anuidade_desc: 1, anuidade_mensal: 1, divide_pts: 1, resgate_parte: 1, milhas_max: 1, ben_cada: 1, ben_validade: 1, ben_niveis: 1, promo_valor: 1, pessoas: 1, bonus_min: 1, vip_acessos: 1, dias_credito: 1, pts_recebidos: 1, bonus_cada: 1, volta_meses: 1, ordem: 1, regra_meses: 1, regra_meses_renova: 1, pontos: 1, valor_pago: 1, ganho_pts: 1, status_pontos: 1,
   pts_por_dolar: 1, anuidade: 1, acessos_ano: 1, convidados: 1, pessoas: 1, valor: 1, cambio: 1, pts_por_10: 1,
   pts_previstos: 1, status_pts_previstos: 1, proporcao: 1, bonus_atual: 1, bonus_max: 1,
   pts_mes: 1, dia: 1, valor_mes: 1, bonus_pct: 1, recebido_base: 1, recebido_bonus: 1, divide_pct: 1, pts_por_10: 1, pts_usados: 1, valor_pontos: 1, pts_manual: 1, pts_por_real: 1 };
-var CAMPOS_DATA = { anuidade_inicio: 1, anuidade_ate: 1, reservado_em: 1, rec_em: 1, rec_prazo: 1, data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
+var CAMPOS_DATA = { recebido_em: 1, anuidade_inicio: 1, anuidade_ate: 1, reservado_em: 1, rec_em: 1, rec_prazo: 1, data: 1, validade: 1, status_ate: 1, ultima_atividade: 1, checkin: 1, checkout: 1, bonus_ate: 1, conferido_em: 1, inicio: 1, desde: 1, prazo: 1, assinado_em: 1, cancelado_em: 1, data_entrega: 1, fim: 1, encontrada_em: 1, data_alvo: 1 };
 var TIPOS_MOV = { credito: 1, debito: 1, expirou: 1, saldo_inicial: 1 };
 
 // ---------------------------------------------------------------- entrada HTTP
@@ -1392,6 +1392,8 @@ function montarResumo_(d, hoje, appUrl) {
   var tarefas = tarefasPendentes_(d, hoje), tarefasUrg = tarefas.filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
   if (tarefasUrg.length) av('✅', '#E8590C', '<b>' + tarefasUrg.length + ' ' + pl(tarefasUrg.length, 'tarefa', 'tarefas') + '</b> com prazo até ' + br_(E.addDias(hoje, 3)) + ': ' + tarefasUrg.slice(0, 2).map(function (t) { return h_(t.titulo); }).join('; '));
   semGasto.forEach(function (c) { av('💳', '#1C7ED6', 'Informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
+  var bloq = (d.cartoes || []).filter(function (c) { return E.vivo(c) && E.bool(c.bloqueado) && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje); });   // leva 11.5
+  if (bloq.length) av('🔒', '#E67700', '<b>' + bloq.length + ' ' + pl(bloq.length, 'cartão bloqueado', 'cartões bloqueados') + '</b> aguardando desbloqueio: ' + bloq.slice(0, 3).map(function (c) { return h_(c.nome) + (E.valida(c.recebido_em) ? ' (recebido em ' + br_(c.recebido_em).slice(0, 5) + ')' : ''); }).join('; '));
   if (promo.vigentes.length) av('🔁', '#F59F00', '<b>' + promo.vigentes.length + ' ' + pl(promo.vigentes.length, 'promoção', 'promoções') + '</b> de transferência em vigor');
   metas.forEach(function (x) { if (x.p.promoFecha) av('🎯', '#1C7ED6', 'A promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
   if (alertas.length) corpo += '<tr><td style="padding:0 20px 14px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFFFFF;border:1px solid #F3D9A4;border-radius:18px">' +

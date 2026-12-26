@@ -382,7 +382,7 @@ test('leva 5: IA descobre site e companhia para logos', () => {
 
 test('leva 5: colunas novas (foto do cartão, planos do clube) no fim', () => {
   const g = amb(); g.setup();
-  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'gastos');
+  const cab = g.__sheets.Cartoes.data[0]; assert.equal(cab[15], 'foto'); assert.ok(cab.indexOf('vip_renova') > 15); assert.equal(cab[cab.length - 1], 'recebido_em'); assert.equal(cab[cab.length - 3], 'gastos');
   const cc = g.__sheets.Clubes.data[0]; assert.ok(cc.indexOf('planos') > 0); assert.ok(cc.indexOf('ben_usos') > 0); assert.equal(cc[cc.length - 1], 'ciclo_ref');
 });
 
@@ -723,7 +723,7 @@ test('leva 9.6: cartão a partir do link (texto + foto da página) e colunas da 
   const g2 = amb({ props: { GEMINI_KEY: 'k' }, gemini: resp, paginas: { 'https://www.itau.com.br/cartoes/azul': { codigo: 403, texto: '' } } }); g2.setup();
   const r2 = g2.post({ token: 'T-OK', acao: 'ia_cartao', url: 'https://www.itau.com.br/cartoes/azul', amplo: false });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.via_pesquisa, true); assert.equal(r2.dados.nome, 'Azul Itaucard Infinite');
-  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-10), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
+  assert.deepEqual(g.__sheets.Cartoes.data[0].slice(-12, -2), ['link', 'anuidade_tipo', 'anuidade_desc', 'anuidade_cond', 'anuidade_ate', 'anuidade_inicio', 'cancelado_em', 'anuidade_mensal', 'anuidade_faixas', 'gastos']);
 });
 
 
@@ -1041,4 +1041,19 @@ test('leva 11.4: e-mail da manhã organizado — "Para hoje" em linhas, sem repe
   assert.match(h, /display:none;max-height:0/);   // texto de prévia na caixa de entrada
   assert.match(r.assunto, /^Minhas Milhas · \S+ /);
   assert.ok(h.length < 90000, 'abaixo do limite em que o Gmail corta a mensagem');
+});
+
+test('leva 11.5: cartão novo bloqueado (pendente de desbloqueio) — guarda na planilha e lembra no e-mail', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  assert.ok(g.TABELAS.cartoes.includes('bloqueado') && g.TABELAS.cartoes.includes('recebido_em'));
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString(), D = (n) => g.MMEngine.addDias(hoje, n);
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'cartoes', registro: { id: 'kb1', membro_id: 'm_eu', nome: 'XP Visa Infinite', bloqueado: true, recebido_em: D(-2), atualizado_em: t } },
+    { tabela: 'cartoes', registro: { id: 'kb2', membro_id: 'm_eu', nome: 'Velho cancelado', bloqueado: true, cancelado_em: D(-30), atualizado_em: t } },
+    { tabela: 'cartoes', registro: { id: 'kb3', membro_id: 'm_eu', nome: 'Desbloqueado', bloqueado: false, atualizado_em: t } }] });
+  const k = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.cartoes.find(c => c.id === 'kb1');
+  assert.equal(k.bloqueado, true); assert.equal(k.recebido_em, D(-2));
+  const h = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app').html;
+  assert.match(h, /1 cartão bloqueado<\/b> aguardando desbloqueio: XP Visa Infinite \(recebido em/);
+  assert.doesNotMatch(h, /Velho cancelado|Desbloqueado/);
 });

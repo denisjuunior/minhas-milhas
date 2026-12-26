@@ -336,7 +336,7 @@ try:
         ok(pd and 'C6 Bank' in pd[0]['d']['bancos'] and 'Inter' in pd[0]['d']['bancos'], 'pesquisa ampla manda os seus bancos')
         pg.screenshot(path=f'{OUT}/10-promo-bancos.png', full_page=True)
         aviso = pg.evaluate("""(()=>{ const m=MMStore.meta, antes={modo:m.modo,s:m.ultimaSync,v:m.versaoApi}; m.modo='nuvem'; m.ultimaSync=new Date().toISOString();
-          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.21.1'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
+          m.versaoApi='1.8.0'; const velho=MMApp.TELAS.carteira(); m.versaoApi='1.22.0'; const novo=MMApp.TELAS.carteira(); m.modo=antes.modo; m.ultimaSync=antes.s; m.versaoApi=antes.v;
           return [velho.indexOf('Atualize o servidor')>=0, novo.indexOf('Atualize o servidor')>=0]; })()""")
         ok(aviso == [True, False], 'servidor publicado antigo: carteira avisa para atualizar (e some quando atualiza)')
 
@@ -587,6 +587,23 @@ try:
         ok('Ana Amiga' not in chips and 'Acacio' in chips and 'Mãe' in chips, 'topo: sem a amiga privada que não divide nada; Acácio (divide) e Mãe aparecem (%s)' % chips.replace('\n', ' '))
         r = pg.evaluate("""(()=>{ const m=MMStore.meta, p=m.papel; m.papel='membro'; MMApp.render(); const main=document.querySelector('main').innerText; const tem=!!document.querySelector('main .chips [data-a="filtro"]'); m.papel=p; MMApp.render(); return [tem, /Olá, Denilson/.test(main)]; })()""")
         ok(r == [False, False], 'convidado não vê nomes no topo nem o nome do dono (%s)' % r)
+
+        # ---- 11.5: cartão novo bloqueado (pendente de desbloqueio)
+        pg.evaluate("MMApp.H.ir('cartoes'); MMApp.A.cartaoEditar({id:''}); true"); pg.wait_for_timeout(200)
+        pg.fill('#cn', 'XP Visa Infinite'); pg.click('[data-a="cartaoBloq"]'); pg.wait_for_timeout(150)
+        ok(pg.locator('#cBr').is_visible() and pg.locator('#cBr').input_value() == pg.evaluate("MMApp.H.hoje()"), 'ligar "Cartão bloqueado" mostra "Recebido em" com a data de hoje')
+        pg.screenshot(path=f'{OUT}/20-cartao-bloqueado-form.png', full_page=False)
+        pg.evaluate("MMApp.A.cartaoSalvar(); true"); pg.wait_for_timeout(250)
+        kb = pg.evaluate("MMStore.db.cartoes.filter(function(c){return c.nome==='XP Visa Infinite'})[0]")
+        ok(kb and kb['bloqueado'] is True and kb['recebido_em'], 'cartão salvo como bloqueado (%s)' % (kb and {k: kb[k] for k in ('bloqueado', 'recebido_em')}))
+        pg.evaluate("MMApp.H.fecharFolha(); MMApp.H.ir('cartoes'); true"); pg.wait_for_timeout(200)
+        linha = pg.locator('button.linha', has_text='XP Visa Infinite')
+        ok(linha.count() == 1 and 'bloqueado' in linha.inner_text() and 'aguardando desbloqueio' in linha.inner_text(), 'lista mostra a etiqueta "bloqueado" e "aguardando desbloqueio"')
+        pg.screenshot(path=f'{OUT}/21-cartoes-bloqueado.png', full_page=False)
+        linha.click(); pg.wait_for_selector('[data-a="cartaoDesbloquear"]')
+        pg.click('[data-a="cartaoDesbloquear"]'); pg.wait_for_timeout(200)
+        ok(pg.evaluate("MMStore.db.cartoes.filter(function(c){return c.nome==='XP Visa Infinite'})[0].bloqueado") is False and pg.locator('[data-a="cartaoDesbloquear"]').count() == 0, '"Já desbloqueei" tira o bloqueio')
+        pg.evaluate("MMApp.H.fecharFolha(); MMApp.H.ir('carteira'); true"); pg.wait_for_timeout(150)
 
         # ---- 11.2/11.3: "Enviar" gera o PDF do extrato e compartilha o ARQUIVO (resumo do mês do Acácio)
         pg.evaluate("""window._share=null; navigator.canShare=function(d){ return !!(d && d.files); };
