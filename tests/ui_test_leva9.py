@@ -588,6 +588,17 @@ try:
         r = pg.evaluate("""(()=>{ const m=MMStore.meta, p=m.papel; m.papel='membro'; MMApp.render(); const main=document.querySelector('main').innerText; const tem=!!document.querySelector('main .chips [data-a="filtro"]'); m.papel=p; MMApp.render(); return [tem, /Olá, Denilson/.test(main)]; })()""")
         ok(r == [False, False], 'convidado não vê nomes no topo nem o nome do dono (%s)' % r)
 
+        # ---- 11.2: compartilhar o extrato (resumo do mês do Acácio) pelo WhatsApp
+        pg.evaluate("window._share=null; navigator.share=function(d){ window._share=d; return Promise.resolve(); }; true")
+        pg.evaluate("MMApp.A.resumoMesParte({m:'m_aca', p:'%s'})" % info['acc']); pg.wait_for_timeout(400)
+        sh = pg.evaluate("window._share")
+        ok(sh and 'Extrato de Acacio' in sh['text'] and 'guardado na conta de' in sh['text'] and 'Saldo em' in sh['text'], 'resumo do mês do Acácio vai para o compartilhar do celular (%s)' % (sh and sh['text'][:160]))
+        pg.screenshot(path=f'{OUT}/18-extrato-compartilhar.png', full_page=False)
+        pg.evaluate("delete navigator.share; navigator.share=undefined; true")
+        pg.click('[data-a="extratoCompartilhar"]'); pg.wait_for_timeout(250)
+        ok(pg.locator('.folha a[href^="https://wa.me/?text="]').count() == 1 and 'Saldo em' in pg.locator('.folha textarea').input_value(), 'sem o compartilhar do sistema: botão do WhatsApp e copiar texto')
+        pg.evaluate("MMApp.H.fecharFolha(); MMApp.st.filtro=''; true")
+
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]
         ok(not erros2, 'sem erros no console: ' + '; '.join(erros2[:3]))
         b.close()

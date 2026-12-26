@@ -801,7 +801,7 @@
     st: st, render: render, A: A, TELAS: TELAS, FOLHAS: FOLHAS,
     gancho: function (nome, f) { (GANCHOS[nome] = GANCHOS[nome] || []).push(f); },
     H: { ic: ic, I: I, esc: esc, tile: tile, claro: claro, escuro: escuro, textoSobre: textoSobre, misturar: misturar, PALETA: PALETA, cfg: cfg, porOrdem: porOrdem,
-      membros: membros, programas: programas, membro: membro, programa: programa, contaDe: contaDe, garantirConta: garantirConta, hoje: hoje, pts: pts, quando: quando,
+      membros: membros, membrosTopo: membrosTopo, programas: programas, membro: membro, programa: programa, contaDe: contaDe, garantirConta: garantirConta, hoje: hoje, pts: pts, quando: quando,
       ir: ir, abrirFolha: abrirFolha, fecharFolha: fecharFolha, toast: toast, cab: cab, chipsMembros: chipsMembros, gradeProgramas: gradeProgramas, indicadorSync: indicadorSync, soDigitos: soDigitos, favoritos: favoritos, nomeProg: nomeProg, siteLimpo: siteLimpo, descricaoRegra: descricaoRegra }
   };
 

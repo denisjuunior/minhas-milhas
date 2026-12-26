@@ -546,7 +546,7 @@
     var alvo = '<div class="no-print" style="display:flex;flex-direction:column;gap:10px">';
     h = h.replace(alvo, alvo + chipsModo(modo));
     if (modo !== 'ultimos') return h;
-    h = h.replace(/<button class="btn peq" data-a="extratoPdf"[^>]*>[\s\S]*?<\/button>/, '');
+    h = h.replace(/<button class="btn[^"]*"[^>]*data-a="extrato(?:Pdf|Compartilhar)"[^>]*>[\s\S]*?<\/button>/g, '');
     var i = h.indexOf('<article class="doc-extrato">');
     return (i > 0 ? h.slice(0, i) : h.replace(/<\/main>$/, '')) + listaUltimos(x) + '</main>';
   };
@@ -685,8 +685,11 @@
   APP.gancho('conta', function (ctx) {
     var c = ctx.x.conta; if (!c) return '';
     var partes = E.partesDivididas(movsConta(c.id)), ks = Object.keys(partes).filter(function (k) { return k !== c.membro_id && H.membro(k) && (movsConta(c.id).some(function (m) { return m.divide_com === k; })); });
-    return ks.map(function (k) { return '<button class="btn sec peq" data-a="extratoParte" data-m="' + esc(k) + '" data-p="' + esc(c.programa_id) + '" style="align-self:flex-start">' + ic('extrato', 15) + ' Extrato da parte de ' + esc(H.membro(k).nome) + '</button>'; }).join('');
+    return ks.map(function (k) { return '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec peq" data-a="extratoParte" data-m="' + esc(k) + '" data-p="' + esc(c.programa_id) + '">' + ic('extrato', 15) + ' Extrato da parte de ' + esc(H.membro(k).nome) + '</button>' +
+      '<button class="btn sec peq" data-a="resumoMesParte" data-m="' + esc(k) + '" data-p="' + esc(c.programa_id) + '">' + ic('abrir', 15) + ' Enviar o mês para ' + esc(H.membro(k).nome) + '</button></div>'; }).join('');
   });
+  // leva 11.2: resumo do mês da parte da pessoa, direto para o compartilhar (WhatsApp)
+  A.resumoMesParte = function (d) { var x = H.extratoCfg(); x.modo = 'programa'; x.programa = d.p; x.preset = 'mes'; x.de = hoje().slice(0, 8) + '01'; x.ate = hoje(); st.filtro = d.m; H.ir('extrato'); setTimeout(function () { A.extratoCompartilhar(); }, 50); };
   A.extratoParte = function (d) { var x = H.extratoCfg(); x.modo = 'programa'; x.programa = d.p; x.preset = 'tudo'; x.de = ''; x.ate = hoje(); st.filtro = d.m; H.ir('extrato'); };
   A.parteSaldoAbrir = function (d) {
     var c = porId('contas', d.id); if (!c) return;

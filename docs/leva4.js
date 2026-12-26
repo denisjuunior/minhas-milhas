@@ -10,7 +10,7 @@
   function porId(t, id) { return (S.db[t] || []).find(function (x) { return x.id === id; }); }
   function filtroAtual() { return st.filtro && H.membro(st.filtro) ? st.filtro : ''; }
   function chipsFiltro() {
-    var ms = H.membros(); if (ms.length < 2) return '';
+    var ms = H.membrosTopo ? H.membrosTopo() : H.membros(); if (ms.length < 2) return '';   // leva 11.2: mesma regra do topo da Carteira
     var f = filtroAtual();
     return '<div class="chips"><button class="chip ' + (!f ? 'on' : '') + '" data-a="filtro" data-id="">Família</button>' + ms.map(function (m) { return '<button class="chip ' + (f === m.id ? 'on' : '') + '" data-a="filtro" data-id="' + esc(m.id) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div>';
   }
@@ -665,7 +665,7 @@
   T.extrato = function () {
     var x = ext(), f = filtroAtual(), m = f && H.membro(f);
     var r = E.extrato(S.db, { membro: f, programa: x.programa, de: x.de, ate: x.ate }, hoje());
-    var h = '<main class="tela">' + topo('Extrato', '<button class="btn peq" data-a="extratoPdf"' + (r.contas.length ? '' : ' disabled') + '>' + ic('extrato', 16, '#fff') + ' Baixar PDF</button>');
+    var h = '<main class="tela">' + topo('Extrato', '<span style="display:flex;gap:8px;flex:none"><button class="btn sec peq" style="white-space:nowrap" data-a="extratoCompartilhar"' + (r.contas.length ? '' : ' disabled') + ' aria-label="Compartilhar (WhatsApp…)">' + ic('abrir', 16) + ' Enviar</button><button class="btn peq" style="white-space:nowrap" data-a="extratoPdf"' + (r.contas.length ? '' : ' disabled') + '>' + ic('extrato', 16, '#fff') + ' PDF</button></span>');
     h += '<div class="no-print" style="display:flex;flex-direction:column;gap:10px">' + chipsFiltro() +
       '<div class="chips">' + [['mes', 'Este mês'], ['ano', 'Este ano'], ['12m', '12 meses'], ['tudo', 'Tudo'], ['outro', 'Escolher datas']].map(function (o) { return '<button class="chip ' + (x.preset === o[0] ? 'on' : '') + '" data-a="extratoPeriodo" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<div class="lado">' + campo('exp', 'Programa', '<select id="exp" data-ext="programa"><option value="">Todos os programas</option>' + H.programas().map(function (p) { return '<option value="' + esc(p.id) + '"' + (x.programa === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select>') +
@@ -702,6 +702,47 @@
     h += '<footer class="dx-rodape">Gerado pelo app Minhas Milhas em ' + E.dataBR(hoje()) + '. Saldos calculados a partir dos lançamentos registrados; confira sempre o extrato oficial de cada programa.</footer>';
     return h + '</article>';
   }
+  /* Leva 11.2: compartilhar o extrato (WhatsApp, e-mail…) como texto — quem escolhe o app é o celular. */
+  function textoExtrato(r, m) {
+    var dm = function (d) { return E.dataBR(d).slice(0, 5); };
+    var per = (r.de > '1900-01-01' ? E.dataBR(r.de) : 'início') + ' a ' + E.dataBR(r.ate);
+    var t = ['*Minhas Milhas · Extrato' + (m ? ' de ' + m.nome : ' da família') + '*', per, ''];
+    r.contas.forEach(function (c) {
+      t.push('*' + c.programa.nome + '*' + (c.naContaDe ? ' (guardado na conta de ' + c.naContaDe.nome + ')' : (!m && c.membro ? ' · ' + c.membro.nome : '')));
+      if (c.anterior || r.de > '1900-01-01') t.push('Saldo anterior: ' + pts(c.anterior));
+      c.linhas.forEach(function (l) {
+        var v = l.entrada ? '+' + pts(l.entrada) : '−' + pts(l.saida);
+        var extra = l.total_lancamento && l.parte && l.total_lancamento !== l.parte ? ' (parte de ' + pts(l.total_lancamento) + ')' : '';
+        t.push(dm(l.data) + ' ' + rotuloMov(l) + (l.descricao && rotuloMov(l).indexOf(l.descricao) < 0 ? ' — ' + l.descricao : '') + ': ' + v + extra);
+      });
+      if (!c.linhas.length) t.push('Sem lançamentos no período');
+      t.push('*Saldo em ' + dm(r.ate) + ': ' + pts(c.final) + ' pts*', '');
+    });
+    if (r.contas.length > 1) t.push('Total: ' + pts(r.total) + ' pts (entradas +' + pts(r.entradas) + ' · saídas −' + pts(r.saidas) + ')');
+    return t.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  H.textoExtrato = textoExtrato;
+  A.extratoCompartilhar = function () {
+    var x = ext(), f = filtroAtual(), m = f && H.membro(f);
+    var r = E.extrato(S.db, { membro: f, programa: x.programa, de: x.de, ate: x.ate }, hoje());
+    var texto = textoExtrato(r, m), titulo = 'Extrato' + (m ? ' de ' + m.nome : '');
+    if (navigator.share) {
+      navigator.share({ title: titulo, text: texto }).catch(function (e) { if (e && e.name !== 'AbortError') H.abrirFolha('compartilhar', { texto: texto }); });
+    } else H.abrirFolha('compartilhar', { texto: texto });
+  };
+  APP.FOLHAS.compartilhar = function () {
+    var t = st.f.texto || '';
+    return H.cab('Compartilhar extrato') +
+      '<textarea readonly style="min-height:220px;font-family:inherit;font-size:13px;line-height:1.45">' + esc(t) + '</textarea>' +
+      '<a class="btn" href="https://wa.me/?text=' + encodeURIComponent(t) + '" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>' +
+      '<button class="btn sec" data-a="compartilharCopiar">Copiar texto</button>';
+  };
+  A.compartilharCopiar = function () {
+    var t = st.f.texto || '';
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { H.toast('Texto copiado'); }).catch(function () {
+      var el = document.querySelector('.folha textarea'); if (el) { el.select(); try { document.execCommand('copy'); H.toast('Texto copiado'); } catch (e) {} }
+    });
+  };
   A.extratoPeriodo = function (d) { var x = ext(); x.preset = d.v; var p = periodoPreset(d.v); if (p) { x.de = p.de; x.ate = p.ate; } APP.render(); };
   raizApp.addEventListener('change', function (e) {
     var el = e.target; if (!el.dataset || !el.dataset.ext) return;
