@@ -16,7 +16,7 @@
  *   CLAUDE_MODELO      opcional (padrão claude-sonnet-5-5) · CLAUDE_LIMITE_MES opcional (padrão 150 consultas/mês)
  */
 
-var VERSAO_API = '1.21.1';
+var VERSAO_API = '1.21.2';
 var PASTA_PAI_PADRAO = '1CfjmoAD1jhO4AkQg8-Pp08c0Jq5-796y'; // pasta "PAI" no Drive do Denilson
 
 var TABELAS = {
@@ -1333,22 +1333,37 @@ function montarResumo_(d, hoje, appUrl) {
   var membro = function (id) { return (d.membros || []).filter(function (m) { return m.id === id; })[0] || { nome: '' }; };
   var urg = venc.filter(function (v) { return v.dias <= 30; }).reduce(function (s, v) { return s + v.pontos; }, 0);
 
-  // ---- peças do layout (tabelas e estilos em linha: funciona no Gmail, Outlook e celular)
-  var F = "font-family:Manrope,'Segoe UI',Helvetica,Arial,sans-serif;";
-  var chip = function (p) { return '<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + h_(p.cor || '#5F3DC4') + ';margin-right:6px;vertical-align:middle"></span>'; };
-  var secao = function (titulo, cor, corpo, sub) {
-    return '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#fff;border:1px solid #ECE8F4;border-radius:16px;border-left:4px solid ' + cor + '">' +
-      '<tr><td style="padding:16px 18px 6px;' + F + 'font-size:15px;font-weight:800;color:#17151F">' + titulo + (sub ? '<span style="font-weight:500;color:#868E96;font-size:12px"> · ' + sub + '</span>' : '') + '</td></tr>' +
-      '<tr><td style="padding:0 18px 14px;' + F + 'font-size:13px;color:#3B3946">' + corpo + '</td></tr></table></td></tr>';
+  // ---- leva 11.4: layout novo (tabelas e estilos em linha: funciona no Gmail, Outlook e celular)
+  var F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+  var TX = '#1A1726', SUB = '#6E6A80', LINHA = '#EFEDF5', ROXO = '#5F3DC4';
+  var pl = function (n, um, varios) { return n === 1 ? um : varios; };
+  var tinta = function (hex, f) {   // mistura a cor com branco (fundo clarinho das etiquetas)
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return '#F1EEFB';
+    var n = parseInt(m[1], 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(function (v) { return Math.round(v + (255 - v) * (f || 0.88)); });
+    return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
   };
-  var linha = function (esq, dir, extra) { return '<tr><td style="padding:7px 0;border-top:1px solid #F3F1F8;' + F + 'font-size:13px;color:#17151F">' + esq + (extra ? '<div style="font-size:11.5px;color:#868E96;margin-top:2px">' + extra + '</div>' : '') + '</td><td align="right" style="padding:7px 0;border-top:1px solid #F3F1F8;' + F + 'font-size:13px;font-weight:800;color:#17151F;white-space:nowrap">' + dir + '</td></tr>'; };
+  var chip = function (p) { return '<span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + h_(p.cor || ROXO) + ';margin-right:7px;vertical-align:1px"></span>'; };
+  var pill = function (txt, fundo, cor) { return '<span style="display:inline-block;background:' + fundo + ';color:' + (cor || TX) + ';border-radius:20px;padding:3px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;' + F + '">' + txt + '</span>'; };
+  var icone = function (emo, cor, tam) { tam = tam || 30; return '<td width="' + tam + '" valign="top" style="width:' + tam + 'px"><div style="width:' + tam + 'px;height:' + tam + 'px;line-height:' + tam + 'px;border-radius:' + Math.round(tam / 3) + 'px;background:' + tinta(cor) + ';text-align:center;font-size:' + Math.round(tam * 0.5) + 'px">' + emo + '</div></td>'; };
+  var secao = function (emo, titulo, cor, corpo, sub) {
+    return '<tr><td style="padding:0 20px 14px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFFFFF;border:1px solid #E9E6F2;border-radius:18px">' +
+      '<tr><td style="padding:16px 18px 4px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>' + icone(emo, cor) +
+      '<td valign="middle" style="padding-left:11px;' + F + 'font-size:15.5px;font-weight:800;color:' + TX + '"><span>' + titulo + '</span></td>' +
+      (sub ? '<td align="right" valign="middle" style="' + F + 'font-size:12px;color:' + SUB + ';white-space:nowrap">' + pill(sub, tinta(cor, 0.9), cor === '#F59F00' ? '#8A5A00' : cor) + '</td>' : '') +
+      '</tr></table></td></tr><tr><td style="padding:4px 18px 12px;' + F + 'font-size:13.5px;color:#3B3946">' + corpo + '</td></tr></table></td></tr>';
+  };
+  var linha = function (esq, dir, extra) {
+    return '<tr><td valign="top" style="padding:10px 10px 10px 0;border-top:1px solid ' + LINHA + ';' + F + 'font-size:13.5px;color:' + TX + ';line-height:1.35">' + esq + (extra ? '<div style="font-size:12px;color:' + SUB + ';margin-top:3px;line-height:1.4">' + extra + '</div>' : '') + '</td>' +
+      '<td align="right" valign="top" style="padding:10px 0;border-top:1px solid ' + LINHA + ';' + F + 'font-size:14px;font-weight:800;color:' + TX + ';white-space:nowrap">' + dir + '</td></tr>';
+  };
   var tabela = function (linhas) { return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">' + linhas + '</table>'; };
-  var kpi = function (rot, val, cor) { return '<td width="33%" style="padding:6px"><table role="presentation" width="100%" style="background:#fff;border-radius:14px"><tr><td style="padding:12px 12px;' + F + '"><div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#868E96;font-weight:700">' + rot + '</div><div style="font-size:19px;font-weight:800;color:' + (cor || '#17151F') + ';margin-top:4px">' + val + '</div></td></tr></table></td>'; };
-  var barras = ['#D6336C:22', '#F76707:16', '#FFFFFF:28', '#0CA678:13', '#1C7ED6:19'].map(function (x) { var p = x.split(':'); return '<td valign="bottom" style="padding:0 2px"><div style="width:5px;height:' + p[1] + 'px;background:' + p[0] + ';border-radius:3px"></div></td>'; }).join('');
-  var barra = function (pct, cor) { return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px"><tr><td style="background:#F0EEF5;border-radius:6px;height:8px"><div style="width:' + Math.max(2, pct) + '%;height:8px;background:' + cor + ';border-radius:6px"></div></td></tr></table>'; };
+  var bloco = function (html) { return '<div style="padding:10px 0;border-top:1px solid ' + LINHA + ';' + F + '">' + html + '</div>'; };
+  var titulo = function (t, link) { return '<div style="font-size:14px;font-weight:800;color:' + TX + ';line-height:1.35">' + (link ? '<a href="' + h_(link) + '" style="color:' + TX + ';text-decoration:none">' + t + '</a>' : t) + '</div>'; };
+  var barra = function (pct, cor, alt) { alt = alt || 8; return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:7px"><tr><td style="background:#EFEDF5;border-radius:6px;height:' + alt + 'px;line-height:0;font-size:0"><div style="width:' + Math.max(2, Math.min(100, pct)) + '%;height:' + alt + 'px;background:' + cor + ';border-radius:6px"></div></td></tr></table>'; };
+  var barras = ['#D6336C:20', '#F76707:14', '#FFFFFF:26', '#0CA678:12', '#1C7ED6:17'].map(function (x) { var p = x.split(':'); return '<td valign="bottom" style="padding:0 1.5px"><div style="width:4px;height:' + p[1] + 'px;background:' + p[0] + ';border-radius:3px"></div></td>'; }).join('');
+  var dinheiro = function (moeda, v) { return (!moeda || moeda === 'BRL') ? fmtR_(v) : h_(moeda) + ' ' + (Math.round(v * 100) / 100).toFixed(2).replace('.', ','); };
 
   var corpo = '';
-  // alertas no topo
   var bens = [];
   (d.clubes || []).filter(E.vivo).forEach(function (c) { E.beneficiosClube(c, hoje).forEach(function (b) { if (b.situacao === 'disponivel') bens.push({ c: c, b: b }); }); });
   bens.sort(function (a, b) { return a.b.vence < b.b.vence ? -1 : 1; });
@@ -1364,107 +1379,137 @@ function montarResumo_(d, hoje, appUrl) {
   // cartões com anuidade por meta de gasto sem o gasto do mês passado
   var ymAnt = E.addMeses(hoje.slice(0, 7) + '-01', -1).slice(0, 7);
   var semGasto = (d.cartoes || []).filter(function (c) { return E.vivo(c) && c.anuidade_tipo === 'meta' && !(E.valida(c.cancelado_em) && c.cancelado_em <= hoje) && !E.anuidadeDoMes(c, ymAnt).informado; });
-  var secOps = '';
+
+  // ---- "Para hoje": cada alerta numa linha, com ícone (antes era um parágrafo corrido)
+  var alertas = [], av = function (emo, cor, html, primeiro) { var a = { emo: emo, cor: cor, html: html }; if (primeiro) alertas.unshift(a); else alertas.push(a); };
+  if (ops.length) av('✈️', ROXO, '<b>Oportunidade</b> para ' + (ops.length === 1 ? 'a viagem “' + h_(String(ops[0].p.pedido).slice(0, 40)) + '”' : ops.length + ' viagens'));
+  if (bens.some(function (x) { return x.b.dias <= 30; })) av('🎁', '#AE3EC9', '<b>Benefício do clube</b> vence em menos de 30 dias');
+  if (urg) av('⏳', '#E03131', '<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
+  if (reclamar.length) av('🛍️', '#D6336C', '<b>' + reclamar.length + ' ' + pl(reclamar.length, 'compra', 'compras') + '</b> para reclamar');
+  if (bons.length) av('💎', '#2B8A3E', '<b>' + bons.length + ' ' + pl(bons.length, 'resgate', 'resgates') + '</b> valendo mais que o seu custo do milheiro');
+  var custoN = E.custoMilheiro(d, hoje).porMilheiro, imperdN = noticias.filter(function (x) { return E.ehImperdivel(x, custoN, usdBRL); });
+  if (imperdN.length) av('⭐', '#E8590C', '<b>' + imperdN.length + ' ' + pl(imperdN.length, 'imperdível', 'imperdíveis') + '</b>: ' + imperdN.slice(0, 2).map(function (x) { return h_(x.titulo); }).join('; '), true);
+  var tarefas = tarefasPendentes_(d, hoje), tarefasUrg = tarefas.filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
+  if (tarefasUrg.length) av('✅', '#E8590C', '<b>' + tarefasUrg.length + ' ' + pl(tarefasUrg.length, 'tarefa', 'tarefas') + '</b> com prazo até ' + br_(E.addDias(hoje, 3)) + ': ' + tarefasUrg.slice(0, 2).map(function (t) { return h_(t.titulo); }).join('; '));
+  semGasto.forEach(function (c) { av('💳', '#1C7ED6', 'Informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
+  if (promo.vigentes.length) av('🔁', '#F59F00', '<b>' + promo.vigentes.length + ' ' + pl(promo.vigentes.length, 'promoção', 'promoções') + '</b> de transferência em vigor');
+  metas.forEach(function (x) { if (x.p.promoFecha) av('🎯', '#1C7ED6', 'A promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
+  if (alertas.length) corpo += '<tr><td style="padding:0 20px 14px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFFFFF;border:1px solid #F3D9A4;border-radius:18px">' +
+    '<tr><td style="padding:15px 18px 6px;' + F + 'font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#B35C00">Para hoje · ' + alertas.length + '</td></tr>' +
+    '<tr><td style="padding:0 18px 10px">' + alertas.slice(0, 8).map(function (a, i) {
+      return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:' + (i ? '1px solid ' + LINHA : '0') + '"><tr><td style="padding:9px 0"><table role="presentation" cellspacing="0" cellpadding="0" width="100%"><tr>' + icone(a.emo, a.cor, 28) +
+        '<td valign="middle" style="padding-left:11px;' + F + 'font-size:13.5px;line-height:1.45;color:' + TX + '">' + a.html + '</td></tr></table></td></tr></table>';
+    }).join('') + (alertas.length > 8 ? '<div style="' + F + 'font-size:12px;color:' + SUB + ';padding:4px 0 4px 39px">e mais ' + (alertas.length - 8) + ' no app</div>' : '') + '</td></tr></table></td></tr>';
+
+  // ---- Oportunidades
+  var jaMostradas = {};
   if (ops.length || bons.length) {
-    secOps = secao('Oportunidades', '#5F3DC4', bons.map(function (o) {
-      return '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + (o.x.fonte ? '<a href="' + h_(o.x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(o.x.titulo) + '</a>' : h_(o.x.titulo)) + '</div>' +
-        '<div style="font-size:12.5px;color:#2B8A3E">cada 1.000 pts vale <b>' + fmtR_(o.mil) + '</b>' + (custo ? ' (seu custo: ' + fmtR_(custo) + ')' : '') + '</div></div>';
+    corpo += secao('💎', 'Oportunidades', ROXO, bons.map(function (o) {
+      jaMostradas[o.x.titulo] = 1;
+      return bloco(titulo(h_(o.x.titulo), o.x.fonte) + '<div style="margin-top:5px">' + pill('1.000 pts = ' + fmtR_(o.mil), '#E6F6EA', '#2B8A3E') + (custo ? ' <span style="font-size:12px;color:' + SUB + '">seu custo: ' + fmtR_(custo) + '</span>' : '') + '</div>');
     }).join('') + ops.map(function (x) {
-      var o = x.o, t = '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + h_(String(x.p.pedido).slice(0, 70)) + '</div>';
-      o.awards.slice(0, 4).forEach(function (a) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">✈ <b>' + fmtN_(a.milhas) + '</b> ' + h_(a.programa) + ' · ' + h_(a.cabine) + ' · ' + h_(a.origem) + '→' + h_(a.destino) + ' em ' + br_(a.data) + (a.assentos ? ' · ' + a.assentos + ' assento(s)' : '') + (a.direto ? ' · direto' : '') + '</div>'; });
-      o.promocoes.slice(0, 3).forEach(function (pr) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:3px">↗ ' + h_(pr.origem) + ' → ' + h_(pr.destino) + ' <b>+' + pr.bonus_pct + '%</b>' + (pr.fim ? ' até ' + br_(pr.fim) : '') + '</div>'; });
-      o.noticias.slice(0, 3).forEach(function (n) { t += '<div style="font-size:12.5px;margin-top:3px">• ' + (n.fonte ? '<a href="' + h_(n.fonte) + '" style="color:#5F3DC4">' + h_(n.titulo) + '</a>' : h_(n.titulo)) + '</div>'; });
-      return t + '</div>';
-    }).join(''), [bons.length ? bons.length + ' resgate(s) bons' : '', ops.length ? ops.length + ' viagem(ns)' : ''].filter(Boolean).join(' · '));
+      var o = x.o, t = titulo('✈ ' + h_(String(x.p.pedido).slice(0, 70)));
+      o.awards.slice(0, 4).forEach(function (a) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:5px"><b>' + fmtN_(a.milhas) + '</b> ' + h_(a.programa) + ' · ' + h_(a.cabine) + ' · ' + h_(a.origem) + '→' + h_(a.destino) + ' em ' + br_(a.data) + (a.assentos ? ' · ' + a.assentos + ' ' + pl(Number(a.assentos), 'assento', 'assentos') : '') + (a.direto ? ' · direto' : '') + '</div>'; });
+      o.promocoes.slice(0, 3).forEach(function (pr) { t += '<div style="font-size:12.5px;color:#3B3946;margin-top:5px">↗ ' + h_(pr.origem) + ' → ' + h_(pr.destino) + ' <b>+' + pr.bonus_pct + '%</b>' + (pr.fim ? ' até ' + br_(pr.fim) : '') + '</div>'; });
+      o.noticias.slice(0, 3).forEach(function (n) { jaMostradas[n.titulo] = 1; t += '<div style="font-size:12.5px;margin-top:5px">• ' + (n.fonte ? '<a href="' + h_(n.fonte) + '" style="color:' + ROXO + '">' + h_(n.titulo) + '</a>' : h_(n.titulo)) + '</div>'; });
+      return bloco(t);
+    }).join(''), [bons.length ? bons.length + ' ' + pl(bons.length, 'resgate bom', 'resgates bons') : '', ops.length ? ops.length + ' ' + pl(ops.length, 'viagem', 'viagens') : ''].filter(Boolean).join(' · '));
   }
 
-  var alertas = [];
-  if (ops.length) alertas.push('<b>oportunidade</b> para ' + (ops.length === 1 ? 'a viagem “' + h_(String(ops[0].p.pedido).slice(0, 40)) + '”' : ops.length + ' viagens'));
-  if (bens.some(function (x) { return x.b.dias <= 30; })) alertas.push('<b>benefício do clube</b> vence em menos de 30 dias');
-  if (urg) alertas.push('<b>' + fmtN_(urg) + ' pts</b> vencem nos próximos 30 dias');
-  if (reclamar.length) alertas.push('<b>' + reclamar.length + ' compra(s)</b> para reclamar');
-  if (bons.length) alertas.push('<b>' + bons.length + ' resgate(s)</b> valendo mais que o seu custo do milheiro');
-  var custoN = E.custoMilheiro(d, hoje).porMilheiro, imperdN = noticias.filter(function (x) { return E.ehImperdivel(x, custoN, usdBRL); });
-  if (imperdN.length) alertas.unshift('<b>⭐ ' + imperdN.length + ' imperdível(is)</b>: ' + imperdN.slice(0, 2).map(function (x) { return h_(x.titulo); }).join('; '));
-  var tarefas = tarefasPendentes_(d, hoje), tarefasUrg = tarefas.filter(function (t) { return t.prazo && E.diasEntre(hoje, t.prazo) <= 3; });
-  if (tarefasUrg.length) alertas.push('<b>' + tarefasUrg.length + ' tarefa(s)</b> com prazo até ' + br_(E.addDias(hoje, 3)) + ': ' + tarefasUrg.slice(0, 2).map(function (t) { return h_(t.titulo); }).join('; '));
-  semGasto.forEach(function (c) { alertas.push('informe o gasto de ' + ymAnt.slice(5, 7) + '/' + ymAnt.slice(0, 4) + ' no <b>' + h_(c.nome) + '</b> (anuidade por meta)'); });
-  if (promo.vigentes.length) alertas.push('<b>' + promo.vigentes.length + ' promoção(ões)</b> de transferência em vigor');
-  metas.forEach(function (x) { if (x.p.promoFecha) alertas.push('a promoção em vigor <b>fecha a meta “' + h_(x.m.titulo) + '”</b>'); });
-  if (alertas.length) corpo += '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" style="background:#FFF6E0;border-radius:14px"><tr><td style="padding:14px 16px;' + F + 'font-size:13.5px;line-height:1.6;color:#5C3D00">⚑ Hoje: ' + alertas.join(' · ') + '</td></tr></table></td></tr>';
-
-  if (secOps) corpo += secOps;
-
-  if (venc.length || vencidos.length) corpo += secao('Pontos vencendo', '#E03131', tabela(
-    vencidos.slice(0, 5).map(function (v) { return linha(chip(v.programa) + h_(v.programa.nome) + ' · ' + h_(v.membro.nome), '<span style="color:#C92A2A">' + fmtN_(v.pontos) + '</span>', 'venceu em ' + br_(v.venc) + ' — confira no programa'); }).join('') +
-    venc.slice(0, 8).map(function (v) { return linha(chip(v.programa) + h_(v.programa.nome) + ' · ' + h_(v.membro.nome), fmtN_(v.pontos), br_(v.venc) + ' · em ' + v.dias + ' dia' + (v.dias === 1 ? '' : 's')); }).join('')), 'próximos 90 dias');
-
-  if (promo.vigentes.length || promo.proximas.length) corpo += secao('Promoções de transferência', '#F59F00', tabela(
+  if (promo.vigentes.length || promo.proximas.length) corpo += secao('🔁', 'Promoções de transferência', '#F59F00', tabela(
     promo.vigentes.concat(promo.proximas).slice(0, 8).map(function (x) {
-      var p = x.promo, em = promo.proximas.indexOf(x) >= 0;
-      return linha(h_(p.origem) + ' → ' + h_(p.destino), '<span style="background:' + (em ? '#DBEEFF' : '#F59F00') + ';color:#17151F;border-radius:20px;padding:3px 9px">+' + p.bonus_pct + '%</span>', (em ? 'começa ' + br_(p.inicio) : 'até ' + (p.fim ? br_(p.fim) : '?')) + (p.condicao ? ' · ' + h_(p.condicao) : ''));
+      var p = x.promo, em = promo.proximas.indexOf(x) >= 0, dias = !em && p.fim ? E.diasEntre(hoje, p.fim) : null;
+      return linha('<b style="font-weight:700">' + h_(p.origem) + '</b> → <b style="font-weight:700">' + h_(p.destino) + '</b>', em ? pill('+' + p.bonus_pct + '%', '#E3F0FF', '#1C5FA8') : pill('+' + p.bonus_pct + '%', '#F59F00', '#FFFFFF'),
+        (em ? 'começa ' + br_(p.inicio) : 'até ' + (p.fim ? br_(p.fim) : '?') + (dias != null ? (dias === 0 ? ' · <b style="color:#C92A2A">último dia</b>' : dias <= 3 ? ' · <b style="color:#C92A2A">faltam ' + dias + ' ' + pl(dias, 'dia', 'dias') + '</b>' : '') : '')) + (p.condicao ? ' · ' + h_(p.condicao) : ''));
     }).join('')), promo.vigentes.length + ' em vigor');
 
-  if (metas.length) corpo += secao('Metas de viagem', '#1C7ED6', metas.map(function (x) {
-    var p = x.p, cor = p.daSoComSaldo ? '#2B8A3E' : p.da ? '#F59F00' : '#5F3DC4', pr = prog(x.m.programa_id);
-    return '<div style="padding:8px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + h_(x.m.titulo) + '<span style="float:right">' + p.pct + '%</span></div>' +
-      '<div style="font-size:12px;color:#868E96">' + chip(pr) + h_(pr.nome) + ' · ' + fmtN_(p.comTransferencias) + ' de ' + fmtN_(p.alvo) + (p.falta ? ' · faltam ' + fmtN_(p.falta) : ' · dá para emitir!') + (x.m.data_alvo ? ' · até ' + br_(x.m.data_alvo) : '') + '</div>' + barra(p.pct, cor) + '</div>';
-  }).join(''));
+  if (venc.length || vencidos.length) corpo += secao('⏳', 'Pontos vencendo', '#E03131', tabela(
+    vencidos.slice(0, 5).map(function (v) { return linha(chip(v.programa) + h_(v.programa.nome) + ' <span style="color:' + SUB + '">· ' + h_(v.membro.nome) + '</span>', '<span style="color:#C92A2A">' + fmtN_(v.pontos) + '</span>', 'venceu em ' + br_(v.venc) + ' — confira no programa'); }).join('') +
+    venc.slice(0, 8).map(function (v) { return linha(chip(v.programa) + h_(v.programa.nome) + ' <span style="color:' + SUB + '">· ' + h_(v.membro.nome) + '</span>', fmtN_(v.pontos), br_(v.venc) + ' · ' + (v.dias <= 30 ? '<b style="color:#C92A2A">em ' + v.dias + ' ' + pl(v.dias, 'dia', 'dias') + '</b>' : 'em ' + v.dias + ' dias')); }).join('')), 'próximos 90 dias');
 
-  if (bens.length) corpo += secao('Benefícios do clube para usar', '#AE3EC9', tabela(bens.slice(0, 6).map(function (x) {
-    return linha(h_(x.b.nome) + (x.b.nivel ? ' · nível ' + x.b.nivel : '') + ' · ' + h_(prog(x.c.programa_id).nome), (x.b.dias <= 60 ? '<span style="color:#C92A2A">' : '<span>') + br_(x.b.vence) + '</span>', 'liberado em ' + br_(x.b.liberado) + ' · vence em ' + x.b.dias + ' dias');
-  }).join('')), bens.length + ' disponível(is)');
+  if (tarefas.length) corpo += secao('✅', 'Tarefas', '#E8590C', tabela(tarefas.slice(0, 8).map(function (t) {
+    var dd = t.prazo ? E.diasEntre(hoje, t.prazo) : null;
+    return linha((t.link ? '<a href="' + h_(t.link) + '" style="color:' + TX + ';text-decoration:none">' + h_(t.titulo) + '</a>' : h_(t.titulo)), t.prazo ? (dd <= 3 ? pill('até ' + br_(t.prazo).slice(0, 5), '#FFE3E3', '#C92A2A') : '<span style="color:' + SUB + ';font-weight:700;font-size:12.5px">até ' + br_(t.prazo).slice(0, 5) + '</span>') : '', t.obs ? h_(t.obs) : '');
+  }).join('')), tarefas.length + ' ' + pl(tarefas.length, 'pendente', 'pendentes'));
 
-  if (reclamar.length || receber.length) corpo += secao('Compras bonificadas', '#D6336C', tabela(
-    reclamar.map(function (c) { var s = E.situacaoCompra(c, hoje); return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '<span style="color:#C92A2A">' + (s === 'reclamacao_vencida' ? 'cobrar de novo' : s === 'a_menor' ? 'a menor' : 'atrasada') + '</span>',
+  if (reclamar.length || receber.length) corpo += secao('🛍️', 'Compras bonificadas', '#D6336C', tabela(
+    reclamar.map(function (c) { var s = E.situacaoCompra(c, hoje); return linha(h_(c.loja) + ' <span style="color:' + SUB + '">· ' + h_(prog(c.programa_id).nome) + '</span>', pill(s === 'reclamacao_vencida' ? 'cobrar de novo' : s === 'a_menor' ? 'a menor' : 'atrasada', '#FFE3E3', '#C92A2A'),
       s === 'reclamacao_vencida' ? 'prazo da reclamação' + (c.rec_protocolo ? ' (protocolo ' + h_(c.rec_protocolo) + ')' : '') + ' acabou em ' + br_(c.rec_prazo) + ' sem solução' : s === 'a_menor' ? 'caíram ' + fmtN_(c.pts_recebidos) + ' de ' + fmtN_(E.ptsCompra(c)) + ' — a reclamação está pronta no app' : 'prazo ' + br_(E.prazoCompra(c)) + ' passou — a reclamação está pronta no app'); }).join('') +
     receber.filter(function (c) { return reclamar.indexOf(c) < 0; }).slice(0, 6).map(function (c) { var pz = E.prazoCompra(c), s = E.situacaoCompra(c, hoje);
-      return linha(h_(c.loja) + ' · ' + h_(prog(c.programa_id).nome), '+' + fmtN_(E.faltaCompra(c)), s === 'reclamada' ? 'reclamada' + (c.rec_protocolo ? ' (protocolo ' + h_(c.rec_protocolo) + ')' : '') + (c.rec_prazo ? ' · solução até ' + br_(c.rec_prazo) : '') : s === 'parcial' ? 'caiu parte (' + fmtN_(c.pts_recebidos) + ') · o resto até ' + br_(pz) : pz ? 'até ' + br_(pz) : 'aguardando entrega'); }).join('')),
+      return linha(h_(c.loja) + ' <span style="color:' + SUB + '">· ' + h_(prog(c.programa_id).nome) + '</span>', '<span style="color:#2B8A3E">+' + fmtN_(E.faltaCompra(c)) + '</span>', s === 'reclamada' ? 'reclamada' + (c.rec_protocolo ? ' (protocolo ' + h_(c.rec_protocolo) + ')' : '') + (c.rec_prazo ? ' · solução até ' + br_(c.rec_prazo) : '') : s === 'parcial' ? 'caiu parte (' + fmtN_(c.pts_recebidos) + ') · o resto até ' + br_(pz) : pz ? 'pontos até ' + br_(pz) : 'aguardando entrega'); }).join('')),
     fmtN_(receber.reduce(function (s, c) { return s + E.faltaCompra(c); }, 0)) + ' pts a receber');
 
-  if (vouchers.length) corpo += secao('Vouchers perto de vencer', '#7048E8', tabela(vouchers.map(function (v) {
-    var sv = E.saldoVoucher(v);
-    return linha(h_(v.emissor || 'Voucher') + (v.descricao ? ' · ' + h_(v.descricao) : ''), v.tipo === 'pontos' ? fmtN_(sv.saldo) + ' pts' : h_(v.moeda || 'BRL') + ' ' + sv.saldo.toFixed(2).replace('.', ','), 'vence ' + br_(v.validade) + ' (' + E.diasEntre(hoje, v.validade) + ' dias)');
+  if (metas.length) corpo += secao('🎯', 'Metas de viagem', '#1C7ED6', metas.map(function (x) {
+    var p = x.p, cor = p.daSoComSaldo ? '#2B8A3E' : p.da ? '#F59F00' : ROXO, pr = prog(x.m.programa_id);
+    return bloco('<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="' + F + '">' + titulo(h_(x.m.titulo)) + '</td><td align="right" style="' + F + 'font-size:14px;font-weight:800;color:' + cor + '">' + p.pct + '%</td></tr></table>' +
+      '<div style="font-size:12px;color:' + SUB + ';margin-top:3px">' + chip(pr) + h_(pr.nome) + ' · ' + fmtN_(p.comTransferencias) + ' de ' + fmtN_(p.alvo) + (p.falta ? ' · faltam ' + fmtN_(p.falta) : ' · <b style="color:#2B8A3E">dá para emitir!</b>') + (x.m.data_alvo ? ' · até ' + br_(x.m.data_alvo) : '') + '</div>' + barra(p.pct, cor));
+  }).join(''));
+
+  if (bens.length) corpo += secao('🎁', 'Benefícios do clube para usar', '#AE3EC9', tabela(bens.slice(0, 6).map(function (x) {
+    return linha(h_(x.b.nome) + (x.b.nivel ? ' · nível ' + x.b.nivel : '') + ' <span style="color:' + SUB + '">· ' + h_(prog(x.c.programa_id).nome) + '</span>', x.b.dias <= 60 ? pill(br_(x.b.vence).slice(0, 5), '#FFE3E3', '#C92A2A') : '<span style="font-size:12.5px">' + br_(x.b.vence) + '</span>', 'liberado em ' + br_(x.b.liberado) + ' · vence em ' + x.b.dias + ' dias');
+  }).join('')), bens.length + ' ' + pl(bens.length, 'disponível', 'disponíveis'));
+
+  if (vouchers.length) corpo += secao('🎟️', 'Vouchers perto de vencer', '#7048E8', tabela(vouchers.map(function (v) {
+    var sv = E.saldoVoucher(v), dd = E.diasEntre(hoje, v.validade);
+    return linha(h_(v.emissor || 'Voucher') + (v.descricao ? ' <span style="color:' + SUB + '">· ' + h_(v.descricao) + '</span>' : ''), v.tipo === 'pontos' ? fmtN_(sv.saldo) + ' pts' : dinheiro(v.moeda, sv.saldo), 'vence ' + br_(v.validade) + ' · ' + (dd <= 15 ? '<b style="color:#C92A2A">em ' + dd + ' ' + pl(dd, 'dia', 'dias') + '</b>' : 'em ' + dd + ' dias'));
   }).join('')));
 
-  if (tarefas.length) corpo += secao('Tarefas', '#E8590C', tabela(tarefas.slice(0, 8).map(function (t) {
-    return linha((t.link ? '<a href="' + h_(t.link) + '" style="color:#17151F;text-decoration:none">' + h_(t.titulo) + '</a>' : h_(t.titulo)), t.prazo ? '<span style="color:' + (E.diasEntre(hoje, t.prazo) <= 3 ? '#C92A2A' : '#6B6880') + '">até ' + br_(t.prazo) + '</span>' : '', t.obs ? h_(t.obs) : '');
-  }).join('')), tarefas.length + ' pendente(s)');
-  var imperd = noticias.filter(function (x) { return E.ehImperdivel(x, custo, usdBRL); });
-  if (noticias.length) corpo += secao('Novidades das milhas', '#0CA678', noticias.map(function (x) {
-    var imp = E.ehImperdivel(x, custo, usdBRL);
-    if (imp) x = Object.assign({}, x, { titulo: '⭐ IMPERDÍVEL · ' + x.titulo, resumo: (x.resumo ? x.resumo + ' ' : '') + '(' + imp + ')' });
+  // ---- Novidades (sem repetir o que já apareceu em Oportunidades)
+  var COR_TIPO = { transferencia: ['transferência', '#F59F00'], promocao: ['promoção', '#D6336C'], resgate: ['resgate', '#2B8A3E'], status: ['status', '#1C7ED6'], regra: ['mudança', '#868E96'], noticia: ['notícia', '#868E96'] };
+  var novs = noticias.filter(function (x) { return !jaMostradas[x.titulo]; });
+  if (novs.length) corpo += secao('📰', 'Novidades das milhas', '#0CA678', novs.map(function (x) {
+    var imp = E.ehImperdivel(x, custo, usdBRL), ti = COR_TIPO[x.tipo] || ['', '#868E96'];
     var reais = x.valor_reais || (x.valor_usd && usdBRL ? x.valor_usd * usdBRL : 0);
     var mil = reais && x.pontos ? fmtR_(reais / x.pontos * 1000) + ' por 1.000 pts' : '';
-    return '<div style="padding:9px 0;border-top:1px solid #F3F1F8"><div style="' + F + 'font-size:13.5px;font-weight:800">' + (x.fonte ? '<a href="' + h_(x.fonte) + '" style="color:#17151F;text-decoration:none">' + h_(x.titulo) + '</a>' : h_(x.titulo)) + '</div>' +
-      '<div style="font-size:12.5px;color:#6B6880;line-height:1.5">' + h_(x.resumo || '') + (mil ? ' <b style="color:#2B8A3E">' + mil + '</b>' : '') + '</div></div>';
-  }).join(''));
+    var meta = (imp ? pill('⭐ IMPERDÍVEL', '#FFF0E0', '#D9480F') + ' ' : '') + (ti[0] ? pill(ti[0], tinta(ti[1], 0.88), ti[1] === '#F59F00' ? '#8A5A00' : ti[1]) : '') + (x.fonte_nome ? ' <span style="font-size:11.5px;color:' + SUB + '">' + h_(x.fonte_nome) + '</span>' : '');
+    return bloco('<div style="margin-bottom:5px">' + meta + '</div>' + titulo(h_(x.titulo), x.fonte) +
+      (x.resumo ? '<div style="font-size:12.5px;color:' + SUB + ';line-height:1.5;margin-top:3px">' + h_(x.resumo) + '</div>' : '') +
+      (imp || mil ? '<div style="font-size:12px;margin-top:4px">' + (mil ? '<b style="color:#2B8A3E">' + mil + '</b>' : '') + (imp ? (mil ? ' · ' : '') + '<span style="color:#D9480F">' + h_(imp) + '</span>' : '') + '</div>' : ''));
+  }).join(''), novs.length + ' ' + pl(novs.length, 'item', 'itens'));
 
   // lançamentos das últimas 24 h
   var ontem = new Date(Date.now() - 864e5).toISOString(), contasId = {}; (d.contas || []).forEach(function (c) { contasId[c.id] = c; });
   var recentes = (d.movimentos || []).filter(function (m) { return E.vivo(m) && contasId[m.conta_id] && String(m.criado_em || '') >= ontem; }).sort(function (a, b) { return String(b.criado_em).localeCompare(String(a.criado_em)); });
-  if (recentes.length) corpo += secao('Lançamentos das últimas 24 h', '#868E96', tabela(recentes.slice(0, 10).map(function (m) {
+  if (recentes.length) corpo += secao('🧾', 'Lançamentos das últimas 24 h', '#868E96', tabela(recentes.slice(0, 10).map(function (m) {
     var c = contasId[m.conta_id], ent = E.ENTRADAS[m.tipo];
-    return linha(chip(prog(c.programa_id)) + h_(prog(c.programa_id).nome) + ' · ' + h_(membro(c.membro_id).nome), '<span style="color:' + (ent ? '#2B8A3E' : '#C92A2A') + '">' + (ent ? '+' : '−') + fmtN_(m.pontos) + '</span>', br_(m.data) + (m.descricao ? ' · ' + h_(m.descricao) : ''));
-  }).join('')), recentes.length + ' lançamento(s)');
-  // saldos por programa
+    return linha(chip(prog(c.programa_id)) + h_(prog(c.programa_id).nome) + ' <span style="color:' + SUB + '">· ' + h_(membro(c.membro_id).nome) + '</span>', '<span style="color:' + (ent ? '#2B8A3E' : '#C92A2A') + '">' + (ent ? '+' : '−') + fmtN_(m.pontos) + '</span>', br_(m.data) + (m.descricao ? ' · ' + h_(m.descricao) : ''));
+  }).join('')), recentes.length + ' ' + pl(recentes.length, 'lançamento', 'lançamentos'));
+
+  // saldos por programa, com a fatia de cada um
   var porProg = {};
   res.contas.forEach(function (x) { var k = x.programa.id; porProg[k] = porProg[k] || { p: x.programa, s: 0 }; porProg[k].s += x.calc.saldo; });
   var lista = Object.keys(porProg).map(function (k) { return porProg[k]; }).filter(function (x) { return x.s > 0; }).sort(function (a, b) { return b.s - a.s; });
-  if (lista.length) corpo += secao('Saldos', '#5F3DC4', tabela(lista.map(function (x) { return linha(chip(x.p) + h_(x.p.nome), fmtN_(x.s)); }).join('')), 'família');
+  var maior = lista.length ? lista[0].s : 1;
+  if (lista.length) corpo += secao('💼', 'Saldos', ROXO, lista.map(function (x) {
+    return bloco('<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="' + F + 'font-size:13.5px;color:' + TX + '">' + chip(x.p) + h_(x.p.nome) + '</td><td align="right" style="' + F + 'font-size:14px;font-weight:800;color:' + TX + '">' + fmtN_(x.s) + (total ? ' <span style="font-weight:600;font-size:11.5px;color:' + SUB + '">' + Math.round(x.s / total * 100) + '%</span>' : '') + '</td></tr></table>' + barra(x.s / maior * 100, x.p.cor || ROXO, 6));
+  }).join(''), 'família');
 
-  var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><title>Minhas Milhas</title></head>' +
-    '<body style="margin:0;padding:0;background:#F4F2F9"><center style="width:100%;background:#F4F2F9"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto">' +
-    '<tr><td style="padding:24px 24px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#5F3DC4;background-image:linear-gradient(135deg,#5F3DC4,#3B1F96);border-radius:22px">' +
-    '<tr><td style="padding:22px 22px 6px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="background:#4B2CA8;border-radius:12px;padding:8px 8px 7px"><table role="presentation" cellspacing="0" cellpadding="0" height="30"><tr>' + barras + '</tr></table></td>' +
-    '<td style="padding-left:12px;' + F + 'color:#fff"><div style="font-size:18px;font-weight:800">Minhas Milhas</div><div style="font-size:12px;color:#D9CFFF">Resumo de ' + br_(hoje) + '</div></td></tr></table></td></tr>' +
-    '<tr><td style="padding:10px 16px 18px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>' +
-    kpi('Saldo da família', fmtN_(total)) + kpi('Com transferências', fmtN_(pot.potencial), '#5F3DC4') + kpi('Custo do milheiro', custo ? fmtR_(custo) : '—') + '</tr></table></td></tr></table></td></tr>' +
-    '<tr><td style="height:18px"></td></tr>' + corpo +
-    '<tr><td align="center" style="padding:4px 24px 10px"><a href="' + h_(appUrl) + '" style="display:inline-block;background:#5F3DC4;color:#fff;text-decoration:none;' + F + 'font-weight:800;font-size:14px;padding:13px 26px;border-radius:14px">Abrir o Minhas Milhas</a></td></tr>' +
-    '<tr><td align="center" style="padding:6px 24px 28px;' + F + 'font-size:11px;color:#9A97A8;line-height:1.6">Resumo automático diário do seu app de pontos e milhas.<br>Saldos calculados pelos lançamentos registrados — confira sempre no programa.</td></tr>' +
+  // ---- cabeçalho
+  var DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'], MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var dt = new Date(hoje + 'T12:00:00Z'), dataLonga = DIAS[dt.getUTCDay()] + ', ' + Number(hoje.slice(8, 10)) + ' de ' + MESES[Number(hoje.slice(5, 7)) - 1];
+  var eu = membro('m_eu').nome, nomeEu = eu && !/^eu$/i.test(eu) ? String(eu).split(' ')[0] : '';
+  var stat = function (rot, val) { return '<td width="50%" valign="top" style="padding:0 5px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#6F4FD8;background:rgba(255,255,255,.12);border-radius:14px"><tr><td style="padding:11px 13px;' + F + '"><div style="font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:#D9CFFF;font-weight:700">' + rot + '</div><div style="font-size:17px;font-weight:800;color:#FFFFFF;margin-top:3px">' + val + '</div></td></tr></table></td>'; };
+  var preheader = alertas.length ? alertas.slice(0, 3).map(function (a) { return a.html.replace(/<[^>]+>/g, ''); }).join(' · ') : fmtN_(total) + ' pts na família';
+
+  var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>Minhas Milhas</title></head>' +
+    '<body style="margin:0;padding:0;background:#F3F1F8;-webkit-text-size-adjust:100%">' +
+    '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#F3F1F8;font-size:1px;line-height:1px">' + h_(preheader) + '&#8199;&#65279;&#847; &#8199;&#65279;&#847; &#8199;&#65279;&#847;</div>' +
+    '<center style="width:100%;background:#F3F1F8"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto">' +
+    '<tr><td style="padding:20px 20px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#4B2CA8;background-image:linear-gradient(140deg,#6A45D6 0%,#3B1F96 100%);border-radius:24px">' +
+    '<tr><td style="padding:20px 22px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>' +
+    '<td width="40" valign="middle"><table role="presentation" cellspacing="0" cellpadding="0" style="background:#3E2391;border-radius:11px"><tr><td style="padding:7px 7px 6px"><table role="presentation" cellspacing="0" cellpadding="0" height="26"><tr>' + barras + '</tr></table></td></tr></table></td>' +
+    '<td valign="middle" style="padding-left:10px;' + F + 'font-size:15px;font-weight:800;color:#FFFFFF">Minhas Milhas</td>' +
+    '<td align="right" valign="middle" style="' + F + 'font-size:12px;color:#D9CFFF">' + br_(hoje) + '</td></tr></table></td></tr>' +
+    '<tr><td style="padding:18px 22px 0;' + F + '"><div style="font-size:14px;color:#E5DEFF">Bom dia' + (nomeEu ? ', ' + h_(nomeEu) : '') + ' · ' + dataLonga + '</div>' +
+    '<div style="font-size:38px;line-height:1.1;font-weight:800;color:#FFFFFF;margin-top:6px;letter-spacing:-.02em">' + fmtN_(total) + ' <span style="font-size:16px;font-weight:700;color:#D9CFFF;letter-spacing:0">pts</span></div>' +
+    '<div style="font-size:12.5px;color:#D9CFFF;margin-top:2px">saldo da família, somando todos os programas</div></td></tr>' +
+    '<tr><td style="padding:16px 17px 20px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>' +
+    stat('Com transferências', fmtN_(pot.potencial)) + stat('Custo do milheiro', custo ? fmtR_(custo) : '—') + '</tr></table></td></tr></table></td></tr>' +
+    corpo +
+    '<tr><td align="center" style="padding:8px 20px 8px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="background:' + ROXO + ';border-radius:14px"><a href="' + h_(appUrl) + '" style="display:inline-block;color:#FFFFFF;text-decoration:none;' + F + 'font-weight:800;font-size:14.5px;padding:14px 30px">Abrir o Minhas Milhas</a></td></tr></table></td></tr>' +
+    '<tr><td align="center" style="padding:10px 30px 30px;' + F + 'font-size:11px;color:#9A97A8;line-height:1.6">Resumo automático de todas as manhãs do seu app de pontos e milhas.<br>Saldos calculados pelos lançamentos registrados — confira sempre no programa.</td></tr>' +
     '</table></center></body></html>';
-  var assunto = 'Minhas Milhas · ' + (alertas.length ? alertas[0].replace(/<[^>]+>/g, '') : fmtN_(total) + ' pts na família') + ' · ' + br_(hoje);
+  var assunto = 'Minhas Milhas · ' + (alertas.length ? alertas[0].emo + ' ' + alertas[0].html.replace(/<[^>]+>/g, '') : fmtN_(total) + ' pts na família') + ' · ' + br_(hoje);
   return { assunto: assunto, html: html, alertas: alertas.length };
 }
 

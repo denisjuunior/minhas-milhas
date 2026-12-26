@@ -1,6 +1,6 @@
 /* Minhas Milhas — service worker: abre o app na hora e funciona sem internet. */
-var VERSAO = 'mm-v36';
-var ARQUIVOS = ['./', 'index.html', 'app.css?v=36', 'config.js?v=36', 'engine.js?v=36', 'store.js?v=36', 'vault.js?v=36', 'app.js?v=36', 'leva2.js?v=36', 'leva3.js?v=36', 'leva4.js?v=36', 'leva5.js?v=36', 'leva6.js?v=36', 'leva7.js?v=36', 'leva8.js?v=36', 'leva9.js?v=36', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+var VERSAO = 'mm-v37';
+var ARQUIVOS = ['./', 'index.html', 'app.css?v=37', 'config.js?v=37', 'engine.js?v=37', 'store.js?v=37', 'vault.js?v=37', 'app.js?v=37', 'leva2.js?v=37', 'leva3.js?v=37', 'leva4.js?v=37', 'leva5.js?v=37', 'leva6.js?v=37', 'leva7.js?v=37', 'leva8.js?v=37', 'leva9.js?v=37', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSAO).then(function (c) { return c.addAll(ARQUIVOS); }).then(function () { return self.skipWaiting(); }));

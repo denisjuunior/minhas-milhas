@@ -671,6 +671,7 @@
       '<div class="lado">' + campo('exp', 'Programa', '<select id="exp" data-ext="programa"><option value="">Todos os programas</option>' + H.programas().map(function (p) { return '<option value="' + esc(p.id) + '"' + (x.programa === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select>') +
       (x.preset === 'outro' ? '<div class="lado">' + campo('exde', 'De', '<input id="exde" type="date" data-ext="de" value="' + esc(x.de) + '">') + campo('exate', 'Até', '<input id="exate" type="date" data-ext="ate" value="' + esc(x.ate) + '">') + '</div>' : '<div></div>') + '</div></div>';
     h += docExtrato(r, m);
+    if (r.contas.length) setTimeout(function () { libsDoPdf().catch(function () {}); }, 400);   // 11.3: deixa o gerador de PDF pronto antes do toque em "Enviar"
     return h + '</main>';
   };
   function docExtrato(r, m) {
@@ -722,20 +723,108 @@
     return t.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   H.textoExtrato = textoExtrato;
+  /* Leva 11.3: "Enviar" gera o PDF do extrato (o mesmo layout da tela) e compartilha o ARQUIVO.
+     Sem o compartilhar de arquivos (computador), baixa o PDF e oferece o WhatsApp Web. */
+  var libsPdf = null;
+  function carregarScript(src) { return new Promise(function (ok, falha) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { falha(new Error('não carregou ' + src)); }; document.head.appendChild(s); }); }
+  function libsDoPdf() {
+    if (!libsPdf) libsPdf = Promise.all([window.html2canvas ? 0 : carregarScript('vendor/html2canvas.min.js'), window.jspdf ? 0 : carregarScript('vendor/jspdf.umd.min.js')]).catch(function (e) { libsPdf = null; throw e; });
+    return libsPdf;
+  }
+  H.libsDoPdf = libsDoPdf;
+  function nomeArquivoExtrato(m, x) {
+    var p = x.programa && H.programa(x.programa);
+    var n = ['Extrato', m ? m.nome : 'Familia', p ? p.nome : '', (x.de ? E.dataBR(x.de) : 'inicio') + ' a ' + E.dataBR(x.ate)].filter(Boolean).join(' - ');
+    return n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\//g, '-').replace(/[^\w .-]/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+  }
+  /* Desenha o documento do extrato numa folha A4, cortando as páginas só entre linhas/blocos. */
+  function gerarPdfExtrato(r, m) {
+    return libsDoPdf().then(function () {
+      var LARG = 794, caixa = document.createElement('div');
+      caixa.setAttribute('aria-hidden', 'true');
+      caixa.style.cssText = 'position:fixed;left:-12000px;top:0;width:' + LARG + 'px;background:#fff;padding:0;z-index:-1';
+      caixa.innerHTML = docExtrato(r, m);
+      var doc = caixa.firstChild; doc.style.border = '0'; doc.style.borderRadius = '0'; doc.style.padding = '28px 30px';
+      document.body.appendChild(caixa);
+      var pronto = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+      return pronto.then(function () {
+        var topo0 = doc.getBoundingClientRect().top, alt = doc.offsetHeight, cortes = [];
+        doc.querySelectorAll('.dx-cab,.dx-resumo,.dx-conta,.dx-conta-cab,.dx-tab thead,.dx-tab tr,.dx-nota,.dx-rodape').forEach(function (el) { cortes.push(Math.round(el.getBoundingClientRect().bottom - topo0)); });
+        cortes.sort(function (a, b) { return a - b; });
+        var ESC = 2;
+        return window.html2canvas(doc, { scale: ESC, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: LARG }).then(function (cv) {
+          document.body.removeChild(caixa);
+          var J = window.jspdf.jsPDF, pdf = new J({ unit: 'mm', format: 'a4', compress: true });
+          var M = 8, W = 210 - 2 * M, mmPx = W / LARG, altPag = Math.floor((297 - 2 * M) / mmPx), ini = 0, n = 0;
+          while (ini < alt - 1) {
+            var lim = ini + altPag, corte = alt;
+            if (lim < alt) { corte = 0; cortes.forEach(function (c) { if (c > ini + 40 && c <= lim) corte = c; }); if (!corte) corte = lim; }
+            var fat = document.createElement('canvas'); fat.width = cv.width; fat.height = Math.max(1, Math.round((corte - ini) * ESC));
+            var cx = fat.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, fat.width, fat.height);
+            cx.drawImage(cv, 0, Math.round(ini * ESC), cv.width, fat.height, 0, 0, fat.width, fat.height);
+            if (n) pdf.addPage();
+            pdf.addImage(fat.toDataURL('image/jpeg', 0.9), 'JPEG', M, M, W, (corte - ini) * mmPx);
+            ini = corte; n++;
+          }
+          return pdf.output('blob');
+        });
+      }).catch(function (e) { if (caixa.parentNode) caixa.parentNode.removeChild(caixa); throw e; });
+    });
+  }
+  H.gerarPdfExtrato = gerarPdfExtrato;
+  function compartilharArquivo(arq, titulo, texto) {
+    return navigator.share({ files: [arq], title: titulo, text: texto });
+  }
   A.extratoCompartilhar = function () {
     var x = ext(), f = filtroAtual(), m = f && H.membro(f);
     var r = E.extrato(S.db, { membro: f, programa: x.programa, de: x.de, ate: x.ate }, hoje());
-    var texto = textoExtrato(r, m), titulo = 'Extrato' + (m ? ' de ' + m.nome : '');
-    if (navigator.share) {
-      navigator.share({ title: titulo, text: texto }).catch(function (e) { if (e && e.name !== 'AbortError') H.abrirFolha('compartilhar', { texto: texto }); });
-    } else H.abrirFolha('compartilhar', { texto: texto });
+    var texto = textoExtrato(r, m), titulo = 'Extrato' + (m ? ' de ' + m.nome : '') + ' · Minhas Milhas';
+    var legenda = 'Extrato' + (m ? ' de ' + m.nome : '') + ' · ' + (r.de > '1900-01-01' ? E.dataBR(r.de) : 'início') + ' a ' + E.dataBR(r.ate);
+    if (st.gerandoPdf) return;
+    st.gerandoPdf = true; H.toast('Gerando o PDF…');
+    gerarPdfExtrato(r, m).then(function (blob) {
+      st.gerandoPdf = false;
+      var nome = nomeArquivoExtrato(m, x), arq = null;
+      try { arq = new File([blob], nome, { type: 'application/pdf' }); } catch (e) { arq = null; }
+      st.pdfPronto = { blob: blob, arq: arq, nome: nome, titulo: titulo, legenda: legenda, texto: texto };
+      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) {
+        compartilharArquivo(arq, titulo, legenda).catch(function (e) {
+          if (e && e.name === 'AbortError') return;
+          H.abrirFolha('compartilhar', { texto: texto, pdf: 1 });   // o celular pediu um novo toque: abre a folha com o botão
+        });
+      } else H.abrirFolha('compartilhar', { texto: texto, pdf: 1 });
+    }).catch(function (e) {
+      st.gerandoPdf = false;
+      H.toast('Não deu para gerar o PDF agora; vai o texto');
+      if (navigator.share) navigator.share({ title: titulo, text: texto }).catch(function (e2) { if (e2 && e2.name !== 'AbortError') H.abrirFolha('compartilhar', { texto: texto }); });
+      else H.abrirFolha('compartilhar', { texto: texto });
+    });
+  };
+  A.pdfCompartilhar = function () {
+    var p = st.pdfPronto; if (!p || !p.arq) return;
+    compartilharArquivo(p.arq, p.titulo, p.legenda).then(function () { H.fecharFolha(); }).catch(function (e) { if (e && e.name !== 'AbortError') H.toast('O celular não deixou compartilhar: baixe o PDF'); });
+  };
+  A.pdfBaixar = function () {
+    var p = st.pdfPronto; if (!p) return;
+    var url = URL.createObjectURL(p.blob), a = document.createElement('a');
+    a.href = url; a.download = p.nome; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    H.toast('PDF baixado — anexe no WhatsApp');
   };
   APP.FOLHAS.compartilhar = function () {
-    var t = st.f.texto || '';
-    return H.cab('Compartilhar extrato') +
-      '<textarea readonly style="min-height:220px;font-family:inherit;font-size:13px;line-height:1.45">' + esc(t) + '</textarea>' +
-      '<a class="btn" href="https://wa.me/?text=' + encodeURIComponent(t) + '" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>' +
+    var t = st.f.texto || '', p = st.f.pdf && st.pdfPronto, podeArq = p && p.arq && navigator.canShare && navigator.canShare({ files: [p.arq] });
+    var h = H.cab(p ? 'Extrato em PDF pronto' : 'Compartilhar extrato');
+    if (p) h += '<div class="pdf-pronto" style="display:flex;gap:12px;align-items:center;background:#F7F4FF;border-radius:14px;padding:12px 14px">' +
+      '<span style="width:40px;height:48px;border-radius:8px;background:#C92A2A;color:#fff;display:grid;place-items:center;font-weight:800;font-size:11px;flex:none">PDF</span>' +
+      '<div style="min-width:0"><b style="display:block;word-break:break-word">' + esc(p.nome) + '</b><span style="font-size:12px;color:#6B6880">' + Math.max(1, Math.round(p.blob.size / 1024)) + ' KB · mesmo layout do "PDF"</span></div></div>' +
+      (podeArq ? '<button class="btn" data-a="pdfCompartilhar">Compartilhar o PDF (WhatsApp…)</button><button class="btn sec" data-a="pdfBaixar">Baixar o PDF</button>'
+        : '<button class="btn" data-a="pdfBaixar">Baixar o PDF</button><a class="btn sec" href="https://web.whatsapp.com/" target="_blank" rel="noopener">Abrir o WhatsApp Web (anexe o PDF)</a>') +
+      '<details class="mais-opcoes"><summary>Mandar só o texto</summary><div class="mais-corpo" style="display:flex;flex-direction:column;gap:10px">';
+    h += '<textarea readonly style="min-height:' + (p ? 160 : 220) + 'px;font-family:inherit;font-size:13px;line-height:1.45">' + esc(t) + '</textarea>' +
+      '<a class="btn' + (p ? ' sec' : '') + '" href="https://wa.me/?text=' + encodeURIComponent(t) + '" target="_blank" rel="noopener">Enviar o texto pelo WhatsApp</a>' +
       '<button class="btn sec" data-a="compartilharCopiar">Copiar texto</button>';
+    if (p) h += '</div></details>';
+    return h;
   };
   A.compartilharCopiar = function () {
     var t = st.f.texto || '';

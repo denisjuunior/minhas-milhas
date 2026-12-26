@@ -588,15 +588,31 @@ try:
         r = pg.evaluate("""(()=>{ const m=MMStore.meta, p=m.papel; m.papel='membro'; MMApp.render(); const main=document.querySelector('main').innerText; const tem=!!document.querySelector('main .chips [data-a="filtro"]'); m.papel=p; MMApp.render(); return [tem, /Olá, Denilson/.test(main)]; })()""")
         ok(r == [False, False], 'convidado não vê nomes no topo nem o nome do dono (%s)' % r)
 
-        # ---- 11.2: compartilhar o extrato (resumo do mês do Acácio) pelo WhatsApp
-        pg.evaluate("window._share=null; navigator.share=function(d){ window._share=d; return Promise.resolve(); }; true")
-        pg.evaluate("MMApp.A.resumoMesParte({m:'m_aca', p:'%s'})" % info['acc']); pg.wait_for_timeout(400)
-        sh = pg.evaluate("window._share")
-        ok(sh and 'Extrato de Acacio' in sh['text'] and 'guardado na conta de' in sh['text'] and 'Saldo em' in sh['text'], 'resumo do mês do Acácio vai para o compartilhar do celular (%s)' % (sh and sh['text'][:160]))
+        # ---- 11.2/11.3: "Enviar" gera o PDF do extrato e compartilha o ARQUIVO (resumo do mês do Acácio)
+        pg.evaluate("""window._share=null; navigator.canShare=function(d){ return !!(d && d.files); };
+          navigator.share=function(d){ window._share=d; if (d.files) { return d.files[0].slice(0,5).text().then(function(t){ window._pdfIni=t; window._pdfNome=d.files[0].name; window._pdfTam=d.files[0].size; window._pdfTipo=d.files[0].type; }); } return Promise.resolve(); }; true""")
+        pg.evaluate("MMApp.A.resumoMesParte({m:'m_aca', p:'%s'})" % info['acc'])
+        pg.wait_for_function("window._pdfIni", timeout=20000)
+        pdf = pg.evaluate("({ini:window._pdfIni, nome:window._pdfNome, tam:window._pdfTam, tipo:window._pdfTipo, leg:window._share.text})")
+        ok(pdf['ini'] == '%PDF-' and pdf['tipo'] == 'application/pdf' and pdf['tam'] > 8000 and pdf['nome'].startswith('Extrato - Acacio') and pdf['nome'].endswith('.pdf'), 'Enviar compartilha o ARQUIVO PDF do extrato (%s)' % pdf)
+        ok('Extrato de Acacio' in (pdf['leg'] or ''), 'o PDF vai com uma legenda curta')
+        # PDF de verdade, com o conteúdo do extrato (texto desenhado como imagem: confere páginas e tamanho)
+        b64 = pg.evaluate("MMApp.st.pdfPronto.blob.arrayBuffer().then(function(b){ var s='',u=new Uint8Array(b); for (var i=0;i<u.length;i++) s+=String.fromCharCode(u[i]); return btoa(s); })")
+        import base64; open(f'{OUT}/extrato-acacio.pdf', 'wb').write(base64.b64decode(b64))
         pg.screenshot(path=f'{OUT}/18-extrato-compartilhar.png', full_page=False)
-        pg.evaluate("delete navigator.share; navigator.share=undefined; true")
-        pg.click('[data-a="extratoCompartilhar"]'); pg.wait_for_timeout(250)
-        ok(pg.locator('.folha a[href^="https://wa.me/?text="]').count() == 1 and 'Saldo em' in pg.locator('.folha textarea').input_value(), 'sem o compartilhar do sistema: botão do WhatsApp e copiar texto')
+        # celular que pede um novo toque: abre a folha com o botão "Compartilhar o PDF"
+        pg.evaluate("window._pdfIni=null; navigator.share=function(d){ return Promise.reject(Object.assign(new Error('x'),{name:'NotAllowedError'})); }; true")
+        pg.click('[data-a="extratoCompartilhar"]'); pg.wait_for_selector('[data-a="pdfCompartilhar"]', timeout=20000)
+        ok(pg.locator('.folha .pdf-pronto').count() == 1, 'sem permissão na hora: folha com o PDF pronto e o botão de compartilhar')
+        pg.evaluate("MMApp.H.fecharFolha(); true")
+        # computador (sem compartilhar arquivos): baixa o PDF e oferece o texto
+        pg.evaluate("navigator.canShare=undefined; true")
+        pg.click('[data-a="extratoCompartilhar"]'); pg.wait_for_selector('.folha [data-a="pdfBaixar"]', timeout=20000)
+        with pg.expect_download() as dl: pg.click('.folha [data-a="pdfBaixar"]')
+        ok(dl.value.suggested_filename.endswith('.pdf'), 'no computador o PDF é baixado (%s)' % dl.value.suggested_filename)
+        pg.click('.folha .mais-opcoes summary')
+        ok(pg.locator('.folha a[href^="https://wa.me/?text="]').count() == 1 and 'Saldo em' in pg.locator('.folha textarea').input_value(), 'continua dando para mandar só o texto')
+        pg.screenshot(path=f'{OUT}/19-extrato-pdf-folha.png', full_page=False)
         pg.evaluate("MMApp.H.fecharFolha(); MMApp.st.filtro=''; true")
 
         erros2 = [e for e in erros if 'ERR_FAILED' not in e and 'net::' not in e]

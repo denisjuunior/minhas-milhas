@@ -608,7 +608,7 @@ test('leva 8.1: buscas nos sites usam os programas cadastrados e o e-mail lembra
   g.resumoDiario();
   const html = g.__emails[0].htmlBody;
   assert.match(html, /Benefícios do clube para usar/); assert.match(html, /nível 3/);
-  assert.match(g.__emails[0].subject, /benefício do clube/);   // o nível 1 vence em menos de 30 dias
+  assert.match(g.__emails[0].subject, /benefício do clube/i);   // o nível 1 vence em menos de 30 dias
 });
 
 test('leva 8.2: IA pesquisa as salas VIP do cartão (salas próprias + programas) por aeroporto', () => {
@@ -698,7 +698,7 @@ test('leva 9: assentos com milhas pelo seats.aero (chave opcional) e oportunidad
     { tabela: 'planos', registro: { id: 'pl1', pedido: 'China em outubro', data: '2026-12-06', acompanhar: true, palavras: 'China', iata_origem: 'GRU', iata_destino: 'PEK,PVG', janela_ini: '2027-10-01', janela_fim: '2027-10-31', cabine: 'executiva', milhas_max: 100000,
       resultado: JSON.stringify({ alternativas: [{ programa: 'Qatar Privilege Club', classe: 'executiva', milhas_por_pessoa: 85000 }] }), atualizado_em: new Date(Date.now() + 5000).toISOString() } }] });
   const assunto = g.resumoDiario();
-  assert.match(assunto, /oportunidade/);
+  assert.match(assunto, /oportunidade/i);
   const mail = g.__emails[g.__emails.length - 1].htmlBody;
   assert.match(mail, />Oportunidades</); assert.match(mail, /85\.000/); assert.ok(!/150\.000/.test(mail), 'acima do limite de milhas não entra');
   const p = g.post({ token: 'T-OK', acao: 'pull', desde: '' }).dados.planos.find(x => x.id === 'pl1');
@@ -1017,4 +1017,28 @@ test('leva 11.1: convidado (amiga) não recebe o nome de quem não divide pontos
   assert.deepEqual(ana.membros.map(m => m.nome), ['Ana'], 'Ana só vê o próprio cadastro');
   const aca = g.post({ token: 'T-ACA', acao: 'pull' }).dados;
   assert.deepEqual(aca.membros.map(m => m.id).sort(), ['m_aca', 'm_eu'], 'Acácio vê o dono da conta em que tem parte');
+});
+
+test('leva 11.4: e-mail da manhã organizado — "Para hoje" em linhas, sem repetir notícia, plural certo e R$', () => {
+  const g = amb({ props: {}, feeds: {} }); g.setup();
+  const hoje = g.hojeSP_(), t = new Date(Date.now() + 5000).toISOString(), D = (n) => g.MMEngine.addDias(hoje, n);
+  g.post({ token: 'T-OK', acao: 'push', ops: [
+    { tabela: 'contas', registro: { id: 'c1', membro_id: 'm_eu', programa_id: 'p_smiles', atualizado_em: t } },
+    { tabela: 'contas', registro: { id: 'c2', membro_id: 'm_eu', programa_id: 'p_livelo', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'm1', conta_id: 'c1', data: D(-10), tipo: 'credito', pontos: 30000, origem: 'cartao', atualizado_em: t } },
+    { tabela: 'movimentos', registro: { id: 'm2', conta_id: 'c2', data: D(-10), tipo: 'credito', pontos: 10000, origem: 'cartao', atualizado_em: t } },
+    { tabela: 'compras', registro: { id: 'cb1', membro_id: 'm_eu', programa_id: 'p_livelo', loja: 'Centauro', data: D(-60), valor: 500, pts_por_real: 6, dias_credito: 30, data_entrega: D(-50), situacao: 'pendente', atualizado_em: t } },
+    { tabela: 'vouchers', registro: { id: 'v1', emissor: 'Accor', descricao: 'Diária', tipo: 'valor', moeda: 'BRL', valor: 450, validade: D(20), situacao: 'ativo', atualizado_em: t } },
+    { tabela: 'config', registro: { id: 'noticias_ia', valor: JSON.stringify({ data: hoje, itens: [
+      { tipo: 'resgate', titulo: 'Executiva para Paris por 70 mil Smiles', programas: ['Smiles'], pontos: 70000, valor_reais: 35000, data: hoje, fonte: 'https://x/paris' },
+      { tipo: 'promocao', titulo: 'Smiles com 20% de desconto', programas: ['Smiles'], data: hoje, fonte: 'https://x/smiles', fonte_nome: 'Melhores Destinos' }] }), atualizado_em: t } }] });
+  const r = g.montarResumo_(g.semPrivados_(g.pull_('').dados), hoje, 'https://app'), h = r.html;
+  assert.match(h, /Para hoje · \d/); assert.match(h, /<b>1 compra<\/b> para reclamar/); assert.doesNotMatch(h, /\(s\)|\(is\)|\(ões\)/);
+  assert.match(h, /R\$ 450,00/); assert.doesNotMatch(h, /BRL 450/);
+  const nov = h.slice(h.indexOf('Novidades das milhas'), h.indexOf('Saldos'));
+  assert.match(nov, /Smiles com 20% de desconto/); assert.doesNotMatch(nov, /Executiva para Paris/);   // já está em Oportunidades: não repete nas Novidades
+  assert.match(h, /40\.000 <span/); assert.match(h, /75%/);   // total grande no topo e fatia da Smiles nos saldos
+  assert.match(h, /display:none;max-height:0/);   // texto de prévia na caixa de entrada
+  assert.match(r.assunto, /^Minhas Milhas · \S+ /);
+  assert.ok(h.length < 90000, 'abaixo do limite em que o Gmail corta a mensagem');
 });
